@@ -52,7 +52,7 @@ export const NAV: readonly NavEntry[] = [
     path: '/time-off',
     minRole: 'staff',
     module: 'time_off',
-    load: () => import('../pages/TimeOffPage.tsx'),
+    load: () => import('../pages/TimeOff/TimeOffPage.tsx'),
   },
   {
     id: 'trades',
