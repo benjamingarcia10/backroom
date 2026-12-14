@@ -113,6 +113,7 @@ test.describe('shell on a phone', () => {
       'Handbook',
       'People',
       'Settings',
+      'Shift log',
     ])
 
     await page.getByRole('main').getByRole('link', { name: 'Handbook' }).tap()
