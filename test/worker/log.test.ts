@@ -28,6 +28,9 @@ const put = (body: Record<string, unknown>, cookie: string | undefined) =>
 const stamp = (fieldId: string, at: string, cookie = staff) =>
   call('/api/log/stamps', { method: 'POST', cookie, body: { fieldId, locationId: MAIN, date: today, at } })
 
+const unstamp = (fieldId: string, at: string, cookie = staff, place: Record<string, unknown> = {}) =>
+  call('/api/log/stamps', { method: 'DELETE', cookie, body: { fieldId, locationId: MAIN, date: today, at, ...place } })
+
 const read = async <T>(path: string, cookie: string | undefined): Promise<T> => {
   const response = await call(path, { cookie })
   expect(response.status, JSON.stringify(await response.clone().json())).toBe(200)
@@ -156,6 +159,74 @@ describe('a times field', () => {
   it('refuses a tap from staff not on shift', async () => {
     const field = await addField({ label: 'Off taps', kind: 'times' })
     expect((await stamp(field.id, '2026-03-08T15:00:00Z', off)).status).toBe(403)
+  })
+
+  it('takes one moment off and leaves the others; taking it off again changes and records nothing', async () => {
+    const field = await addField({ label: 'Departures', kind: 'times' })
+    for (const at of ['2026-03-08T09:00:00Z', '2026-03-08T10:00:00Z', '2026-03-08T11:00:00Z']) await stamp(field.id, at)
+    const removed = await unstamp(field.id, '2026-03-08T10:00:00Z')
+    expect(removed.status).toBe(200)
+    expect(((await removed.json()) as LogEntrySaved).entry?.value).toEqual(['2026-03-08T09:00:00.000Z', '2026-03-08T11:00:00.000Z'])
+
+    const before = await rowCounts()
+    const again = await unstamp(field.id, '2026-03-08T10:00:00Z')
+    expect(again.status).toBe(200)
+    expect(((await again.json()) as LogEntrySaved).entry?.value).toEqual(['2026-03-08T09:00:00.000Z', '2026-03-08T11:00:00.000Z'])
+    expect(await rowCounts(), 'a second removal writes and audits nothing').toEqual(before)
+    expect((await unstamp(field.id, '2026-03-08T23:59:00Z')).status, 'a moment never there is also fine').toBe(200)
+    expect(await rowCounts()).toEqual(before)
+  })
+
+  it('clears the entry when its last moment is taken off, unless the field is required', async () => {
+    const optional = await addField({ label: 'Optional moments', kind: 'times' })
+    await stamp(optional.id, '2026-03-08T09:00:00Z')
+    const cleared = await unstamp(optional.id, '2026-03-08T09:00:00Z')
+    expect(((await cleared.json()) as LogEntrySaved).entry).toBeNull()
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM log_entry WHERE field_id = ?').bind(optional.id).first('n')).toBe(0)
+
+    const required = await addField({ label: 'Required moments', kind: 'times', required: true })
+    await stamp(required.id, '2026-03-08T09:00:00Z')
+    const refusedLast = await unstamp(required.id, '2026-03-08T09:00:00Z')
+    expect(refusedLast.status).toBe(400)
+    const log = await read<LogTodayResponse>('/api/log/today', staff)
+    expect(log.entries.find((entry) => entry.fieldId === required.id)?.value).toEqual(['2026-03-08T09:00:00.000Z'])
+  })
+
+  it('refuses a removal from another person’s entry, an archived field, and a day the person may not work', async () => {
+    const field = await addField({ label: 'Guarded moments', kind: 'times' })
+    const at = '2026-03-08T09:00:00Z'
+    await env.DB.prepare('INSERT INTO log_entry (id, field_id, date, person_id, location_id, value, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('entry-other-moments', field.id, today, otherId, MAIN, JSON.stringify(['2026-03-08T09:00:00.000Z']), otherId)
+      .run()
+    const theirs = await unstamp(field.id, at, staff, { personId: otherId })
+    expect(theirs.status).toBe(403)
+    expect(await errorCode(theirs)).toBe('not_yours')
+
+    const lastWeek = addDays(today, -7)
+    await shift('shift-staff-unstamp-old', staffId, lastWeek)
+    const late = await unstamp(field.id, at, staff, { date: lastWeek })
+    expect(late.status).toBe(403)
+    expect(await errorCode(late)).toBe('not_on_shift')
+
+    await stamp(field.id, at)
+    await call(`/api/log/fields/${field.id}/archived`, { method: 'PUT', cookie: manager, body: { archived: true } })
+    const archived = await unstamp(field.id, at)
+    expect(archived.status).toBe(409)
+    expect(await errorCode(archived)).toBe('archived')
+    const day = await read<LogDayResponse>(`/api/log/day?date=${today}`, manager)
+    for (const personId of [staffId, otherId]) {
+      expect(day.rows.find((row) => row.personId === personId)?.entries.find((entry) => entry.fieldId === field.id)?.value).toEqual(['2026-03-08T09:00:00.000Z'])
+    }
+  })
+
+  it('refuses a whole list of times on the entries route, so every change to times is one moment', async () => {
+    const field = await addField({ label: 'Listed moments', kind: 'times' })
+    for (const value of [['2026-03-08T09:00:00Z'], null]) {
+      const response = await put({ fieldId: field.id, value }, staff)
+      expect(response.status).toBe(400)
+      expect(await errorCode(response)).toBe('invalid')
+    }
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM log_entry WHERE field_id = ?').bind(field.id).first('n')).toBe(0)
   })
 })
 

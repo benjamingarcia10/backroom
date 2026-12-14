@@ -27,6 +27,7 @@ export const TREND_DAYS = 30
 
 export const NOT_A_NUMBER = 'Enter a number, such as 12 or 4.5.'
 export const REQUIRED_VALUE = 'This one is required, so it cannot be left empty.'
+export const TIMES_ONE_AT_A_TIME = 'Times are added and taken off one at a time.'
 
 const plain = (value: number) => String(Number(value.toFixed(4)))
 

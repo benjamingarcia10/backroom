@@ -2,11 +2,10 @@ import type { LogFieldKind, LogValue } from '../../src/shared/log.ts'
 
 const FIELDS = 10
 
-const SAMPLE: Record<LogFieldKind, () => LogValue> = {
-  number: () => 1,
-  text: () => 'A note from the probe',
-  yes_no: () => true,
-  times: () => [new Date().toISOString()],
+const SAMPLE: Record<Exclude<LogFieldKind, 'times'>, LogValue> = {
+  number: 1,
+  text: 'A note from the probe',
+  yes_no: true,
 }
 
 /**
@@ -26,7 +25,11 @@ export async function tenLogFields(app: string, cookie: string): Promise<void> {
   const { locations } = (await (await fetch(`${app}/api/workplace`, { headers })).json()) as { locations: Array<{ id: string }> }
   const locationId = places[0]?.locationId ?? locations[0]?.id ?? ''
   for (const field of fields) {
-    const response = await fetch(`${app}/api/log/entries`, { method: 'PUT', headers, body: JSON.stringify({ fieldId: field.id, locationId, date, value: SAMPLE[field.kind]() }) })
+    const place = { fieldId: field.id, locationId, date }
+    const response =
+      field.kind === 'times'
+        ? await fetch(`${app}/api/log/stamps`, { method: 'POST', headers, body: JSON.stringify({ ...place, at: new Date().toISOString() }) })
+        : await fetch(`${app}/api/log/entries`, { method: 'PUT', headers, body: JSON.stringify({ ...place, value: SAMPLE[field.kind] }) })
     if (!response.ok) throw new Error(`Filling in a field answered ${response.status}: ${await response.text()}`)
   }
 }

@@ -14,7 +14,7 @@ import { refuse, router } from '../app.ts'
 import { actingPerson } from '../auth/acting.ts'
 import { allow } from '../auth/guard.ts'
 import { database } from '../db/client.ts'
-import { addStamp, loadLogDay, loadLogToday, loadTrend, saveEntry } from '../log/entries.ts'
+import { addStamp, loadLogDay, loadLogToday, loadTrend, removeStamp, saveEntry } from '../log/entries.ts'
 import { addField, loadFields, reorderFields, setArchived, updateField } from '../log/fields.ts'
 import type { Outcome, Refusal } from '../tasks/outcome.ts'
 import { body, query } from '../validate.ts'
@@ -49,6 +49,9 @@ export const log = router()
   })
   .post('/stamps', staff, body(logStampSchema), async (c) => {
     return entrySaved(c, await addStamp(database(c.env), actingPerson(c), { now: new Date(), timeZone: c.var.business.timeZone }, c.req.valid('json')))
+  })
+  .delete('/stamps', staff, body(logStampSchema), async (c) => {
+    return entrySaved(c, await removeStamp(database(c.env), actingPerson(c), { now: new Date(), timeZone: c.var.business.timeZone }, c.req.valid('json')))
   })
 
   .get('/fields', manager, async (c) => {

@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { LogEntrySaved, LogFieldSaved, LogFieldsResponse } from '../../src/shared/api.ts'
+import { TIMES_ONE_AT_A_TIME } from '../../src/shared/log.ts'
 import { todayIn } from '../../src/shared/time.ts'
 import { auditActions, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
@@ -113,14 +114,21 @@ describe('an entry', () => {
     expect(await refusedWith(await save(field.id, 'yes'))).toBe('Choose yes or no.')
   })
 
-  it('in a times field takes moments, kept in order once each', async () => {
+  it('in a times field takes no list: moments are added and taken off one at a time', async () => {
     const field = await addField({ label: 'Moments', kind: 'times' })
-    const entry = await saved(await save(field.id, ['2026-03-08T15:04:00Z', '2026-03-08T09:00:00.000Z', '2026-03-08T15:04:00.000Z']))
-    expect(entry?.value).toEqual(['2026-03-08T09:00:00.000Z', '2026-03-08T15:04:00.000Z'])
-    expect(await refusedWith(await save(field.id, ['half past three']))).toBe('Each time must be a moment, such as 2026-03-08T15:04:00Z.')
-    expect(await refusedWith(await save(field.id, Array.from({ length: 49 }, (_, minute) => `2026-03-08T10:${String(minute).padStart(2, '0')}:00Z`)))).toBe(
-      'Keep this under 48 times.',
-    )
+    expect(await refusedWith(await save(field.id, ['2026-03-08T15:04:00Z']))).toBe(TIMES_ONE_AT_A_TIME)
+    expect(await refusedWith(await save(field.id, ['half past three']))).toBe(TIMES_ONE_AT_A_TIME)
+  })
+
+  it('in a times field keeps at most 48 moments', async () => {
+    const field = await addField({ label: 'Many moments', kind: 'times' })
+    const stamp = (minute: number) =>
+      call('/api/log/stamps', { method: 'POST', cookie: staff, body: { fieldId: field.id, locationId: MAIN, date: today, at: `2026-03-08T10:${String(minute).padStart(2, '0')}:00Z` } })
+    for (let minute = 0; minute < 48; minute++) expect((await stamp(minute)).status).toBe(200)
+    const over = await stamp(48)
+    expect(over.status).toBe(400)
+    const body: { error: { fields?: Record<string, string> } } = await over.json()
+    expect(body.error.fields?.at).toBe('Keep this under 48 times.')
   })
 
   it('is cleared by an empty value, unless its field is required', async () => {

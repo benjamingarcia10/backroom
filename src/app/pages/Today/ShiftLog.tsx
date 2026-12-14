@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Clock, NotebookPen, TriangleAlert, WifiOff, X } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import type { LogEntryView, LogFieldView, LogPlace } from '../../../shared/api.ts'
 import { roleAtLeast } from '../../../shared/domain.ts'
@@ -8,7 +7,8 @@ import { parseLogValue, readNumberInput, type LogValue } from '../../../shared/l
 import { formatTimeRange } from '../../../shared/time.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import { Button, Card, EmptyState, Field, IconButton, Input, SegmentedControl, Textarea } from '../../ui/index.ts'
-import { commitWanted, removeTime, retrySlot, revertWanted, sameValue, stampNow, useLogToday, useSlotSync } from '../Log/data.ts'
+import { useEntrySync, useLogToday } from '../Log/data.ts'
+import { phaseOf, sameValue, shownTimes, shownValue, unsavedTimes, type LogSlot, type Phase } from '../Log/entrySync.ts'
 import { formatClock, formatLogValue, rangeHint } from '../Log/format.ts'
 import styles from '../Log/Log.module.css'
 
@@ -58,7 +58,7 @@ interface LogCardProps {
 }
 
 function LogCard({ place, fields, entries, date, several }: LogCardProps) {
-  const { business } = useSession()
+  const { business, viewer } = useSession()
   const [status, setStatus] = useState('')
   const title = several ? `Shift log, ${place.name}` : 'Shift log'
   const entryFor = (field: LogFieldView) => entries.find((entry) => entry.fieldId === field.id && entry.locationId === place.locationId)
@@ -85,7 +85,7 @@ function LogCard({ place, fields, entries, date, several }: LogCardProps) {
           const props: FieldControlProps = {
             field,
             value: entry?.value ?? null,
-            slot: { fieldId: field.id, locationId: place.locationId, date },
+            slot: { personId: viewer.personId, fieldId: field.id, locationId: place.locationId, date },
             onSaved: setStatus,
           }
           return <FieldControl key={field.id} {...props} />
@@ -101,7 +101,7 @@ function LogCard({ place, fields, entries, date, several }: LogCardProps) {
 interface FieldControlProps {
   field: LogFieldView
   value: LogValue | null
-  slot: { fieldId: string; locationId: string; date: string }
+  slot: LogSlot
   onSaved: (message: string) => void
 }
 
@@ -117,34 +117,28 @@ function FieldControl(props: FieldControlProps) {
   }
 }
 
-type Phase = 'waiting' | 'failed' | 'saving' | null
-
 /**
- * What a field shows and does about saving. The committed value and the state of every write live in TanStack's
- * caches (see `useSlotSync`), so leaving Today and coming back shows the same truth. A change counts as saved only
- * once the Worker accepted it. A refusal about the value shows its reason beside the field. Any other failure stays
- * on screen with a way to send it again, and while the browser is offline the request waits and the field says so.
+ * What a field shows and does about saving. What the person asked for and the Worker has not accepted lives in the
+ * page's record (see `entrySync.ts`), so leaving Today and coming back shows the same truth. A change counts as
+ * saved only once the Worker accepted it. A refusal shows its reason beside the field. Any other failure stays on
+ * screen with a way to send it again, and while the browser is offline the change waits and the field says so.
  */
 function useSaver({ field, slot, value, onSaved }: FieldControlProps) {
-  const queryClient = useQueryClient()
   const { business } = useSession()
-  const sync = useSlotSync(slot)
+  const { sync, state } = useEntrySync(slot)
   const [error, setError] = useState<string | undefined>()
   const lastMessage = useRef(`Saved ${field.label}.`)
   const wasBusy = useRef(false)
-  const shown = sync.wanted ? sync.wanted.value : value
-  const busy = sync.saving || sync.waiting
-  const intent = sync.wanted !== null || sync.removals.length > 0
+  const phase = phaseOf(state)
 
   // A line from an earlier save must not stay up beside one that is not finished or not saved.
   useEffect(() => {
-    if (busy) {
+    if (phase !== null) {
       wasBusy.current = true
       onSaved('')
-    } else if (sync.failed) onSaved('')
-    else if (wasBusy.current && !intent && !sync.refusal) {
+    } else if (wasBusy.current) {
       wasBusy.current = false
-      onSaved(lastMessage.current)
+      if (!state.refusal) onSaved(lastMessage.current)
     }
   })
 
@@ -157,35 +151,31 @@ function useSaver({ field, slot, value, onSaved }: FieldControlProps) {
     }
     setError(undefined)
     // The same refused value is not sent again until it is changed.
-    if (sync.refusal && sameValue(parsed.value, sync.refusal.value)) return
+    if (state.refusal && sameValue(parsed.value, state.refusal.value)) return
     lastMessage.current = parsed.value === null ? `Cleared ${field.label}.` : `Saved ${field.label}.`
-    commitWanted(queryClient, slot, parsed.value)
+    sync.set(slot, parsed.value, value)
   }
 
   /** Called as the person types: text that is back to what the Worker holds has nothing left to save. */
   function revert(raw: unknown) {
     const parsed = parseLogValue(field, raw)
-    if (parsed.ok) revertWanted(queryClient, slot, parsed.value)
+    if (parsed.ok) sync.revert(slot, parsed.value, value)
   }
 
   function remove(instant: string) {
     lastMessage.current = `Saved ${field.label}.`
-    removeTime(queryClient, slot, instant)
+    sync.remove(slot, instant)
   }
 
   function tap() {
     setError(undefined)
     const at = new Date().toISOString()
     lastMessage.current = `Added ${formatClock(at, business.timeZone)} to ${field.label}.`
-    stampNow(queryClient, slot, at)
+    sync.add(slot, at)
   }
 
-  const retry = () => retrySlot(queryClient, slot, sync.failedStamps)
-  const phase: Phase = sync.waiting ? 'waiting' : sync.failed ? 'failed' : sync.saving ? 'saving' : null
-  const notice = <SaveState label={field.label} phase={phase} unsavedTimes={sync.failedStamps.length} onRetry={retry} />
-  // Nothing is pending, failed or refused, so the field may take a newer value the Worker holds.
-  const quiet = !busy && !intent && !sync.failed && !sync.refusal && error === undefined
-  return { sync, shown, quiet, commit, revert, remove, tap, error, setError, notice }
+  const notice = <SaveState label={field.label} phase={phase} unsaved={unsavedTimes(state)} onRetry={() => sync.retry(slot)} />
+  return { state, shown: shownValue(state, value), commit, revert, remove, tap, error, setError, notice }
 }
 
 /** True once `active` has held for `ms`, so a quick save never flashes a message. */
@@ -206,14 +196,14 @@ function useAfter(active: boolean, ms: number) {
  * A lasting message beside the field, not a toast: a change that is not saved must not look saved. The icon and
  * the words carry the meaning, not colour. Saving is shown only when it is slow, and quietly.
  */
-function SaveState({ label, phase, unsavedTimes, onRetry }: { label: string; phase: Phase; unsavedTimes: number; onRetry: () => void }) {
+function SaveState({ label, phase, unsaved, onRetry }: { label: string; phase: Phase; unsaved: number; onRetry: () => void }) {
   const slow = useAfter(phase === 'saving', 400)
   return (
     <output className={styles.notSaved} data-phase={phase ?? undefined} data-testid="log-save-state">
       {phase === 'failed' && (
         <>
           <TriangleAlert aria-hidden="true" />
-          <span>{unsavedTimes > 1 ? `${unsavedTimes} times are not saved.` : 'Not saved.'} Check your connection, then try again.</span>
+          <span>{unsaved > 1 ? `${unsaved} times are not saved.` : 'Not saved.'} Check your connection, then try again.</span>
           <Button variant="secondary" className={styles.retry} onClick={onRetry} aria-label={`Try saving ${label} again`}>
             Try again
           </Button>
@@ -235,21 +225,22 @@ const asText = (value: LogValue | null) => (typeof value === 'number' || typeof 
 /** A number or a note. It saves when the person leaves the field or presses Enter in a number. */
 function TypedField(props: FieldControlProps) {
   const { field, value } = props
-  const { sync, shown, quiet, commit, revert, setError, error, notice } = useSaver(props)
+  const { state, shown, commit, revert, setError, error, notice } = useSaver(props)
   const [text, setText] = useState(asText(shown))
   const touched = useRef(false)
   const focused = useRef(false)
   const number = field.kind === 'number'
   const read = (input: string) => (number ? readNumberInput(input) : input)
 
+  const parsed = parseLogValue(field, read(text))
+  const refused = state.refusal && parsed.ok && sameValue(parsed.value, state.refusal.value) ? state.refusal.message : undefined
+
   // A newer value from the Worker replaces the text only when the person is not in the field and nothing is unsaved.
+  const quiet = state.ops.length === 0 && error === undefined && refused === undefined
   const held = asText(value)
   useEffect(() => {
     if (quiet && !focused.current && held !== text) setText(held)
   }, [quiet, held, text])
-
-  const parsed = parseLogValue(field, read(text))
-  const refused = sync.refusal && parsed.ok && sameValue(parsed.value, sync.refusal.value) ? sync.refusal.message : undefined
 
   function leave() {
     if (touched.current) commit(read(text))
@@ -305,7 +296,7 @@ type Answer = 'yes' | 'no' | ''
 
 function YesNoField(props: FieldControlProps) {
   const { field } = props
-  const { shown, sync, commit, error, notice } = useSaver(props)
+  const { shown, state, commit, error, notice } = useSaver(props)
   const answer: Answer = shown === true ? 'yes' : shown === false ? 'no' : ''
   return (
     <div className={styles.choice}>
@@ -322,9 +313,9 @@ function YesNoField(props: FieldControlProps) {
         value={answer}
         onChange={(next) => commit(next === 'yes')}
       />
-      {(error ?? sync.refusal?.message) && (
+      {(error ?? state.refusal?.message) && (
         <p className={styles.error} role="alert">
-          {error ?? sync.refusal?.message}
+          {error ?? state.refusal?.message}
         </p>
       )}
       {notice}
@@ -336,10 +327,8 @@ function YesNoField(props: FieldControlProps) {
 function TimesField(props: FieldControlProps) {
   const { field, value } = props
   const { business } = useSession()
-  const { sync, remove, tap, error, notice } = useSaver(props)
-  // The Worker's list, the times being sent now, less the ones being taken off.
-  const held = Array.isArray(value) ? value : []
-  const times = [...new Set([...held, ...sync.pendingStamps])].filter((instant) => !sync.removals.includes(instant)).toSorted()
+  const { state, remove, tap, error, notice } = useSaver(props)
+  const times = shownTimes(state, Array.isArray(value) ? value : [])
 
   return (
     <div className={styles.times} data-testid="log-times">
@@ -371,9 +360,9 @@ function TimesField(props: FieldControlProps) {
       ) : (
         <p className={styles.none}>No times yet.</p>
       )}
-      {(error ?? sync.refusal?.message) && (
+      {(error ?? state.refusal?.message) && (
         <p className={styles.error} role="alert">
-          {error ?? sync.refusal?.message}
+          {error ?? state.refusal?.message}
         </p>
       )}
       {notice}

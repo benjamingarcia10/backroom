@@ -359,7 +359,8 @@ test.describe('a log entry that could not be saved', () => {
     await page.route('**/api/log/stamps', (route) => route.abort('failed'))
     await times.getByRole('button', { name: 'Add the time now to Deliveries arrived' }).click()
     await expect(times.getByTestId('log-save-state')).toContainText('Not saved.')
-    await expect(times.getByRole('listitem')).toHaveCount(0)
+    await expect(times.getByRole('listitem'), 'the tapped time stays on screen beside the message').toHaveCount(1)
+    expect(await sql(`SELECT count(*) FROM log_entry WHERE field_id = '${DELIVERIES}' AND date = '${TODAY}'`)).toEqual([[0]])
     await page.unroute('**/api/log/stamps')
     await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
     await expect(times.getByRole('listitem')).toHaveCount(1)
@@ -587,7 +588,8 @@ test.describe('a log entry that outlives the page it was typed on', () => {
     await page.waitForTimeout(20)
     await add.click()
     await expect(times.getByTestId('log-save-state')).toContainText('2 times are not saved.')
-    await expect(times.getByRole('listitem')).toHaveCount(0)
+    await expect(times.getByRole('listitem'), 'both tapped times stay on screen beside the message').toHaveCount(2)
+    expect(await sql(`SELECT count(*) FROM log_entry WHERE field_id = '${DELIVERIES}' AND date = '${TODAY}'`)).toEqual([[0]])
 
     await page.unroute(stamps)
     await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
@@ -597,7 +599,13 @@ test.describe('a log entry that outlives the page it was typed on', () => {
     await expect(shiftLog(page).getByTestId('log-times').getByRole('listitem')).toHaveCount(2)
   })
 
-  test('a failed removal retried after a new time was added keeps the new time and removes the old one', async ({ page }) => {
+  const onlyNew = (held: string[], removed: string) => held.length === 1 && held[0] !== removed
+  const storedTimes = async () => {
+    const rows = (await sql(`SELECT value FROM log_entry WHERE field_id = '${DELIVERIES}' AND date = '${TODAY}'`)) as Array<[string]>
+    return rows.length === 0 ? [] : (JSON.parse(rows[0]?.[0] ?? '[]') as string[])
+  }
+
+  test('offline, a new time and the removal of an earlier one both land when the connection is back', async ({ page, context }) => {
     await scheduleToday('teo', 0, 1439)
     const first = new Date(Date.now() - 3_600_000).toISOString()
     await logged('teo', DELIVERIES, [first])
@@ -605,21 +613,66 @@ test.describe('a log entry that outlives the page it was typed on', () => {
     await shellReady(page)
     const times = shiftLog(page).getByTestId('log-times')
     await expect(times.getByRole('listitem')).toHaveCount(1)
+    const sent: Array<{ method: string; body: Record<string, unknown> }> = []
+    page.on('request', (request) => {
+      if (request.url().endsWith('/api/log/stamps')) sent.push({ method: request.method(), body: request.postDataJSON() as Record<string, unknown> })
+    })
 
-    await page.route(entries, (route) => route.abort('failed'))
+    await context.setOffline(true)
+    await times.getByRole('button', { name: 'Add the time now to Deliveries arrived' }).click()
+    await expect(times.getByTestId('log-save-state')).toContainText('Waiting for a connection')
+    await times.getByRole('button', { name: `Remove ${clock(new Date(first))}` }).click()
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+    await expect(times.locator(`time[datetime="${first}"]`)).toHaveCount(0)
+    await expect(times.getByTestId('log-save-state')).toContainText('Waiting for a connection')
+    expect(await storedTimes()).toEqual([first])
+
+    await context.setOffline(false)
+    await expect.poll(async () => onlyNew(await storedTimes(), first), 'only the new time is stored').toBe(true)
+    const [kept] = await storedTimes()
+    await expect(times.getByTestId('log-save-state')).toHaveText('')
+    await expect(times.locator('time')).toHaveAttribute('datetime', kept ?? '')
+    expect(sent.map((request) => request.method)).toEqual(['POST', 'DELETE'])
+    expect(sent[1]?.body, 'the removal carries one moment, never a list').toMatchObject({ at: first })
+    expect(sent[1]?.body).not.toHaveProperty('value')
+
+    await page.reload()
+    await expect(shiftLog(page).getByTestId('log-times').locator('time')).toHaveAttribute('datetime', kept ?? '')
+  })
+
+  test('a removal that failed stays not saved, is sent again as the same removal, and a time added meanwhile survives', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    const first = new Date(Date.now() - 3_600_000).toISOString()
+    await logged('teo', DELIVERIES, [first])
+    await page.goto('/')
+    await shellReady(page)
+    const times = shiftLog(page).getByTestId('log-times')
+    const state = times.getByTestId('log-save-state')
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+
+    const removals: unknown[] = []
+    await page.route(stamps, (route) => {
+      if (route.request().method() !== 'DELETE') return route.continue()
+      removals.push(route.request().postDataJSON())
+      return route.abort('failed')
+    })
     await times.getByRole('button', { name: /^Remove / }).click()
-    await expect(times.getByTestId('log-save-state')).toContainText('Not saved.')
-    await page.unroute(entries)
+    await expect(state).toContainText('Not saved.')
+    await expect(times.getByRole('listitem')).toHaveCount(0)
 
     await times.getByRole('button', { name: 'Add the time now to Deliveries arrived' }).click()
     await expect(times.getByRole('listitem')).toHaveCount(1)
+    await expect(times.locator(`time[datetime="${first}"]`)).toHaveCount(0)
+    await expect(state).toContainText('Not saved.')
+    expect(await storedTimes(), 'nothing the Worker holds changed while removals fail').toEqual([first])
+    expect(removals.length).toBeGreaterThanOrEqual(2)
+    for (const body of removals) expect(body, 'each attempt is the same one-moment removal').toEqual(expect.objectContaining({ at: first }))
+
+    await page.unroute(stamps)
     await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
-    await expect(times.getByTestId('log-save-state')).toHaveText('')
+    await expect.poll(async () => onlyNew(await storedTimes(), first), 'only the new time is stored').toBe(true)
+    await expect(state).toHaveText('')
     await expect(times.getByRole('listitem')).toHaveCount(1)
-    const [[value]] = (await sql(`SELECT value FROM log_entry WHERE field_id = '${DELIVERIES}' AND date = '${TODAY}'`)) as [[string]]
-    const instants = JSON.parse(value) as string[]
-    expect(instants).toHaveLength(1)
-    expect(instants).not.toContain(first)
     await page.reload()
     await expect(shiftLog(page).getByTestId('log-times').getByRole('listitem')).toHaveCount(1)
   })

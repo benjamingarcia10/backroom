@@ -2,7 +2,7 @@ import { and, asc, between, eq, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import type { LogDayResponse, LogDayRow, LogEntryView, LogTodayResponse, LogTrendResponse, Viewer } from '../../shared/api.ts'
 import { canEditLogOf, mayWorkOn, WORK_GRACE_MINUTES, workingDate } from '../../shared/domain.ts'
-import { MAX_LOG_TIMES, parseLogValue } from '../../shared/log.ts'
+import { MAX_LOG_TIMES, parseLogValue, REQUIRED_VALUE, TIMES_ONE_AT_A_TIME } from '../../shared/log.ts'
 import type { LogEntryInput, LogStampInput } from '../../shared/schemas.ts'
 import { addDays, formatDuration, todayIn, type IsoDate } from '../../shared/time.ts'
 import { auditIfChanged } from '../audit.ts'
@@ -208,6 +208,8 @@ export async function saveEntry(db: Database, actor: Viewer, clock: Clock, input
   const allowed = await writable(db, actor, clock, input)
   if (!allowed.ok) return allowed
   const { field, personId, key } = allowed.value
+  // A list sent whole would undo a tap or a removal that landed after the sender read it.
+  if (field.kind === 'times') return refused(400, 'invalid', TIMES_ONE_AT_A_TIME, 'value')
   const parsed = parseLogValue(field, input.value)
   if (!parsed.ok) return refused(400, 'invalid', parsed.message, 'value')
 
@@ -262,4 +264,35 @@ export async function addStamp(db: Database, actor: Viewer, clock: Clock, input:
     auditIfChanged(db, actor, { action: 'log_entry.stamped', entity: 'log_entry', entityId: field.id, detail: { field: field.label, date: input.date, personId, at } }),
   ])
   return done(await readBack(db, key))
+}
+
+/**
+ * Takes one moment off a times field, inside the statement, so a tap that
+ * lands at the same time stays. A moment that is not there writes nothing,
+ * an emptied list clears the entry, and a required field keeps its last one.
+ */
+export async function removeStamp(db: Database, actor: Viewer, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
+  const allowed = await writable(db, actor, clock, input)
+  if (!allowed.ok) return allowed
+  const { field, personId, key } = allowed.value
+  if (field.kind !== 'times') return refused(400, 'invalid', 'This field does not take times.', 'at')
+  const at = new Date(input.at).toISOString()
+
+  const holds = sql`EXISTS (SELECT 1 FROM json_each(${logEntry.value}) AS stored WHERE stored.value = ${at})`
+  const keepsOne = field.required ? sql`json_array_length(${logEntry.value}) > 1` : undefined
+  await db.batch([
+    db
+      .update(logEntry)
+      .set({
+        value: sql`(SELECT json_group_array(moment) FROM (SELECT stored.value AS moment FROM json_each(log_entry.value) AS stored WHERE stored.value <> ${at} ORDER BY 1))`,
+        updatedBy: actor.personId,
+        updatedAt: clock.now.toISOString(),
+      })
+      .where(and(key, holds, keepsOne)),
+    auditIfChanged(db, actor, { action: 'log_entry.unstamped', entity: 'log_entry', entityId: field.id, detail: { field: field.label, date: input.date, personId, at } }),
+    db.delete(logEntry).where(and(key, sql`json_array_length(${logEntry.value}) = 0`)),
+  ])
+  const entry = await readBack(db, key)
+  if (field.required && Array.isArray(entry?.value) && entry.value.includes(at)) return refused(400, 'invalid', REQUIRED_VALUE, 'at')
+  return done(entry)
 }
