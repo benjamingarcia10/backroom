@@ -1,0 +1,249 @@
+/* The layout switches from the tab bar to the sidebar at 900px. */
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* The top bar keeps its own height and the page takes the rest, however short its content. */
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.skip {
+  position: fixed;
+  inset-block-start: calc(var(--safe-top) + var(--space-2));
+  inset-inline-start: var(--space-2);
+  z-index: calc(var(--layer-chrome) + 1);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-medium);
+  translate: 0 calc(-100% - var(--safe-top) - var(--space-4));
+}
+
+.skip:focus-visible {
+  translate: 0 0;
+}
+
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.businessName {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Phone chrome */
+
+.sidebar {
+  display: none;
+}
+
+.topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--layer-chrome);
+  padding: calc(var(--safe-top) + var(--space-2)) calc(var(--safe-right) + var(--space-4)) var(--space-2)
+    calc(var(--safe-left) + var(--space-4));
+  background: var(--color-chrome);
+  backdrop-filter: blur(20px) saturate(180%);
+  view-transition-name: app-chrome;
+}
+
+.topbarBrand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  font-size: var(--text-md);
+}
+
+.main {
+  min-width: 0;
+  padding: var(--space-4) calc(var(--safe-right) + var(--space-4))
+    calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-8)) calc(var(--safe-left) + var(--space-4));
+  container: page / inline-size;
+}
+
+.main:focus {
+  outline: none;
+}
+
+.content {
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+
+.tabbar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: var(--layer-chrome);
+  padding: 0 calc(var(--safe-right) + var(--space-1)) var(--safe-bottom) calc(var(--safe-left) + var(--space-1));
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-chrome);
+  backdrop-filter: blur(20px) saturate(180%);
+  view-transition-name: app-tabbar;
+}
+
+.tabList {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: var(--tabbar-height);
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  height: 100%;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    color var(--duration-instant) var(--ease-out),
+    transform var(--duration-instant) var(--ease-out);
+}
+
+.tab svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  stroke-width: 1.75;
+}
+
+.tab:active {
+  transform: scale(0.94);
+}
+
+.tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.tabLabel {
+  max-width: 100%;
+  padding-inline: var(--space-1);
+  overflow: hidden;
+  font-size: 0.6875rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-label);
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabCurrent {
+  color: var(--color-accent);
+}
+
+.tabCurrent svg {
+  stroke-width: 2.25;
+}
+
+/* Laptop chrome */
+
+@media (min-width: 900px) {
+  .shell {
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .topbar,
+  .tabbar {
+    display: none;
+  }
+
+  .sidebar {
+    position: sticky;
+    inset-block-start: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    height: 100dvh;
+    padding: var(--space-4) var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-inline-end: 1px solid var(--color-border);
+    background: var(--color-surface-sunken);
+    view-transition-name: app-chrome;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--control-height);
+    padding-inline: var(--space-2);
+  }
+
+  .sideList {
+    display: grid;
+    gap: 2px;
+  }
+
+  .sideLink {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 2.25rem;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-md);
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+    user-select: none;
+    transition:
+      background-color var(--duration-instant) var(--ease-out),
+      color var(--duration-instant) var(--ease-out);
+  }
+
+  .sideLink svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    stroke-width: 1.75;
+  }
+
+  .sideLink:active {
+    background: var(--color-surface-pressed);
+  }
+
+  .sideLink[aria-current='page'] {
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-1);
+  }
+
+  .sideLink[aria-current='page'] svg {
+    color: var(--color-accent);
+  }
+
+  .main {
+    padding: var(--space-8) var(--space-8) var(--space-12);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sideLink:hover:not([aria-current='page']) {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+
+  .tab:hover:not(.tabCurrent) {
+    color: var(--color-text);
+  }
+}

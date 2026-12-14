@@ -1,0 +1,143 @@
+import { useEffect, useRef } from 'react'
+import { Ellipsis } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
+import { cx } from '../lib/cx.ts'
+import { Skeleton } from '../ui/index.ts'
+import { isCurrent, MORE_PATH, type NavEntry } from './nav.ts'
+import { useShell, type Shell } from './useShell.ts'
+import styles from './AppShell.module.css'
+
+const PRODUCT_NAME = 'Backroom'
+
+export function AppShell() {
+  const shell = useShell()
+  const { pathname } = useLocation()
+  usePageTitle(shell)
+  useFocusOnPageChange(pathname)
+
+  return (
+    <div className={styles.shell}>
+      <a className={styles.skip} href="#main">
+        Skip to content
+      </a>
+
+      <aside className={styles.sidebar}>
+        <BusinessName shell={shell} className={styles.brand} />
+        <nav aria-label="Sections">
+          <ul className={styles.sideList}>
+            {shell.entries.map((entry) => (
+              <li key={entry.id}>
+                <NavLink to={entry.path} end={entry.path === '/'} viewTransition className={styles.sideLink}>
+                  <entry.icon aria-hidden="true" />
+                  {entry.label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </aside>
+
+      <header className={styles.topbar}>
+        <BusinessName shell={shell} className={styles.topbarBrand} />
+      </header>
+
+      <main id="main" className={styles.main} tabIndex={-1}>
+        <div className={styles.content}>
+          <Outlet />
+        </div>
+      </main>
+
+      <nav className={styles.tabbar} aria-label="Sections">
+        <ul className={styles.tabList}>
+          {shell.phone.tabs.map((entry) => (
+            <li key={entry.id}>
+              <Tab to={entry.path} label={entry.label} icon={entry.icon} current={isCurrent(entry, pathname)} />
+            </li>
+          ))}
+          {shell.phone.overflow.length > 0 && (
+            <li>
+              <Tab
+                to={MORE_PATH}
+                label="More"
+                icon={Ellipsis}
+                current={pathname === MORE_PATH || shell.phone.overflow.some((entry) => isCurrent(entry, pathname))}
+              />
+            </li>
+          )}
+        </ul>
+      </nav>
+    </div>
+  )
+}
+
+function Tab({ to, label, icon: Icon, current }: { to: string; label: string; icon: NavEntry['icon']; current: boolean }) {
+  return (
+    <Link
+      to={to}
+      viewTransition
+      className={cx(styles.tab, current && styles.tabCurrent)}
+      aria-current={current ? 'page' : undefined}
+    >
+      <Icon aria-hidden="true" />
+      <span className={styles.tabLabel}>{label}</span>
+    </Link>
+  )
+}
+
+function BusinessName({ shell, className }: { shell: Shell; className?: string }) {
+  if (shell.loading) {
+    return (
+      <div className={className} aria-busy="true">
+        <Skeleton width="1.75rem" height="1.75rem" />
+        <Skeleton width="7rem" height="1rem" />
+      </div>
+    )
+  }
+  const name = shell.business?.name ?? PRODUCT_NAME
+  return (
+    <div className={className}>
+      <span className={styles.monogram} aria-hidden="true">
+        {Array.from(name.trim())[0]?.toUpperCase()}
+      </span>
+      <span className={styles.businessName} data-testid="business-name">
+        {name}
+      </span>
+    </div>
+  )
+}
+
+interface TitleHandle {
+  title: string
+}
+
+function hasTitle(handle: unknown): handle is TitleHandle {
+  return typeof handle === 'object' && handle !== null && 'title' in handle && typeof handle.title === 'string'
+}
+
+function usePageTitle(shell: Shell) {
+  const matches = useMatches()
+  const page = matches.map((match) => match.handle).findLast(hasTitle)?.title
+  const owner = shell.business?.name ?? PRODUCT_NAME
+  useEffect(() => {
+    document.title = page ? `${page} · ${owner}` : owner
+  }, [page, owner])
+}
+
+/**
+ * A page change in a single-page app moves nothing for a screen reader, so
+ * focus goes to the new page's heading. The first load keeps the browser's
+ * own starting point.
+ */
+function useFocusOnPageChange(pathname: string) {
+  const previous = useRef(pathname)
+  useEffect(() => {
+    if (previous.current === pathname) return
+    previous.current = pathname
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('[data-page-title]') ?? document.getElementById('main')
+      target?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pathname])
+}

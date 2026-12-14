@@ -1,0 +1,6 @@
+.link {
+  color: var(--color-on-accent-soft);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
