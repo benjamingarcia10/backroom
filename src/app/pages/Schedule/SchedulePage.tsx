@@ -49,7 +49,7 @@ const VIEWS = [
 ] as const
 
 export default function SchedulePage() {
-  const { business, viewer } = useSession()
+  const { business, viewer, device } = useSession()
   const [params, setParams] = useSearchParams()
   const [now] = useState(() => new Date())
   const today = todayIn(business.timeZone, now)
@@ -58,7 +58,8 @@ export default function SchedulePage() {
 
   // Staff open the schedule to see when they work. Managers open it to build the week.
   const asked = params.get('view')
-  const view: View = asked === 'team' || asked === 'mine' ? asked : canEdit ? 'team' : 'mine'
+  // A shared device has no shifts of its own, so it shows the team's week at its location.
+  const view: View = device ? 'team' : asked === 'team' || asked === 'mine' ? asked : canEdit ? 'team' : 'mine'
   const change = (values: Record<string, string | null>) =>
     setParams(
       (current) => {
@@ -75,9 +76,11 @@ export default function SchedulePage() {
   return (
     <>
       <PageHeader title="Schedule" description={view === 'team' ? 'Who is working, by day and by week.' : 'Your upcoming shifts, a week at a time.'} />
-      <div className={styles.views}>
-        <SegmentedControl label="View" options={VIEWS} value={view} onChange={(next) => change({ view: next })} />
-      </div>
+      {!device && (
+        <div className={styles.views}>
+          <SegmentedControl label="View" options={VIEWS} value={view} onChange={(next) => change({ view: next })} />
+        </div>
+      )}
       {workplace.isPending ? (
         <WeekSkeleton />
       ) : workplace.isError || workplace.data.locations.length === 0 ? (

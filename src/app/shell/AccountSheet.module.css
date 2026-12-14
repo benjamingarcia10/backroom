@@ -18,3 +18,10 @@
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
+
+.inlineIcon {
+  display: inline;
+  inline-size: 1em;
+  block-size: 1em;
+  vertical-align: -0.125em;
+}

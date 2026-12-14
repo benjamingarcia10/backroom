@@ -47,7 +47,7 @@ function Gate({ stage, children }: { stage: Stage; children: ReactNode }) {
     )
   }
 
-  const actual: Stage = !data.viewer ? 'signed_out' : data.setup ? 'app' : 'setup'
+  const actual: Stage = !data.viewer && !data.device ? 'signed_out' : data.setup ? 'app' : 'setup'
   if (actual === stage) return children
 
   // Signing in returns the person to the page they asked for.

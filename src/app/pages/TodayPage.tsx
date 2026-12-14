@@ -28,13 +28,14 @@ function hoursToday(location: LocationSummary, today: IsoDate, specialDays: Spec
 }
 
 export default function TodayPage() {
-  const { business } = useSession()
+  const { business, device } = useSession()
   const [now] = useState(() => new Date())
   const today = todayIn(business.timeZone, now)
   const week = weekOf(today, business.weekStart)
   const workplace = useWorkplace()
   const scheduled = business.modules.includes('schedule')
-  const mine = useMyShifts(scheduled)
+  // A shared device is nobody's, so it has no shifts of its own to show.
+  const mine = useMyShifts(scheduled && !device)
   const shifts = mine.data?.shifts ?? []
   const todays = shifts.filter((shift) => shift.date === today)
   const next = shifts.find((shift) => shift.date > today)
@@ -55,26 +56,28 @@ export default function TodayPage() {
         }
       />
       <div className={styles.grid}>
-        <Card title="Your shift" flush={todays.length > 0}>
-          {todays.length > 0 ? (
-            <List label="Your shifts today">
-              {todays.map((shift) => (
-                <ListRow
-                  key={shift.id}
-                  title={formatTimeRange(shift.starts, shift.ends)}
-                  detail={[place(shift), shift.note].filter(Boolean).join(' · ') || undefined}
-                  trailing={formatDuration(shiftMinutes(shift, business.timeZone))}
-                />
-              ))}
-            </List>
-          ) : (
-            <EmptyState icon={<CalendarDays />} title="No shift today">
-              {next
-                ? `Your next shift is ${formatDate(next.date, 'full')}, ${formatTimeRange(next.starts, next.ends)}.`
-                : 'Your shifts appear here once the schedule is published.'}
-            </EmptyState>
-          )}
-        </Card>
+        {!device && (
+          <Card title="Your shift" flush={todays.length > 0}>
+            {todays.length > 0 ? (
+              <List label="Your shifts today">
+                {todays.map((shift) => (
+                  <ListRow
+                    key={shift.id}
+                    title={formatTimeRange(shift.starts, shift.ends)}
+                    detail={[place(shift), shift.note].filter(Boolean).join(' · ') || undefined}
+                    trailing={formatDuration(shiftMinutes(shift, business.timeZone))}
+                  />
+                ))}
+              </List>
+            ) : (
+              <EmptyState icon={<CalendarDays />} title="No shift today">
+                {next
+                  ? `Your next shift is ${formatDate(next.date, 'full')}, ${formatTimeRange(next.starts, next.ends)}.`
+                  : 'Your shifts appear here once the schedule is published.'}
+              </EmptyState>
+            )}
+          </Card>
+        )}
         <TodayWork />
         <Card title="Open today" flush className={styles.locations}>
           {workplace.data ? (
