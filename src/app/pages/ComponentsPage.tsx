@@ -21,6 +21,7 @@ import {
   Textarea,
   useToast,
 } from '../ui/index.ts'
+import { MarkdownEditor } from '../ui/MarkdownEditor.tsx'
 import styles from './ComponentsPage.module.css'
 
 type View = 'day' | 'week'
@@ -34,6 +35,7 @@ export default function ComponentsPage() {
   const [name, setName] = useState('')
   const [formOpen, setFormOpen] = useState(false)
   const [reminders, setReminders] = useState(true)
+  const [notes, setNotes] = useState('## Closing\n\nLock the **back door** first.\n\n- Lights off\n- [Rota](https://example.com)\n\n<script>shown as text</script>')
 
   return (
     <>
@@ -134,6 +136,10 @@ export default function ComponentsPage() {
               Show toast with undo
             </Button>
           </div>
+        </Card>
+
+        <Card title="Markdown" description="Imported from ui/Markdown.tsx and ui/MarkdownEditor.tsx directly, never from the index, so the parser loads only with the pages that use it.">
+          <MarkdownEditor label="Notes" value={notes} onChange={setNotes} hint="Write, then look at Preview." rows={6} />
         </Card>
 
         <Card title="Loading and empty">
