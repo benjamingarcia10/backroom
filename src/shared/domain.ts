@@ -109,3 +109,51 @@ export function mayWorkOn(
   if (roleAtLeast(actor.role, 'manager')) return true
   return actor.shiftsThere.some((shift) => shift.date === date && shiftDayOpen(shift, now, timeZone))
 }
+
+export const TRADE_STATES = ['offered', 'accepted', 'approved', 'declined', 'cancelled', 'expired'] as const
+export type TradeState = (typeof TRADE_STATES)[number]
+
+/** What a person can do to a trade. Expiry is not here: the clock does it when the shift starts. */
+export const TRADE_ACTIONS = ['accept', 'approve', 'decline', 'cancel'] as const
+export type TradeAction = (typeof TRADE_ACTIONS)[number]
+
+export interface TradeParties {
+  state: TradeState
+  fromPersonId: string
+  fromRole: Role
+  /** The coworker the shift was offered to, or null when it is offered to anyone. */
+  toPersonId: string | null
+  takerId: string | null
+  takerRole: Role | null
+}
+
+/**
+ * Who may approve or decline a trade. The same rule as time off, held for
+ * both people in it: a manager decides between staff and an owner decides
+ * any trade, so nobody but an owner answers a trade they are part of.
+ */
+export function canDecideTrade(actor: { personId: string; role: Role }, trade: TradeParties): boolean {
+  const parties = [{ personId: trade.fromPersonId, role: trade.fromRole }]
+  if (trade.takerId && trade.takerRole) parties.push({ personId: trade.takerId, role: trade.takerRole })
+  return parties.every((party) => canDecideTimeOff(actor, party))
+}
+
+/**
+ * Whether a person may take a step on a trade. Whether the step fits the
+ * trade's state is the state machine's call in `src/worker/schedule/trade.ts`.
+ * Anyone but the person offering may take an offer made to anyone, and only
+ * the named coworker may take or turn down one made to them. The person
+ * offering, and whoever could decide, may cancel.
+ */
+export function mayActOnTrade(actor: { personId: string; role: Role }, trade: TradeParties, action: TradeAction): boolean {
+  switch (action) {
+    case 'accept':
+      return actor.personId !== trade.fromPersonId && (trade.toPersonId === null || trade.toPersonId === actor.personId)
+    case 'approve':
+      return canDecideTrade(actor, trade)
+    case 'decline':
+      return trade.state === 'offered' ? trade.toPersonId === actor.personId : canDecideTrade(actor, trade)
+    case 'cancel':
+      return actor.personId === trade.fromPersonId || canDecideTrade(actor, trade)
+  }
+}

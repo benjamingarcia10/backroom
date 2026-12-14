@@ -13,6 +13,7 @@ import { settings } from './routes/settings.ts'
 import { setup } from './routes/setup.ts'
 import { tasks } from './routes/tasks.ts'
 import { timeoff } from './routes/timeoff.ts'
+import { trades } from './routes/trades.ts'
 import { workplace } from './routes/workplace.ts'
 
 /**
@@ -36,6 +37,7 @@ export const api = router()
   .route('/timeoff', timeoff)
   .route('/availability', availability)
   .route('/tasks', tasks)
+  .route('/trades', trades)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import type { ModuleId, PayPeriod, PersonState, Role, TimeOffState, WeekState } from '../../shared/domain.ts'
+import type { ModuleId, PayPeriod, PersonState, Role, TimeOffState, TradeState, WeekState } from '../../shared/domain.ts'
 
 const utcNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`
 
@@ -324,5 +324,31 @@ export const task = sqliteTable(
     index('task_date_idx').on(table.date),
     index('task_shift_idx').on(table.shiftId),
     uniqueIndex('task_recurring_day_idx').on(table.recurringTaskId, table.date),
+  ],
+)
+
+export const trade = sqliteTable(
+  'trade',
+  {
+    id: text('id').primaryKey(),
+    shiftId: text('shift_id')
+      .notNull()
+      .references(() => shift.id, { onDelete: 'cascade' }),
+    fromPersonId: text('from_person_id')
+      .notNull()
+      .references(() => person.id, { onDelete: 'cascade' }),
+    toPersonId: text('to_person_id').references(() => person.id, { onDelete: 'cascade' }),
+    takerId: text('taker_id').references(() => person.id, { onDelete: 'set null' }),
+    note: text('note'),
+    state: text('state').$type<TradeState>().notNull().default('offered'),
+    decidedBy: text('decided_by').references(() => person.id, { onDelete: 'set null' }),
+    decidedAt: text('decided_at'),
+    decisionNote: text('decision_note'),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [
+    uniqueIndex('trade_open_shift_idx').on(table.shiftId).where(sql`state IN ('offered', 'accepted')`),
+    index('trade_state_idx').on(table.state, table.updatedAt),
   ],
 )

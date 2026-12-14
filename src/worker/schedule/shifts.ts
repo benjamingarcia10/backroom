@@ -95,7 +95,7 @@ function auditEntry(change: ScheduleChange): AuditEntry {
 }
 
 /** Stores the writes with their audit records in one batch. Returns the rows the last statement of each write returned. */
-async function commit(db: Database, actor: Actor, writes: Write[], first: Statement[] = []): Promise<unknown[][]> {
+async function commit(db: Database, actor: Actor, writes: Write[], first: Statement[] = [], last: Statement[] = []): Promise<unknown[][]> {
   const statements: Statement[] = [...first]
   const answers: number[] = []
   for (const write of writes) {
@@ -104,6 +104,7 @@ async function commit(db: Database, actor: Actor, writes: Write[], first: Statem
     const entry = auditEntry(write.change)
     statements.push(write.conditional ? auditIfChanged(db, actor, entry) : audit(db, actor, entry))
   }
+  statements.push(...last)
   const results = (await db.batch(statements as [Statement, ...Statement[]])) as unknown[]
   return answers.map((index) => (Array.isArray(results[index]) ? (results[index] as unknown[]) : []))
 }
@@ -182,6 +183,24 @@ function unlessOverridden(conflicts: Conflict[], override: boolean, name: string
 
 const kindsOf = (conflicts: Conflict[]) => [...new Set(conflicts.map((conflict) => conflict.kind))]
 
+/** What would stand in the way of `personId` working the shift: their other shifts around it, their availability and their approved time off. */
+export async function conflictsIfWorkedBy(db: Database, subject: ShiftTimes & { id: string }, personId: string): Promise<Conflict[]> {
+  const [nearby, rules, timeOff] = await db.batch([...conflictQueries(db, personId, subject.date, subject.id)])
+  return findConflicts([{ ...subject, personId }], { shifts: nearby, rules, timeOff })
+}
+
+/**
+ * A change to another record that must land with a shift update or not at
+ * all, such as approving the trade that moves the shift. `requires` joins
+ * the update's condition, so the shift changes only while it holds. `after`
+ * follows in the same batch, and each statement in it names its own
+ * condition, because a statement between the two may change rows of its own.
+ */
+export interface LinkedChange {
+  requires: SQL
+  after: Statement[]
+}
+
 export interface WeekSettings {
   weekStart: number
 }
@@ -236,7 +255,13 @@ async function shiftWithWeek(db: Database, id: string) {
   return { before: row.shift, week, published: row.week.state === 'published' }
 }
 
-export async function updateShift(db: Database, actor: Actor, id: string, input: ShiftUpdateInput): Promise<Outcome<ShiftSummary>> {
+export async function updateShift(
+  db: Database,
+  actor: Actor,
+  id: string,
+  input: ShiftUpdateInput,
+  linked?: LinkedChange,
+): Promise<Outcome<ShiftSummary>> {
   const found = await shiftWithWeek(db, id)
   if (!found) return GONE
   const { before, week, published } = found
@@ -279,23 +304,30 @@ export async function updateShift(db: Database, actor: Actor, id: string, input:
                 eq(task.shiftId, id),
                 isNull(task.doneAt),
                 sql`exists (select 1 from ${shift} where ${shift.id} = ${id} and ${shift.version} = ${input.version})`,
+                linked?.requires,
               ),
             ),
         ]
-  const [updated] = await commit(db, actor, [
-    {
-      statements: [
-        ...moveTasks,
-        db
-          .update(shift)
-          .set({ ...fields, version: sql`${shift.version} + 1`, updatedAt: new Date().toISOString() })
-          .where(and(eq(shift.id, id), eq(shift.version, input.version)))
-          .returning(),
-      ],
-      change: { kind: 'shift_updated', week, published, before, shift: { id, ...fields }, overrode: kindsOf(conflicts) },
-      conditional: true,
-    },
-  ])
+  const [updated] = await commit(
+    db,
+    actor,
+    [
+      {
+        statements: [
+          ...moveTasks,
+          db
+            .update(shift)
+            .set({ ...fields, version: sql`${shift.version} + 1`, updatedAt: new Date().toISOString() })
+            .where(and(eq(shift.id, id), eq(shift.version, input.version), linked?.requires))
+            .returning(),
+        ],
+        change: { kind: 'shift_updated', week, published, before, shift: { id, ...fields }, overrode: kindsOf(conflicts) },
+        conditional: true,
+      },
+    ],
+    [],
+    linked?.after,
+  )
   const row = updated?.[0] as ShiftRow | undefined
   return row ? done(shiftSummary(row)) : STALE
 }
