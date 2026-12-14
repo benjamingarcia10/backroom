@@ -1,0 +1,420 @@
+.grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.place {
+  display: contents;
+}
+
+.placeTitle {
+  font-size: var(--text-lg);
+  padding-block-start: var(--space-2);
+}
+
+.loading {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@container page (min-width: 44rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wide,
+  .notice,
+  .loading,
+  .placeTitle {
+    grid-column: 1 / -1;
+  }
+
+  .loading {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A list card keeps its heading's padding and lets the rows run edge to edge. */
+.listCard > header {
+  padding-block-end: var(--space-3);
+}
+
+.count {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Progress: a slim bar under the card heading. */
+
+.progress {
+  padding: 0 var(--space-4) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.glance .progress {
+  grid-column: 1 / -1;
+  padding: 0;
+  border: 0;
+}
+
+.progressTrack {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-soft);
+  color: var(--color-accent);
+}
+
+.progressTrack::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--color-neutral-soft);
+}
+
+.progressTrack::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: inline-size var(--duration-base) var(--ease-out);
+}
+
+.progressTrack::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+
+/* Rows to tick. The label is the whole row, so the target is the row. */
+
+.ticks {
+  display: grid;
+}
+
+.tickRow {
+  display: flex;
+  align-items: center;
+}
+
+.tickRow + .tickRow {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.tickTarget {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: background-color var(--duration-instant) var(--ease-out);
+}
+
+.tickTarget:active {
+  background: var(--color-surface-pressed);
+}
+
+.ticks > .tickRow:last-child .tickTarget {
+  border-end-start-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
+}
+
+.tickReadOnly .tickTarget {
+  cursor: default;
+}
+
+.tickReadOnly .tickTarget:active {
+  background: none;
+}
+
+.box {
+  --tick: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 0.4375rem;
+  background: var(--color-surface);
+  cursor: inherit;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.box::before {
+  content: '';
+  width: 0.875rem;
+  height: 0.875rem;
+  background: var(--color-on-accent);
+  mask: var(--tick) no-repeat center / contain;
+  scale: 0.4;
+  opacity: 0;
+  transition:
+    scale var(--duration-base) var(--ease-spring),
+    opacity var(--duration-instant) var(--ease-out);
+}
+
+.box:checked {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.box:checked::before {
+  scale: 1;
+  opacity: 1;
+}
+
+.box:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.box:disabled {
+  border-style: dashed;
+}
+
+.box:disabled:checked {
+  border-style: solid;
+  border-color: var(--color-text-subtle);
+  background: var(--color-text-subtle);
+}
+
+.tickTarget:active .box:not(:disabled) {
+  scale: 0.9;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .box {
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      scale var(--duration-instant) var(--ease-out);
+  }
+
+  /* A small press-and-release on the box as it fills, the satisfying part, and nothing louder. */
+  .tickFresh .box:checked {
+    animation: tick-pop var(--duration-slow) var(--ease-spring);
+  }
+}
+
+@keyframes tick-pop {
+  0% {
+    scale: 0.86;
+  }
+
+  60% {
+    scale: 1.08;
+  }
+
+  100% {
+    scale: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .box::before {
+    background: CanvasText;
+  }
+}
+
+.tickText {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  padding-block-start: 0.0625rem;
+}
+
+.tickLabel {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.tickDone .tickLabel {
+  color: var(--color-text-muted);
+}
+
+.tickContext,
+.tickStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.tickFailed {
+  color: var(--color-on-warning-soft);
+  font-weight: var(--weight-medium);
+}
+
+.tickStatus svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.tickTrailing {
+  flex: none;
+  padding-inline-end: var(--space-2);
+}
+
+.inlineIcon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-text-subtle);
+}
+
+/* The read-only explanation for someone who is not on shift. */
+
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-info-soft);
+  color: var(--color-on-info-soft);
+  font-size: var(--text-sm);
+}
+
+.notice svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  margin-block-start: 0.0625rem;
+}
+
+.notice strong {
+  font-weight: var(--weight-semibold);
+}
+
+/* A manager's glance: one line per checklist with a count and a bar. */
+
+.glance {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@container page (min-width: 44rem) {
+  .glance {
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: var(--space-4) var(--space-6);
+  }
+}
+
+.glanceRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.glanceName {
+  display: grid;
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.glancePlace {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
+}
+
+.glanceCount {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.glanceCount[data-complete] {
+  color: var(--color-on-success-soft);
+  font-weight: var(--weight-medium);
+}
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+  margin-block: calc((var(--touch-target) - 1.5rem) / -2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-accent);
+}
+
+.textLink svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* The day view's previous and next. */
+
+.dayNav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.dayStep,
+.dayToday {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  touch-action: manipulation;
+  transition: background-color var(--duration-instant) var(--ease-out);
+}
+
+.dayToday {
+  padding-inline: var(--space-3);
+}
+
+.dayStep svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.dayStep:active,
+.dayToday:active {
+  background: var(--color-surface-pressed);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tickTarget:hover:not(:active) {
+    background: var(--color-surface-hover);
+  }
+
+  .tickReadOnly .tickTarget:hover {
+    background: none;
+  }
+
+  .dayStep:hover:not(:active),
+  .dayToday:hover:not(:active) {
+    background: var(--color-surface-hover);
+  }
+
+  .textLink:hover {
+    text-decoration: underline;
+  }
+}
