@@ -175,3 +175,27 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - `npm run perf -- today` reads CPU time the way the week probe does, from the local runtime's process clock, with other builders running on the same machine. Four runs read 6.2, 3.8, 6.5 and 5.2 ms per request against the 8 ms rule, while `/api/health`, which does almost nothing, read 2.7, 4.8, 3.1 and 3.0 ms in the same runs. The route's own share cannot be separated locally. The tick shows within one or two frames: the slowest of twelve read 17.8, 18.6, 17.8 and 32.1 ms in those runs, against the 100 ms rule.
 - A closing checklist worked after midnight belongs to the day it started. Staff on an overnight shift cannot tick the previous day's closing list after midnight, because that is a past day for them; a manager can.
 - The reorder list does not scroll its container while dragging. Eight to twenty steps fit in the editor; a much longer checklist is reordered with the keyboard or by dragging in two steps.
+
+## B9. The shift log
+
+### Things only you can do
+
+- **Fill in a log on a real phone.** The phone tests run in an emulated 390 by 844 Chromium. They prove the number field asks for the decimal keypad (`inputmode="decimal"`), inputs are 16 px on a touch screen so the page does not zoom, the add-time button is at least 44 px tall, and five taps list five times in order on the business clock. Check on an iPhone and an Android phone that the keypad is the numeric one and that the page does not zoom.
+- **Decide the business's fields.** The demo has four invented ones. A real deployment starts with none; a manager or owner adds them in Settings or on the Shift log page under Fields.
+
+### Choices made for you
+
+- **Managers define the fields, not only the owner.** The brief has a manager define a field, so the field API allows managers. The editor shows in Settings for the owner and at `/log/fields` for managers, the same component in both places. Checklists stay owner-only as B8 chose.
+- **A field's kind never changes, and a field is archived rather than deleted.** That keeps every recorded value readable, and lets a renamed field show its past values under the new name, as the brief asks. Entries therefore do not copy the label they were recorded under. To change a field's kind, archive it and add a new one. An archived field can be restored; its name must not clash with an active field's.
+- **Changing a range or making a field required applies from then on.** Values recorded before stay as they were, even outside the new range.
+- **An entry belongs to a person's day at a location, not to a shift row.** Removing or moving a shift does not delete what was logged; the day view shows the entry under the person with "No shift on the schedule". Two shifts by one person at one location on one day share one log.
+- **Who may write is the checklist rule.** Staff write their own log at a location where they hold a published shift that day, until two hours after it ends, past midnight included. Managers and owners may write or correct anyone's log on any day, through the API; the day view says "corrected by" when someone else last changed a value. The day view itself is read-only in this phase.
+- **Required means it cannot be cleared.** Fields save one at a time as staff leave them, so "required" cannot block a whole form. A required field refuses an empty value, and the day view marks it "Missing" until it is filled in.
+- **A times field stores the moment of the tap from the phone's clock.** That keeps the true time of a tap made on a slow connection. The Worker refuses a moment more than ten minutes ahead of its own clock. A list holds at most 48 times.
+- **The trend is the daily total.** For each day it adds every entry of the field, across people and locations, and draws one column per day with gaps for days with nothing logged. The table under the chart lists the same totals, linked to each day. An average would suit some fields better; that would be a per-field setting.
+- **The shift log has its own page for managers,** "Shift log" at the end of the navigation, with the trend and the fields. The day view at `/day/<date>` now opens when either tasks or the shift log is on.
+
+### Known limits
+
+- The trend reads one field at a time, up to 366 days. There is no export to a spreadsheet yet.
+- A value typed on Today saves when the person leaves the field. One typed and then lost to a closed page is not kept, unlike a checklist tick.
