@@ -43,7 +43,7 @@ export const NAV: readonly NavEntry[] = [
     path: '/schedule',
     minRole: 'staff',
     module: 'schedule',
-    load: () => import('../pages/SchedulePage.tsx'),
+    load: () => import('../pages/Schedule/SchedulePage.tsx'),
   },
   {
     id: 'time-off',

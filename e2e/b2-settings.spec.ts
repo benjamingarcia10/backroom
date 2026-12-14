@@ -153,7 +153,7 @@ test.describe('settings', () => {
     await sheet.getByRole('button', { name: 'Remove special day' }).click()
     await expect(sheet).toBeHidden()
     await expect(page.getByText('No special days')).toBeVisible()
-    expect(await sql('SELECT name, starts, ends FROM shift_template')).toEqual([['Closing', 960, 1290]])
+    expect(await sql("SELECT name, starts, ends FROM shift_template WHERE name = 'Closing'")).toEqual([['Closing', 960, 1290]])
   })
 
   test('a special day replaces the usual hours on the home page', async ({ page }) => {

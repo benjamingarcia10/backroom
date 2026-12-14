@@ -74,3 +74,11 @@ export function specialDayFor<Day extends PlacedSpecialDay>(date: IsoDate, locat
 export function isClosure(day: Pick<PlacedSpecialDay, 'opens' | 'closes'>): boolean {
   return day.opens === null || day.closes === null
 }
+
+/**
+ * The id of one location's week. It is derived, so the first shift of a week
+ * can create the week in the same batch, and two requests at once write one row.
+ */
+export function weekIdOf(locationId: string, weekStart: IsoDate): string {
+  return `${locationId}_${weekStart}`
+}

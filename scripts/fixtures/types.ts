@@ -1,4 +1,4 @@
-import type { ModuleId, PayPeriod, PersonState, Role } from '../../src/shared/domain.ts'
+import type { ModuleId, PayPeriod, PersonState, Role, WeekState } from '../../src/shared/domain.ts'
 
 /**
  * A fixture is a whole invented business. Every person, address and record
@@ -29,5 +29,18 @@ export interface Fixture {
     displayName: string
     role: Role
     state: PersonState
+  }>
+  /** Named shifts offered when a manager adds a shift. Times are minutes from midnight. */
+  shiftTemplates?: Array<{ id: string; name: string; starts: number; ends: number }>
+  /**
+   * Weeks of shifts, placed relative to the day the fixture is seeded, so the
+   * demo always has a current week. `week` 0 is the week that holds today and
+   * 1 is the week after. `day` counts from the first day of that week.
+   */
+  schedule?: Array<{
+    locationId: string
+    week: number
+    state: WeekState
+    shifts: Array<{ personId: string; day: number; starts: number; ends: number; note?: string }>
   }>
 }

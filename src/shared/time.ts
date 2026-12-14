@@ -223,6 +223,26 @@ export function formatTimeRange(start: Minutes, end: Minutes, locale?: string): 
   return `${formatTime(start, locale)} – ${formatTime(end, locale)}`
 }
 
+/** A time of day with a whole hour's minutes left out, such as `9 AM`, for places too narrow for `9:00 AM`. */
+function formatTimeShort(minutes: Minutes, locale?: string): string {
+  const parts = displayFormatter(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).formatToParts(
+    new Date(minutes * MS_PER_MINUTE),
+  )
+  const wholeHour = parts.some((part) => part.type === 'minute' && part.value === '00')
+  if (!wholeHour || !parts.some((part) => part.type === 'dayPeriod')) return parts.map((part) => part.value).join('')
+  const minuteAt = parts.findIndex((part) => part.type === 'minute')
+  // The separator before the minutes goes with them.
+  return parts
+    .filter((_, index) => index !== minuteAt && index !== minuteAt - 1)
+    .map((part) => part.value)
+    .join('')
+}
+
+/** A time range for a tight space, such as `9 AM – 1:30 PM`. Say the full times wherever there is room. */
+export function formatTimeRangeShort(start: Minutes, end: Minutes, locale?: string): string {
+  return `${formatTimeShort(start, locale)} – ${formatTimeShort(end, locale)}`
+}
+
 const DATE_STYLES = {
   /** Sunday, March 8 */
   full: { weekday: 'long', month: 'long', day: 'numeric' },
