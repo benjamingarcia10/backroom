@@ -69,6 +69,22 @@ Read this before adding to the app. Each convention names the one place to add a
 - Routes outside the navigation go in `src/app/routes.tsx`.
 - Every page inside the shell has a signed-in person and a business. Read them with `useSession()` from `src/app/lib/bootstrap.ts`. The router sends a signed-out visitor to `/sign-in` and the owner of a fresh deployment to `/setup`.
 
+## Show a count in the navigation
+
+- Give the entry in `src/app/shell/nav.ts` a `badge`: a `queryKey`, a `queryFn` that answers `{ count }`, and `describe(count)`, the words a screen reader hears after the label, such as "3 unread".
+- The sidebar shows the count beside the label, a phone tab shows it on the icon, and the More tab shows a dot when an entry inside it has one. The More page shows the count on the row.
+- The shell fetches the query while the entry is visible, every minute and when the window regains focus. Keep it small, because every page loads it.
+- A page that changes the count invalidates the same key. Announcements share `unreadAnnouncements` in `src/app/lib/unread.ts` between the badge and the Today card.
+
+## Show Markdown
+
+- Render text a person typed with `renderMarkdown(source)` from `src/app/lib/markdown.ts`. It returns React elements and the page's headings. It never makes an HTML string, so raw HTML shows as the text that was typed.
+- Links keep only `http`, `https`, `mailto` and paths inside the app, through `safeHref`. Web links open in a new tab with `rel="noopener noreferrer"`. Images keep only `http` and `https`.
+- A `#` heading renders as a second level heading, because the page title is the only `h1`. Headings get ids such as `h-opening-steps`, which `headings` lists for an in-page contents list.
+- Wrap the output in `<Prose>` from `src/app/ui/Markdown.tsx`, or use `<Markdown source>`. Use `size="reading"` for long text: 17 px with a 68 character measure.
+- A Markdown field is `<MarkdownEditor>` from `src/app/ui/MarkdownEditor.tsx`, with formatting buttons and a preview. `layout="split"` puts the preview beside the text where there is room.
+- Import these three files directly, never through `src/app/ui/index.ts`. They bring the parser, about 20 kB gzipped, which only the pages that show Markdown should download.
+
 ## Build a form
 
 - Hold what the person types in a plain object, and check it with the same schema the route uses: `const errors = useFormErrors()` from `src/app/lib/form.ts`, then `errors.check(schema, value)`.
@@ -92,6 +108,7 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Add a migration
 
 - Add `migrations/000N_<name>.sql` and mirror it in `src/worker/db/schema.ts`.
+- Each phase owns the migration number the plan gives it, so numbers can arrive out of order, such as 0009 before 0003. Wrangler and the tests apply whatever is missing in name order, and a gap is fine. Never renumber a migration another phase owns.
 - Tests apply every migration through `env.TEST_MIGRATIONS`. Storage is isolated per test file, not per test.
 
 ## Add seed data
@@ -109,6 +126,7 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Add tests
 
 - Worker tests go in `test/worker/`. Command checks go in `test/commands/` and use `scripts/lib/run.ts`.
+- Tests of code under `src/app/` that needs no browser, such as `markdown.ts`, go in `test/app/`. They run in Node and may use `react-dom/server`, which the Workers runtime cannot load.
 - In a Worker test, use `test/worker/support.ts`: `migrate()`, `seedBusiness()`, `addPerson(email, role)`, `cookieFor(role)` and `call(path, { method, body, cookie })`. `call` sends the app's own `Origin`.
 - Browser tests go in `e2e/b<n>-<slug>.spec.ts`. Import `test`, `expect` and `shellReady` from `e2e/support/test.ts`.
 - A browser test fails on any console error unless `allowedConsoleErrors` is set.
