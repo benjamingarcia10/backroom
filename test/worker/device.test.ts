@@ -4,7 +4,7 @@ import type { BootstrapResponse, DayResponse, DevicePeopleResponse, WorkplaceRes
 import { MODULES } from '../../src/shared/modules.ts'
 import { api } from '../../src/worker/api.ts'
 import { declaredRoutes } from '../../src/worker/auth/guard.ts'
-import { addPerson, call, codeOf, errorCode, migrate, seedBusiness, signIn } from './support.ts'
+import { addPerson, call, codeOf, errorCode, migrate, seedBusiness, SESSION_COOKIE, signIn } from './support.ts'
 import {
   addLocations,
   DEVICE_COOKIE,
@@ -18,6 +18,7 @@ import {
   today,
   unlock,
   unlocked,
+  yesterday,
 } from './device-support.ts'
 
 /**
@@ -172,6 +173,34 @@ describe('a device session', () => {
     expect(Object.keys(listed.people[0] ?? {}).toSorted()).toEqual(['displayName', 'personId'])
   })
 
+  it('lists managers and owners only when they work here, and takes no PIN from one who does not', async () => {
+    const elsewhere = await personWithCookie('harper@example.com', 'manager')
+    await publishShift(elsewhere.id, today(), SIDE)
+    expect((await setPin(elsewhere.cookie, '4073')).status).toBe(200)
+    const nowhere = await personWithCookie('jules@example.com', 'owner')
+    expect((await setPin(nowhere.cookie, '5184')).status).toBe(200)
+    const here = await personWithCookie('blair@example.com', 'manager')
+    await publishShift(here.id, today())
+    expect((await setPin(here.cookie, '6295')).status).toBe(200)
+
+    const listed: DevicePeopleResponse = await (await call('/api/device/people', { cookie: device })).json()
+    const names = listed.people.map((entry) => entry.displayName)
+    expect(names).toContain('blair')
+    expect(names).not.toContain('harper')
+    expect(names).not.toContain('jules')
+
+    for (const [person, pin] of [
+      [elsewhere, '4073'],
+      [nowhere, '5184'],
+    ] as const) {
+      const response = await unlock(device, person.id, pin)
+      expect(response.status).toBe(403)
+      expect(await errorCode(response)).toBe('pin_wrong')
+    }
+    await unlocked(device, here.id, '6295')
+    await call('/api/device/lock', { method: 'POST', cookie: device })
+  })
+
   it('sees only its own location', async () => {
     const workplace: WorkplaceResponse = await (await call('/api/workplace', { cookie: device })).json()
     expect(workplace.locations.map((place) => place.id)).toEqual([MAIN])
@@ -183,6 +212,7 @@ describe('a device session', () => {
 
   it('cannot open settings, hours, people or exports, even after a manager enters a PIN', async () => {
     const boss = await personWithCookie('morgan@example.com', 'owner')
+    await publishShift(boss.id, today())
     expect((await setPin(boss.cookie, '8140')).status).toBe(200)
     await unlocked(device, boss.id, '8140')
     for (const path of ['/api/settings', '/api/hours?location=loc-main', '/api/hours/export', '/api/people', '/api/devices']) {
@@ -233,6 +263,33 @@ describe('ticking on a device', () => {
     expect(await errorCode(locked)).toBe('pin_required')
   })
 
+  it('gives a manager’s PIN only staff rights: no ticking or completing on a day they have no shift here', async () => {
+    const lead = await personWithCookie('avery@example.com', 'manager')
+    await publishShift(lead.id, yesterday())
+    expect((await setPin(lead.cookie, '7306')).status).toBe(200)
+    const created = await call('/api/tasks', { method: 'POST', cookie: lead.cookie, body: { title: 'Count the float', locationId: MAIN, date: today() } })
+    expect(created.status).toBe(201)
+    const { task } = (await created.json()) as { task: { id: string } }
+
+    await unlocked(device, lead.id, '7306')
+    for (const [path, body] of [
+      [`/api/tasks/checklist-items/${item}`, { done: true }],
+      [`/api/tasks/${task.id}`, { done: true }],
+    ] as const) {
+      const refused = await call(path, { method: 'PUT', cookie: device, body })
+      expect(refused.status, path).toBe(403)
+      expect(await errorCode(refused), path).toBe('not_on_shift')
+    }
+    await call('/api/device/lock', { method: 'POST', cookie: device })
+
+    for (const [path, body] of [
+      [`/api/tasks/checklist-items/${item}`, { done: true }],
+      [`/api/tasks/${task.id}`, { done: true }],
+    ] as const) {
+      expect((await call(path, { method: 'PUT', cookie: lead.cookie, body })).status, path).toBe(200)
+    }
+  })
+
   it('never asks for a PIN on a person’s own session', async () => {
     const response = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: casey.cookie, body: { done: false } })
     expect(response.status).toBe(200)
@@ -249,15 +306,64 @@ describe('revoking a device', () => {
     const revoked = await call(`/api/devices/${spare?.id}`, { method: 'DELETE', cookie: manager })
     expect(revoked.status).toBe(200)
 
-    const next = await call('/api/tasks/today', { cookie: `${enrolled.cookie}; ${casey.cookie}` })
+    const someone = await personWithCookie('ellis@example.com')
+    const next = await call('/api/tasks/today', { cookie: `${enrolled.cookie}; ${someone.cookie}` })
     expect(next.status).toBe(401)
     expect(setCookieHeader(next, DEVICE_COOKIE)).toMatch(/Max-Age=0/i)
+    expect(setCookieHeader(next, SESSION_COOKIE)).toMatch(/Max-Age=0/i)
+    expect((await call('/api/tasks/today', { cookie: someone.cookie })).status).toBe(401)
     expect(await auditCount('device.revoked')).toBe(1)
   })
 
   it('is for managers and owners only', async () => {
     const response = await call('/api/devices/none', { method: 'DELETE', cookie: casey.cookie })
     expect(response.status).toBe(403)
+  })
+})
+
+describe('a browser is a shared device or someone’s own, never both', () => {
+  async function revokedTablet(name: string) {
+    const enrolled = await enrol('manager@example.com', MAIN, name)
+    await env.DB.prepare("UPDATE device SET revoked_at = '2031-01-01T00:00:00.000Z', token_hash = NULL WHERE name = ?").bind(name).run()
+    return enrolled.cookie
+  }
+
+  it('does not start a sign-in on a device browser', async () => {
+    const start = await call('/api/auth/google/start', { cookie: device })
+    expect(start.status).toBe(302)
+    expect(start.headers.get('location')).toBe('/sign-in?error=shared_device')
+    expect(setCookieHeader(start, 'backroom_signin')).toBeUndefined()
+  })
+
+  it('creates no personal session at the sign-in callback while a device cookie is present, live or dead', async () => {
+    for (const cookie of [device, await revokedTablet('Lost tablet')]) {
+      const attempt = await signIn('casey@example.com', { callbackCookie: cookie })
+      expect(attempt.response.headers.get('location')).toBe('/sign-in?error=shared_device')
+      expect(attempt.cookie).toBeNull()
+    }
+    expect((await call('/api/tasks/today', { cookie: device })).status).toBe(200)
+  })
+
+  it('ends a personal session found beside a live device cookie, and the device carries on', async () => {
+    const someone = await personWithCookie('finley@example.com')
+    const response = await call('/api/tasks/today', { cookie: `${device}; ${someone.cookie}` })
+    expect(response.status).toBe(200)
+    expect(setCookieHeader(response, DEVICE_COOKIE)).toBeUndefined()
+    expect(setCookieHeader(response, SESSION_COOKIE)).toMatch(/Max-Age=0/i)
+    expect((await call('/api/tasks/today', { cookie: someone.cookie })).status).toBe(401)
+  })
+
+  it('signs the browser out entirely when its device has expired', async () => {
+    const enrolled = await enrol('manager@example.com', MAIN, 'Old tablet')
+    await env.DB.prepare("UPDATE device SET expires_at = '2000-01-01T00:00:00.000Z' WHERE name = 'Old tablet'").run()
+    const someone = await personWithCookie('kai@example.com')
+    const response = await call('/api/bootstrap', { cookie: `${enrolled.cookie}; ${someone.cookie}` })
+    const boot: BootstrapResponse = await response.json()
+    expect(boot.viewer).toBeNull()
+    expect(boot.device).toBeNull()
+    expect(setCookieHeader(response, DEVICE_COOKIE)).toMatch(/Max-Age=0/i)
+    expect(setCookieHeader(response, SESSION_COOKIE)).toMatch(/Max-Age=0/i)
+    expect((await call('/api/tasks/today', { cookie: someone.cookie })).status).toBe(401)
   })
 })
 

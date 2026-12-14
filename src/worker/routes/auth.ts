@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { router, type AppEnv } from '../app.ts'
 import { audit } from '../audit.ts'
 import { base64Url, fromBase64Url } from '../auth/encoding.ts'
+import { deviceToken } from '../auth/device.ts'
 import { beginSignIn, completeSignIn } from '../auth/google.ts'
 import { allow } from '../auth/guard.ts'
 import { createSession, endSession } from '../auth/session.ts'
@@ -23,7 +24,7 @@ const pendingSchema = z.object({
 })
 
 /** Why a sign-in ended on the sign-in page. The page turns each into a sentence. */
-export type SignInError = 'cancelled' | 'expired' | 'google' | 'not_owner' | 'not_invited'
+export type SignInError = 'cancelled' | 'expired' | 'google' | 'not_owner' | 'not_invited' | 'shared_device'
 
 function callbackUrl(c: Context): string {
   return `${new URL(c.req.url).origin}/api/auth/google/callback`
@@ -88,6 +89,7 @@ async function personFor(c: Context<AppEnv>, email: string): Promise<{ personId:
 
 export const auth = router()
   .get('/google/start', allow({ public: true }), async (c) => {
+    if (deviceToken(c)) return backToSignIn(c, 'shared_device')
     const { url, pending } = await beginSignIn(c.env, callbackUrl(c))
     const value = base64Url(
       new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnUrl(c, c.req.query('return')) })),
@@ -98,6 +100,7 @@ export const auth = router()
   .get('/google/callback', allow({ public: true }), async (c) => {
     const cookie = getCookie(c, PENDING_COOKIE)
     deleteCookie(c, PENDING_COOKIE, pendingCookieOptions(c))
+    if (deviceToken(c)) return backToSignIn(c, 'shared_device')
 
     let pending: z.infer<typeof pendingSchema>
     try {

@@ -1,5 +1,5 @@
 /**
- * PINs for shared devices: setting one, and checking one with a lockout.
+ * PINs for shared devices: setting one, and the pieces of checking one with a lockout.
  *
  * A PIN is four to eight digits, so it has at most a hundred million values
  * and usually ten thousand. No hash makes that hard to search once someone
@@ -8,13 +8,16 @@
  * keyed with the SESSION_KEY secret over a salt of the person's own and the
  * PIN. A copy of the database alone cannot be searched for PINs, because the
  * key is not in it, and equal PINs never hash alike. Guessing on a device is
- * held back by the lockouts below, not by the hash.
+ * held back by the lockouts in `device.ts`, not by the hash.
+ *
+ * A device asks for a name and then a PIN, so two people may hold the same
+ * PIN, and setting one never compares it with anyone else's.
  */
-import { and, eq, isNotNull, ne, sql } from 'drizzle-orm'
-import { PIN_LOCK_MINUTES } from '../../shared/domain.ts'
-import { audit } from '../audit.ts'
+import { and, eq, sql } from 'drizzle-orm'
+import { PIN_LOCK_MINUTES, PIN_SETS_PER_HOUR } from '../../shared/domain.ts'
+import { audit, auditIfChanged } from '../audit.ts'
 import type { Database } from '../db/client.ts'
-import { person } from '../db/schema.ts'
+import { auditEvent, person } from '../db/schema.ts'
 import { done, refused, type Outcome } from '../tasks/outcome.ts'
 import { base64Url } from './encoding.ts'
 
@@ -46,32 +49,28 @@ export async function pinMatches(key: PinKey, stored: { hash: string; salt: stri
   return sameHash(await hashPin(key, stored.salt, pin), stored.hash)
 }
 
+const TOO_MANY_SETS = refused(429, 'pin_changes', `You have changed your PIN ${PIN_SETS_PER_HOUR} times in the last hour. Try again later.`, 'pin')
+
 /**
- * Sets a person's PIN. A PIN that someone else already uses is refused, so
- * a PIN alone always names one person; the refusal says nothing about who.
- * The check hashes the PIN once for each other person with a PIN, which is
- * why the hash must stay cheap.
+ * Sets a person's PIN, at most PIN_SETS_PER_HOUR times in any hour. The
+ * count is of this person's own `person.pin_set` records, read inside the
+ * statement that sets the PIN, so sets sent at once cannot pass it.
  */
-export async function setPin(db: Database, env: Env, personId: string, pin: string): Promise<Outcome<null>> {
-  const key = await pinKey(env)
-  const others = await db
-    .select({ hash: person.pinHash, salt: person.pinSalt })
-    .from(person)
-    .where(and(ne(person.id, personId), ne(person.state, 'removed'), isNotNull(person.pinHash), isNotNull(person.pinSalt)))
-  for (const other of others) {
-    if (other.hash && other.salt && (await pinMatches(key, { hash: other.hash, salt: other.salt }, pin))) {
-      return refused(409, 'pin_taken', 'Someone else already uses that PIN. Choose another.', 'pin')
-    }
-  }
+export async function setPin(db: Database, env: Env, personId: string, pin: string, now = new Date()): Promise<Outcome<null>> {
   const salt = newSalt()
-  await db.batch([
+  const hash = await hashPin(await pinKey(env), salt, pin)
+  const since = new Date(now.getTime() - 3_600_000).toISOString()
+  const setsThisHour = sql`(SELECT count(*) FROM ${auditEvent} WHERE ${auditEvent.entity} = 'person' AND ${auditEvent.entityId} = ${personId}
+    AND ${auditEvent.action} = 'person.pin_set' AND ${auditEvent.at} > ${since})`
+  const [updated] = await db.batch([
     db
       .update(person)
-      .set({ pinHash: await hashPin(key, salt, pin), pinSalt: salt, pinFailures: 0, pinLockedUntil: null })
-      .where(eq(person.id, personId)),
-    audit(db, { personId }, { action: 'person.pin_set', entity: 'person', entityId: personId }),
+      .set({ pinHash: hash, pinSalt: salt, pinFailures: 0, pinLockedUntil: null })
+      .where(and(eq(person.id, personId), sql`${setsThisHour} < ${PIN_SETS_PER_HOUR}`))
+      .returning({ id: person.id }),
+    auditIfChanged(db, { personId }, { action: 'person.pin_set', entity: 'person', entityId: personId }),
   ])
-  return done(null)
+  return updated.length > 0 ? done(null) : TOO_MANY_SETS
 }
 
 export async function clearPin(db: Database, personId: string): Promise<void> {
@@ -90,30 +89,7 @@ export function lockEnds(now: Date): string {
   return new Date(now.getTime() + PIN_LOCK_MINUTES * 60_000).toISOString()
 }
 
-/**
- * The failure count a try starts from: the stored count, or none when the
- * last lockout has ended. Shared by the person and device counters.
- */
-export function failuresBefore(table: { pinFailures: unknown; pinLockedUntil: unknown }, now: string) {
-  return sql`(CASE WHEN ${table.pinLockedUntil} <= ${now} THEN 0 ELSE ${table.pinFailures} END)`
-}
-
 /** True while the counter's lockout has not ended. */
 export function notLocked(table: { pinLockedUntil: unknown }, now: string) {
   return sql`(${table.pinLockedUntil} IS NULL OR ${table.pinLockedUntil} <= ${now})`
-}
-
-/**
- * Counts a try against a counter before the PIN is checked, and arms the
- * lockout on the try that reaches the limit. A right PIN then clears both.
- * Counting first means that tries sent all at once cannot get past the limit
- * before any of them is recorded.
- */
-export function countTry(table: { pinFailures: unknown; pinLockedUntil: unknown }, now: Date, limit: number) {
-  const at = now.toISOString()
-  const before = failuresBefore(table, at)
-  return {
-    pinFailures: sql`${before} + 1`,
-    pinLockedUntil: sql`CASE WHEN ${before} + 1 >= ${limit} THEN ${lockEnds(now)} ELSE NULL END`,
-  }
 }

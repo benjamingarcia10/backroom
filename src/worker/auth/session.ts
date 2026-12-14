@@ -65,10 +65,11 @@ export interface SessionState {
 
 /**
  * Who is asking, and the business they belong to, in one database round trip.
- * A device cookie wins over a personal one. A device cookie that no longer
- * names a live device signs the browser out, even when it also holds a
- * personal session, so a revoked tablet cannot fall back to whoever signed
- * in on it before. A device stops working while its module is off.
+ * A browser is a shared device or someone's own, never both: a personal
+ * session found beside a device cookie, live or dead, is ended. A device
+ * cookie that no longer names a live device is cleared too, so a revoked or
+ * expired tablet lands signed out rather than on whoever once signed in on
+ * it. A device stops working while its module is off.
  */
 export async function readSession<E extends WithEnv>(c: Context<E>): Promise<SessionState> {
   const db = database(c.env)
@@ -76,6 +77,8 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
   const device = deviceToken(c)
   if (device) {
     const [devices, businesses] = await db.batch([deviceStatement(db, await tokenHash(c.env, device), now), db.select().from(business)])
+    // The device cookie is SameSite=Strict and the sign-in callback arrives from Google, so a session can still be made beside it.
+    if (getCookie(c, cookieName(c))) await endSession(c)
     const shop = businesses[0] ?? null
     const found = devices[0]
     if (!found) forgetDevice(c)

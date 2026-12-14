@@ -112,9 +112,16 @@ export function mayWorkOn(
 
 /** Wrong PINs in a row before a person's PIN stops working on every shared device for a while. */
 export const PIN_MAX_FAILURES = 5
-/** Wrong PINs in a row on one shared device, whoever they were for, before it stops taking PINs for a while. */
+/**
+ * Wrong PINs on one shared device, whoever they were for, within
+ * DEVICE_PIN_WINDOW_MINUTES of the first, before it stops taking PINs for a
+ * while. A right PIN does not clear them.
+ */
 export const DEVICE_PIN_MAX_FAILURES = 10
+export const DEVICE_PIN_WINDOW_MINUTES = 15
 export const PIN_LOCK_MINUTES = 15
+/** Times a person may set their PIN in any hour. */
+export const PIN_SETS_PER_HOUR = 5
 /** A PIN entry on a shared device lasts this long after the last thing done with it. */
 export const PIN_IDLE_SECONDS = 60
 

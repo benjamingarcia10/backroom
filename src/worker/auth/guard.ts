@@ -5,7 +5,7 @@ import { roleAtLeast, type Role } from '../../shared/domain.ts'
 import type { ModuleId } from '../../shared/modules.ts'
 import { refuse, type AppEnv, type BusinessRow } from '../app.ts'
 import { database } from '../db/client.ts'
-import { keepActing, type DeviceSession } from './device.ts'
+import { DEVICE_ROLE, keepActing, type DeviceSession } from './device.ts'
 import { readSession, type Principal } from './session.ts'
 
 /**
@@ -123,8 +123,7 @@ export function deviceRefusal(access: Guarded, device: DeviceSession, business: 
   if (access.module && !business.modules.includes(access.module)) {
     return { status: 404, code: 'module_off', message: 'This part of the app is switched off.' }
   }
-  // A device counts as staff, whoever is at it.
-  if (!roleAtLeast('staff', access.role)) return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
+  if (!roleAtLeast(DEVICE_ROLE, access.role)) return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
   if (access.device === 'act' && !device.acting) {
     return { status: 403, code: 'pin_required', message: 'Enter your PIN to do this.' }
   }

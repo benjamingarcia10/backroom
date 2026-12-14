@@ -138,6 +138,25 @@ test.describe('a shared store tablet', () => {
       await page.screenshot({ path: testInfo.outputPath('device-revoked.png') })
     })
 
+    test('never signs a person in on the tablet, and says how to free it', async ({ page }, testInfo) => {
+      await enrolThisBrowser(page)
+      await sql("UPDATE business SET modules = (SELECT json_group_array(value) FROM json_each(modules) WHERE value != 'shared_devices')")
+      await page.reload()
+      await page.waitForURL('**/sign-in')
+      await page.getByRole('button', { name: 'Continue with Google' }).click()
+      await page.waitForURL('**/sign-in?error=shared_device')
+      await expect(page.getByRole('alert')).toContainText('removes it under Devices')
+      expect((await page.context().cookies()).map((cookie) => cookie.name)).not.toContain('backroom_session')
+      for (const [name, size] of [
+        ['laptop', { width: 1440, height: 900 }],
+        ['tablet', { width: 820, height: 1180 }],
+        ['phone', { width: 390, height: 844 }],
+      ] as const) {
+        await page.setViewportSize(size)
+        await page.screenshot({ path: testInfo.outputPath(`device-sign-in-${name}.png`) })
+      }
+    })
+
     // Lane 7.
     test('asks for a PIN again once the entry has lasted its minute', async ({ page }, testInfo) => {
       await enrolThisBrowser(page)

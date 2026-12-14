@@ -17,12 +17,19 @@ async function lockState(personId: string) {
     .first<{ failures: number; lockedUntil: string | null }>()
 }
 
-/** Moves a lockout's end into the past, as if its fifteen minutes had gone by. */
+/** Moves lockouts and the device's counting window into the past, as if fifteen minutes had gone by. */
 async function endLockouts() {
   await env.DB.batch([
     env.DB.prepare("UPDATE person SET pin_locked_until = '2000-01-01T00:00:00.000Z' WHERE pin_locked_until IS NOT NULL"),
     env.DB.prepare("UPDATE device SET pin_locked_until = '2000-01-01T00:00:00.000Z' WHERE pin_locked_until IS NOT NULL"),
+    env.DB.prepare("UPDATE device SET pin_window_ends = '2000-01-01T00:00:00.000Z' WHERE pin_window_ends IS NOT NULL"),
   ])
+}
+
+async function wrongTries(count: number) {
+  const codes: string[] = []
+  for (let attempt = 1; attempt <= count; attempt++) codes.push((await errorCode(await unlock(device, 'per-nobody', '9999'))) ?? '')
+  return codes
 }
 
 beforeAll(async () => {
@@ -67,16 +74,45 @@ describe('setting a PIN', () => {
     }
   })
 
-  it('refuses a PIN someone else already uses, without saying whose it is', async () => {
-    const response = await setPin(devon.cookie, CASEY_PIN)
-    expect(response.status).toBe(409)
-    expect(await errorCode(response)).toBe('pin_taken')
-    const text = JSON.stringify(await response.json())
-    expect(text).not.toMatch(/casey/i)
+  it('takes a PIN a coworker already uses exactly as any other, so setting one says nothing about anyone else’s', async () => {
+    const fresh = await setPin(devon.cookie, '3816')
+    const shared = await setPin(devon.cookie, CASEY_PIN)
+    expect(shared.status).toBe(fresh.status)
+    expect(await shared.text()).toBe(await fresh.text())
 
-    expect((await setPin(devon.cookie, DEVON_PIN)).status).toBe(200)
-    // Casey's own PIN still names Casey.
+    // Each name still takes only its own person's PIN.
     await unlocked(device, casey.id, CASEY_PIN)
+    await unlocked(device, devon.id, CASEY_PIN)
+    expect((await setPin(devon.cookie, DEVON_PIN)).status).toBe(200)
+  })
+
+  it('records each PIN set under its person, and allows five an hour', async () => {
+    const quinn = await personWithCookie('quinn@example.com')
+    const pins = ['2719', '3820', '4931', '5042', '6153']
+    for (const pin of pins) expect((await setPin(quinn.cookie, pin)).status, pin).toBe(200)
+
+    const sixth = await setPin(quinn.cookie, '7264')
+    expect(sixth.status).toBe(429)
+    expect(await errorCode(sixth)).toBe('pin_changes')
+    // The refused PIN was not stored: the last one set still works.
+    await publishShift(quinn.id, today())
+    await unlocked(device, quinn.id, '6153')
+
+    const logged = await env.DB.prepare(
+      "SELECT actor_person_id AS actor, at, detail FROM audit_event WHERE action = 'person.pin_set' AND entity_id = ?",
+    )
+      .bind(quinn.id)
+      .all<{ actor: string; at: string; detail: string | null }>()
+    expect(logged.results).toHaveLength(5)
+    expect(logged.results.every((row) => row.actor === quinn.id && row.at)).toBe(true)
+    for (const pin of [...pins, '7264']) expect(JSON.stringify(logged.results)).not.toContain(pin)
+
+    // Someone else's changes are their own.
+    expect((await setPin(casey.cookie, CASEY_PIN)).status).toBe(200)
+
+    // An hour on, the next change is taken.
+    await env.DB.prepare("UPDATE audit_event SET at = '2000-01-01T00:00:00.000Z' WHERE action = 'person.pin_set' AND entity_id = ?").bind(quinn.id).run()
+    expect((await setPin(quinn.cookie, '7264')).status).toBe(200)
   })
 
   it('lets a person set the same PIN again, and clear it', async () => {
@@ -143,13 +179,47 @@ describe('checking a PIN on a device', () => {
     await unlocked(device, devon.id, DEVON_PIN)
   })
 
-  it('stops taking PINs on a device after ten wrong ones in a row, for anyone', async () => {
-    for (let attempt = 1; attempt <= 10; attempt++) await unlock(device, 'per-nobody', '9999')
+  it('stops taking PINs on a device after ten wrong ones within fifteen minutes, for anyone', async () => {
+    const lockouts = async () =>
+      (await env.DB.prepare("SELECT count(*) AS n FROM audit_event WHERE action = 'device.pin_locked'").first<{ n: number }>())?.n ?? 0
+    await endLockouts()
+    const before = await lockouts()
+    expect(await wrongTries(10)).toEqual([...Array(9).fill('pin_wrong'), 'device_locked'])
     const response = await unlock(device, casey.id, CASEY_PIN)
     expect(response.status).toBe(429)
     expect(await errorCode(response)).toBe('device_locked')
+    expect(await lockouts()).toBe(before + 1)
     await endLockouts()
     await unlocked(device, casey.id, CASEY_PIN)
+  })
+
+  it('keeps counting wrong PINs on a device when someone enters their own right one in between', async () => {
+    await endLockouts()
+    await wrongTries(5)
+    await unlocked(device, casey.id, CASEY_PIN)
+    await wrongTries(4)
+    await unlocked(device, devon.id, DEVON_PIN)
+    expect(await wrongTries(1)).toEqual(['device_locked'])
+    expect(await errorCode(await unlock(device, casey.id, CASEY_PIN))).toBe('device_locked')
+  })
+
+  it('forgets a device’s wrong PINs once fifteen minutes have passed', async () => {
+    await endLockouts()
+    expect(await wrongTries(9)).toEqual(Array(9).fill('pin_wrong'))
+    await endLockouts()
+    expect(await wrongTries(9)).toEqual(Array(9).fill('pin_wrong'))
+    await unlocked(device, casey.id, CASEY_PIN)
+  })
+
+  it('records a right PIN under its person and the device, without the PIN', async () => {
+    await endLockouts()
+    await unlocked(device, devon.id, DEVON_PIN)
+    const logged = await env.DB.prepare(
+      "SELECT actor_person_id AS actor, device_id AS device, detail FROM audit_event WHERE action = 'device.unlocked' ORDER BY id DESC",
+    ).first<{ actor: string; device: string | null; detail: string | null }>()
+    expect(logged?.actor).toBe(devon.id)
+    expect(logged?.device).toBeTruthy()
+    expect(String(logged?.detail)).not.toContain(DEVON_PIN)
   })
 
   it('does not take a PIN for a person who is not on shift here', async () => {

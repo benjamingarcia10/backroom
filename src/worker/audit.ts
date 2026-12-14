@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import type { Actor } from './auth/acting.ts'
 import type { Database } from './db/client.ts'
 import { auditEvent } from './db/schema.ts'
@@ -39,9 +39,14 @@ export function audit(db: Database, actor: AuditActor, entry: AuditEntry) {
  * that never happened.
  */
 export function auditIfChanged(db: Database, actor: AuditActor, entry: AuditEntry) {
+  return auditWhen(db, actor, entry, sql`changes() > 0`)
+}
+
+/** The same record, written only when `condition` holds as the batch reaches it. */
+export function auditWhen(db: Database, actor: AuditActor, entry: AuditEntry, condition: SQL) {
   // The columns of audit_event in table order. A null id takes the next number.
   return db.insert(auditEvent).select(sql`
     SELECT NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ${actor?.personId ?? null}, ${entry.action}, ${entry.entity},
       ${entry.entityId ?? null}, ${entry.detail ? JSON.stringify(entry.detail) : null}, ${actor?.device?.id ?? null}
-    WHERE changes() > 0`)
+    WHERE ${condition}`)
 }

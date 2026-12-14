@@ -103,6 +103,8 @@ export async function signIn(
     query?: string
     /** Rewrites the return path inside the pending cookie, as a tampered or older cookie would carry it. */
     pendingReturnTo?: string
+    /** Cookies the browser already holds, as `name=value`, sent with the callback. */
+    callbackCookie?: string
   } = {},
 ): Promise<SignInAttempt> {
   const query = options.query ?? (options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : '')
@@ -132,7 +134,8 @@ export async function signIn(
   })
   try {
     const state = options.tamperState ? 'not-the-state' : authorize.searchParams.get('state')
-    const response = await call(`/api/auth/google/callback?code=test-code&state=${state}`, { cookie: pending ?? undefined })
+    const cookie = [pending, options.callbackCookie].filter(Boolean).join('; ') || undefined
+    const response = await call(`/api/auth/google/callback?code=test-code&state=${state}`, { cookie })
     return { response, cookie: cookieFrom(response, SESSION_COOKIE), tokenUrl }
   } finally {
     vi.unstubAllGlobals()

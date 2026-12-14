@@ -2,6 +2,8 @@
 -- in as its location until a manager revokes it. token_hash is a keyed hash
 -- of the random token in the device's cookie, and becomes null on revoke.
 -- acting_person_id is whoever entered their PIN last, until acting_until.
+-- pin_failures counts wrong PINs in the window that ends at pin_window_ends,
+-- which opens with the first wrong PIN; only time clears it.
 CREATE TABLE device (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -14,6 +16,7 @@ CREATE TABLE device (
   acting_person_id TEXT REFERENCES person (id) ON DELETE SET NULL,
   acting_until TEXT,
   pin_failures INTEGER NOT NULL DEFAULT 0,
+  pin_window_ends TEXT,
   pin_locked_until TEXT
 );
 

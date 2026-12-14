@@ -8,7 +8,7 @@ async function openAccount(page: Page) {
 }
 
 test.describe('a person’s own PIN', () => {
-  test.use({ startFrom: 'demo', viewer: 'staff', allowedConsoleErrors: [/status of 409/] })
+  test.use({ startFrom: 'demo', viewer: 'staff' })
   test.afterAll(() => resetDatabase('demo'))
 
   // Lane 3.
@@ -41,8 +41,8 @@ test.describe('a person’s own PIN', () => {
     await expect(sheet.getByText('too easy to guess')).toBeVisible()
   })
 
-  // Lane 10.
-  test('refuses a PIN another person here already uses, without saying whose', async ({ page, browser, isMobile }, testInfo) => {
+  // Lane 10, as the operator ruled: a device asks for a name first, so a PIN another person uses is taken like any other.
+  test('takes a PIN another person already uses, and says nothing about theirs', async ({ page, browser, isMobile }, testInfo) => {
     test.skip(!isMobile, 'phone lane')
     await setPinAs(browser, DEMO_ACCOUNTS.manager, PINS.imani)
     await page.goto('/')
@@ -52,8 +52,9 @@ test.describe('a person’s own PIN', () => {
     const sheet = page.getByRole('dialog', { name: /your PIN/ })
     await sheet.getByLabel('PIN').fill(PINS.imani)
     await sheet.getByRole('button', { name: 'Save PIN' }).click()
-    await expect(sheet.getByText('Someone else already uses that PIN')).toBeVisible()
-    await expect(sheet).not.toContainText('Imani')
+    await expect(sheet).toBeHidden()
+    await expect(page.getByTestId('pin-status')).toContainText('Your PIN is set')
+    await expect(page.getByText(/already|someone else/i)).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('pin-duplicate.png') })
   })
 })

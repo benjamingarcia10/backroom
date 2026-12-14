@@ -345,5 +345,6 @@ export const device = sqliteTable('device', {
   actingPersonId: text('acting_person_id').references(() => person.id, { onDelete: 'set null' }),
   actingUntil: text('acting_until'),
   pinFailures: integer('pin_failures').notNull().default(0),
+  pinWindowEnds: text('pin_window_ends'),
   pinLockedUntil: text('pin_locked_until'),
 })

@@ -24,7 +24,7 @@ export const refused = (status: Refusal['status'], code: string, message: string
 export const NOT_ON_SHIFT = refused(
   403,
   'not_on_shift',
-  `Only people on shift here that day can tick this off, until ${formatDuration(WORK_GRACE_MINUTES)} after their shift ends. A manager can tick it for any day.`,
+  `Only people on shift here that day can tick this off, until ${formatDuration(WORK_GRACE_MINUTES)} after their shift ends. A manager can tick it for any day from their own phone or computer.`,
 )
 
 /** The moment a request is handled, and the business time zone that gives it a date. */
@@ -45,7 +45,8 @@ function shiftsAt(db: Database, personId: string, locationId: string, date: IsoD
 
 /**
  * Applies the one rule for who may tick or complete something at a place on
- * a day. A shared device works only for its own location, whoever is at it.
+ * a day. A shared device works only for its own location, whoever is at it,
+ * and `actingPerson` has already given its actor the device's role.
  */
 export async function mayWork(db: Database, actor: Actor, place: { locationId: string; date: IsoDate }, clock: Clock): Promise<boolean> {
   if (actor.device && actor.device.locationId !== place.locationId) return false
