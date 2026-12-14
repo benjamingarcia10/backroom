@@ -7,6 +7,7 @@ import { bootstrap } from './routes/bootstrap.ts'
 import { handbook } from './routes/handbook.ts'
 import { health } from './routes/health.ts'
 import { hours } from './routes/hours.ts'
+import { log } from './routes/log.ts'
 import { people } from './routes/people.ts'
 import { schedule } from './routes/schedule.ts'
 import { settings } from './routes/settings.ts'
@@ -36,6 +37,7 @@ export const api = router()
   .route('/timeoff', timeoff)
   .route('/availability', availability)
   .route('/tasks', tasks)
+  .route('/log', log)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

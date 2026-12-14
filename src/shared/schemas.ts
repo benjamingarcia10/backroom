@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { AVAILABILITY_KINDS, MAX_TIME_OFF_DAYS, PAY_PERIODS, ROLES } from './domain.ts'
 import { MODULES } from './modules.ts'
+import { LOG_FIELD_KINDS, MAX_LOG_FIELDS, MAX_TREND_DAYS } from './log.ts'
 import { payPeriodNeedsAnchor } from './payPeriod.ts'
 import { daysBetween, isIsoDate, isValidTimeZone } from './time.ts'
 
@@ -350,3 +351,50 @@ export function fieldErrors(error: { issues: ReadonlyArray<{ path: PropertyKey[]
   for (const issue of error.issues) fields[issue.path.join('.')] ??= issue.message
   return fields
 }
+
+const logFieldShape = {
+  label: text('Name the field.', 60),
+  required: z.boolean().default(false),
+  min: z.number({ error: 'Enter a number.' }).nullish().transform((value) => value ?? null),
+  max: z.number({ error: 'Enter a number.' }).nullish().transform((value) => value ?? null),
+}
+const rangeInOrder = (field: { min: number | null; max: number | null }) => field.min === null || field.max === null || field.min <= field.max
+const rangeMessage = { message: 'Make the highest value at least the lowest.', path: ['max'] }
+
+/** A new shift log field. Its kind is chosen once, here. */
+export const logFieldSchema = z
+  .object({ ...logFieldShape, kind: z.enum(LOG_FIELD_KINDS, { error: 'Choose what kind of answer it takes.' }) })
+  .refine(rangeInOrder, rangeMessage)
+
+/** An edit to a field. The kind is left out on purpose: entries already recorded keep the kind they were recorded as. */
+export const logFieldUpdateSchema = z.object(logFieldShape).refine(rangeInOrder, rangeMessage)
+
+export const logFieldArchiveSchema = z.object({ archived: z.boolean() })
+
+export const logFieldOrderSchema = z.object({ ids: z.array(z.string().min(1)).min(1).max(MAX_LOG_FIELDS * 4) })
+
+const logPlace = {
+  fieldId: z.string({ error: 'Choose a field.' }).min(1, 'Choose a field.'),
+  locationId: z.string({ error: 'Choose a location.' }).min(1, 'Choose a location.'),
+  date: isoDate('Choose a day.'),
+  /** Whose entry. Leave it out for your own. */
+  personId: z.string().min(1).optional(),
+}
+
+/** One field's value for a person's day at a location. Null or empty clears it. The value is checked against its field by `parseLogValue`. */
+export const logEntrySchema = z.object({ ...logPlace, value: z.unknown() })
+
+/** Adds one moment to a times field. Sending the same moment twice adds it once. */
+export const logStampSchema = z.object({ ...logPlace, at: z.iso.datetime({ error: 'Send the moment as an ISO timestamp.' }) })
+
+export const logDayQuerySchema = z.object({ date: isoDate('Name a day as YYYY-MM-DD.') })
+
+export const logTrendQuerySchema = z
+  .object({ fieldId: z.string({ error: 'Choose a field.' }).min(1, 'Choose a field.'), from: isoDate('Choose the first day.'), to: isoDate('Choose the last day.') })
+  .refine((range) => range.from <= range.to, { message: 'The last day must be on or after the first.', path: ['to'] })
+  .refine((range) => daysBetween(range.from, range.to) < MAX_TREND_DAYS, { message: `Choose ${MAX_TREND_DAYS} days or fewer.`, path: ['to'] })
+
+export type LogFieldInput = z.infer<typeof logFieldSchema>
+export type LogFieldUpdateInput = z.infer<typeof logFieldUpdateSchema>
+export type LogEntryInput = z.infer<typeof logEntrySchema>
+export type LogStampInput = z.infer<typeof logStampSchema>

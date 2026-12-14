@@ -1,5 +1,6 @@
 import type { ApprovedTimeOff, AvailabilityRule, Conflict } from './conflicts.ts'
 import type { AvailabilityKind, PayPeriod, PersonState, Role, TimeOffState, WeekState } from './domain.ts'
+import type { LogFieldKind, LogValue } from './log.ts'
 import type { ModuleId } from './modules.ts'
 import type { DateRange, IsoDate, Minutes } from './time.ts'
 
@@ -453,4 +454,90 @@ export interface RecurringTaskView {
 
 export interface RecurringTasksResponse {
   recurring: RecurringTaskView[]
+}
+
+export interface LogFieldView {
+  id: string
+  label: string
+  kind: LogFieldKind
+  required: boolean
+  min: number | null
+  max: number | null
+  archived: boolean
+}
+
+export interface LogFieldsResponse {
+  /** Every field, active ones first in their order, then archived ones. */
+  fields: LogFieldView[]
+}
+
+export interface LogFieldSaved {
+  field: LogFieldView
+}
+
+/** One person's value for one field on the day they worked at one location. */
+export interface LogEntryView {
+  fieldId: string
+  personId: string
+  locationId: string
+  date: IsoDate
+  value: LogValue
+  updatedAt: string
+  /** Who last changed it, when that was someone else, such as a manager correcting it. */
+  updatedByName: string | null
+}
+
+export interface LogEntrySaved {
+  /** Null once the entry is cleared. */
+  entry: LogEntryView | null
+}
+
+/** A place where the person works that day, and whether they may write its log now by `mayWorkOn`. */
+export interface LogPlace {
+  locationId: string
+  name: string
+  canWrite: boolean
+  shifts: Array<{ starts: Minutes; ends: Minutes }>
+}
+
+export interface LogTodayResponse {
+  /** Yesterday while a shift dated yesterday is still open, as on the tasks card. */
+  date: IsoDate
+  today: IsoDate
+  /** The active fields in order. */
+  fields: LogFieldView[]
+  places: LogPlace[]
+  entries: LogEntryView[]
+}
+
+/** One person at one location on the day: their published shifts there, and what they logged. */
+export interface LogDayRow {
+  personId: string
+  personName: string
+  locationId: string
+  locationName: string
+  shifts: Array<{ id: string; starts: Minutes; ends: Minutes }>
+  entries: LogEntryView[]
+}
+
+export interface LogDayResponse {
+  date: IsoDate
+  /** The active fields in order, then any archived field that has an entry this day. */
+  fields: LogFieldView[]
+  rows: LogDayRow[]
+}
+
+export interface LogTrendPoint {
+  date: IsoDate
+  /** The sum of every entry that day. */
+  total: number
+  entries: number
+}
+
+export interface LogTrendResponse {
+  field: LogFieldView
+  from: IsoDate
+  to: IsoDate
+  /** Only the days that have an entry, in date order. */
+  points: LogTrendPoint[]
 }

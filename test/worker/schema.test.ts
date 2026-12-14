@@ -43,6 +43,8 @@ describe('migrations', () => {
         'checklist_run_item',
         'recurring_task',
         'task',
+        'log_field',
+        'log_entry',
       ]),
     )
   })

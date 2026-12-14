@@ -1,4 +1,4 @@
-import { shiftInstants, todayIn, type IsoDate, type Minutes } from './time.ts'
+import { addDays, shiftInstants, todayIn, type IsoDate, type Minutes } from './time.ts'
 
 export { MODULES, isModuleId, type ModuleId } from './modules.ts'
 
@@ -108,4 +108,20 @@ export function mayWorkOn(
 ): boolean {
   if (roleAtLeast(actor.role, 'manager')) return true
   return actor.shiftsThere.some((shift) => shift.date === date && shiftDayOpen(shift, now, timeZone))
+}
+
+/**
+ * The day Today shows a person: yesterday while their shift dated yesterday
+ * is still open by `shiftDayOpen`, so a closing shift past midnight can finish
+ * its work, and today otherwise. Managers always see today.
+ */
+export function workingDate(role: Role, shiftsDayBefore: readonly ShiftClock[], now: Date, timeZone: string): IsoDate {
+  const today = todayIn(timeZone, now)
+  const stillOnYesterday = !roleAtLeast(role, 'manager') && shiftsDayBefore.some((shift) => shiftDayOpen(shift, now, timeZone))
+  return stillOnYesterday ? addDays(today, -1) : today
+}
+
+/** A person writes their own shift log. A manager or an owner may correct anyone's. */
+export function canEditLogOf(actor: { personId: string; role: Role }, personId: string): boolean {
+  return actor.personId === personId || roleAtLeast(actor.role, 'manager')
 }

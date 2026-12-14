@@ -1,7 +1,7 @@
 import { and, asc, between, eq, isNull } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ChecklistRunView, DayResponse, Viewer } from '../../shared/api.ts'
-import { mayWorkOn, roleAtLeast, shiftDayOpen } from '../../shared/domain.ts'
+import { mayWorkOn, workingDate } from '../../shared/domain.ts'
 import { addDays, todayIn, type IsoDate } from '../../shared/time.ts'
 import { database, type Database } from '../db/client.ts'
 import { business, checklistRun, checklistRunItem, location, person, scheduleWeek, shift, task } from '../db/schema.ts'
@@ -48,8 +48,8 @@ export async function loadDay(db: Database, query: DayQuery): Promise<DayRespons
 export async function loadToday(db: Database, viewer: Viewer, timeZone: string, now = new Date()): Promise<DayResponse> {
   const date = todayIn(timeZone, now)
   const { day, viewerShiftsDayBefore } = await readDay(db, { date, viewer, timeZone, prepare: true, now })
-  const stillOnYesterday = !roleAtLeast(viewer.role, 'manager') && viewerShiftsDayBefore.some((row) => shiftDayOpen(row, now, timeZone))
-  return stillOnYesterday ? loadDay(db, { date: addDays(date, -1), viewer, timeZone, prepare: false, now }) : day
+  const working = workingDate(viewer.role, viewerShiftsDayBefore, now, timeZone)
+  return working === date ? day : loadDay(db, { date: working, viewer, timeZone, prepare: false, now })
 }
 
 async function readDay(db: Database, query: DayQuery) {
