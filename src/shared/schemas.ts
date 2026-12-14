@@ -151,6 +151,36 @@ export const personUpdateSchema = z
   })
   .refine((value) => value.displayName !== undefined || value.role !== undefined, 'Nothing to change.')
 
+const shiftFields = {
+  personId: z.string({ error: 'Choose a person.' }).min(1, 'Choose a person.'),
+  date: isoDate('Choose a day.'),
+  starts: minutes,
+  ends: minutes,
+  note: optionalText(200),
+}
+
+function refuseZeroLength(value: { starts: number; ends: number }, context: z.RefinementCtx) {
+  if (value.starts === value.ends) {
+    context.addIssue({ code: 'custom', path: ['ends'], message: 'End time must differ from start time.' })
+  }
+}
+
+/** A new shift. An end at or below the start means the shift ends the next day. */
+export const shiftSchema = z
+  .object({ locationId: z.string().min(1, 'Choose a location.'), ...shiftFields })
+  .superRefine(refuseZeroLength)
+
+/** A change to a shift. `version` is the one the editor read, so a save over someone else's change is refused. */
+export const shiftUpdateSchema = z
+  .object({ version: z.number().int().min(1), ...shiftFields })
+  .superRefine(refuseZeroLength)
+
+/** One location's week, named by its first day. */
+export const weekRefSchema = z.object({
+  locationId: z.string().min(1, 'Choose a location.'),
+  weekStart: isoDate('Choose a week.'),
+})
+
 export type BusinessInput = z.infer<typeof businessSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
@@ -158,6 +188,9 @@ export type SpecialDayInput = z.infer<typeof specialDaySchema>
 export type SetupInput = z.infer<typeof setupSchema>
 export type InviteInput = z.infer<typeof inviteSchema>
 export type PersonUpdateInput = z.infer<typeof personUpdateSchema>
+export type ShiftInput = z.infer<typeof shiftSchema>
+export type ShiftUpdateInput = z.infer<typeof shiftUpdateSchema>
+export type WeekRefInput = z.infer<typeof weekRefSchema>
 
 /** What a form holds before it is parsed: the same fields, with optional ones still optional. */
 export type BusinessDraft = z.input<typeof businessSchema>
@@ -165,6 +198,7 @@ export type LocationDraft = z.input<typeof locationSchema>
 export type ShiftTemplateDraft = z.input<typeof shiftTemplateSchema>
 export type SpecialDayDraft = z.input<typeof specialDaySchema>
 export type SetupDraft = z.input<typeof setupSchema>
+export type ShiftDraft = z.input<typeof shiftSchema>
 
 export type FieldErrors = Record<string, string>
 
