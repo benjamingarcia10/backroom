@@ -224,6 +224,7 @@ interface ShiftChipProps {
 }
 
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+// The Web Animations API cannot read a custom property, so this repeats --ease-out from tokens.css.
 const SETTLE = { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' } as const
 
 function dropCellAt(x: number, y: number): HTMLElement | null {

@@ -113,8 +113,7 @@
   table-layout: fixed;
 }
 
-.grid th,
-.grid td {
+.grid :where(th, td) {
   padding: 0;
   border-block-end: 1px solid var(--color-border);
   border-inline-start: 1px solid var(--color-border);
@@ -137,21 +136,21 @@
   inset-inline-start: 0;
   z-index: 1;
   width: 10.5rem;
-  padding: var(--space-2) var(--space-3) !important;
+  padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
 }
 
 .corner {
-  vertical-align: bottom !important;
+  vertical-align: bottom;
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium) !important;
+  font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-label);
   color: var(--color-text-subtle);
   text-transform: uppercase;
 }
 
 .dayHead {
-  padding: var(--space-2) var(--space-2) var(--space-2) !important;
+  padding: var(--space-2) var(--space-2) var(--space-2);
 }
 
 .dayHeadText {
@@ -395,7 +394,7 @@
 .totalHead {
   display: table-cell;
   font-size: var(--text-sm);
-  font-weight: var(--weight-semibold) !important;
+  font-weight: var(--weight-semibold);
 }
 
 .totalHead > span {
@@ -403,9 +402,9 @@
 }
 
 .dayTotal {
-  padding: var(--space-3) var(--space-2) !important;
+  padding: var(--space-3) var(--space-2);
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium) !important;
+  font-weight: var(--weight-medium);
   color: var(--color-text);
 }
 
