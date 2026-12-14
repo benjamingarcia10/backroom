@@ -43,4 +43,18 @@ export interface Fixture {
     state: WeekState
     shifts: Array<{ personId: string; day: number; starts: number; ends: number; note?: string }>
   }>
+  /** Posts from a manager, with who has already read each one. */
+  announcements?: Array<{
+    id: string
+    title: string
+    /** Markdown. */
+    body: string
+    pinned: boolean
+    authorId: string
+    /** An instant, as an ISO string. */
+    postedAt: string
+    readBy: string[]
+  }>
+  /** Handbook pages in contents order. */
+  handbook?: Array<{ id: string; title: string; body: string }>
 }

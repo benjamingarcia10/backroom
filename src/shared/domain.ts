@@ -32,3 +32,11 @@ export function canManage(actor: Role, target: Role): boolean {
 /** A week of one location's schedule. Staff see a week only once it is published. */
 export const WEEK_STATES = ['draft', 'published'] as const
 export type WeekState = (typeof WEEK_STATES)[number]
+
+/**
+ * A post shows until the end of its last day in the business time zone. The
+ * routes apply the same rule in SQL as `expires_on IS NULL OR expires_on >= today`.
+ */
+export function announcementIsLive(expiresOn: string | null, today: string): boolean {
+  return expiresOn === null || expiresOn >= today
+}

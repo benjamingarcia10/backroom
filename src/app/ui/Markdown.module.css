@@ -1,0 +1,184 @@
+/*
+ * Rendered Markdown. The elements inside come from renderMarkdown and carry
+ * no classes of their own, so they are styled by tag here.
+ */
+
+.prose {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prose > * + * {
+  margin-block-start: 0.75em;
+}
+
+.compact {
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+
+/* Long-form reading: 17px with generous leading, never below 16px on any screen. */
+.reading {
+  max-width: 68ch;
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+
+.reading > * + * {
+  margin-block-start: 1em;
+}
+
+.prose :is(h2, h3, h4, h5, h6) {
+  scroll-margin-block-start: calc(var(--safe-top) + 4.5rem);
+  text-wrap: balance;
+}
+
+.prose > :is(h2, h3, h4, h5, h6) {
+  margin-block-start: 1.5em;
+}
+
+.prose > :first-child {
+  margin-block-start: 0;
+}
+
+.prose h2 {
+  font-size: 1.25em;
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
+}
+
+.prose h3 {
+  font-size: 1.0625em;
+  font-weight: var(--weight-semibold);
+}
+
+.prose :is(h4, h5, h6) {
+  font-size: 1em;
+  font-weight: var(--weight-semibold);
+}
+
+.compact > :is(h2, h3, h4, h5, h6) {
+  margin-block-start: 1em;
+}
+
+.prose a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: from-font;
+  text-underline-offset: 0.15em;
+}
+
+.prose :is(ul, ol) {
+  display: grid;
+  gap: 0.35em;
+  padding-inline-start: 1.4em;
+}
+
+.prose ul {
+  list-style: disc;
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li::marker {
+  color: var(--color-text-subtle);
+}
+
+.prose li > :is(ul, ol) {
+  margin-block-start: 0.35em;
+}
+
+.prose li:global(.task) {
+  list-style: none;
+  margin-inline-start: -1.4em;
+}
+
+.prose li:global(.task) input {
+  margin: 0 0.5em 0 0;
+  vertical-align: -0.1em;
+}
+
+.prose blockquote {
+  margin: 0;
+  padding: 0.5em 1em;
+  border-inline-start: 3px solid var(--color-accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+}
+
+.prose code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.prose pre {
+  margin-inline: 0;
+  padding: 0.75em 1em;
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.prose pre code {
+  padding: 0;
+  background: none;
+}
+
+.prose hr {
+  height: 1px;
+  margin-block: 1.5em;
+  border: 0;
+  background: var(--color-border);
+}
+
+.prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+
+.prose :global(.table) {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375em;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose :is(th, td) {
+  padding: 0.5em 0.75em;
+  text-align: start;
+  vertical-align: top;
+}
+
+.prose th {
+  background: var(--color-surface-sunken);
+  font-weight: var(--weight-semibold);
+}
+
+.prose tr + tr td,
+.prose tbody tr:first-child td {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.prose strong {
+  font-weight: var(--weight-semibold);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .prose a:hover {
+    text-decoration-thickness: 2px;
+  }
+}

@@ -77,3 +77,25 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - Two managers who copy last week into the same empty week in the same instant could both succeed and double the shifts. The second press is refused in every ordinary case, because the week is no longer empty.
 - A shift is stored once, on its start date. The team view does not repeat an overnight shift on the following day.
 - Dragging works with a mouse or a pen. On a touch laptop, a finger scrolls the page, and a shift moves through the editor.
+
+## B10. Announcements and the handbook
+
+### Things only you can do
+
+- **Try reordering and reading on a real phone.** The browser tests drag a handbook page with an emulated pointer on a 390 by 844 screen, tap the in-page contents list and check that text stays at 16 px or more. They cannot prove how the drag handle feels under a thumb, or how the page scrolls while dragging near the screen edge. Open the handbook on a phone as a manager, press Reorder and drag a page by its handle.
+
+### Choices made for you
+
+- **Markdown, with no HTML.** Posts and pages are written in Markdown with formatting buttons and a preview. Anything typed as HTML shows as the text that was typed. Links work for web addresses, email addresses and paths inside the app, and web links open in a new tab. Images show only from web addresses, and there is no image upload. You could ask for uploads, which need an R2 bucket.
+- **A post's date is its last day.** "Last day to show it" is the final date staff see the post, in the business time zone. The day after, it moves to Past, which only managers and owners see. A post with no date stays until someone deletes it. A post that is already past its last day cannot be marked as read.
+- **Who counts as a reader.** "Read by 3 of 5" counts active people only. Someone invited who has never signed in is not counted. The author counts as having read their own post.
+- **Managers see who has read each post.** Staff see only their own read state. Managers and owners can post, pin, edit and delete any post, including one an owner wrote. Deleting a post also deletes the record of who read it.
+- **No notifications.** A new post shows as a count in the navigation and on the Today page, refreshed every minute and whenever the app comes back to the front. The app sends no email or push messages.
+- **Handbook pages save over each other only knowingly.** If two managers edit the same page, the second save is refused with a message asking them to copy their text and reload. Reordering saves after each move.
+- **Search is simple.** It matches the words typed, anywhere in a title or the text, ignoring case, with title matches first. It does not match word endings or spelling mistakes.
+
+### Known limits
+
+- `npm run perf -- comms` reads runtime CPU the way the auth probe does, so it is an upper bound and noisy on a busy machine. On this machine, while another builder ran checks, the announcements list read about 6 ms per request against the 8 ms rule. The smallest signed-in request, `/api/workplace`, read the same, so most of that figure is the local runtime's own work. B12 reads real CPU time from the deployed Worker.
+- Handbook pages keep no history. The audit trail records who changed a page and when, but not the old text.
+- Migration `0009_comms.sql` lands before 0003 to 0008, which other phases own. Wrangler applies whichever migrations a database is missing in name order, checked on this machine, so the gap causes no problem.

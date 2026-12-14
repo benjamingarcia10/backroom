@@ -92,6 +92,53 @@ export const shiftTemplate = sqliteTable('shift_template', {
   createdAt: text('created_at').notNull().default(utcNow),
 })
 
+export const announcement = sqliteTable(
+  'announcement',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    expiresOn: text('expires_on'),
+    authorPersonId: text('author_person_id').references(() => person.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [index('announcement_feed_idx').on(table.pinned, table.createdAt)],
+)
+
+export const announcementAck = sqliteTable(
+  'announcement_ack',
+  {
+    announcementId: text('announcement_id')
+      .notNull()
+      .references(() => announcement.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id, { onDelete: 'cascade' }),
+    at: text('at').notNull().default(utcNow),
+  },
+  (table) => [
+    primaryKey({ columns: [table.announcementId, table.personId] }),
+    index('announcement_ack_person_idx').on(table.personId),
+  ],
+)
+
+export const handbookPage = sqliteTable(
+  'handbook_page',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    position: integer('position').notNull().default(0),
+    revision: integer('revision').notNull().default(0),
+    updatedByPersonId: text('updated_by_person_id').references(() => person.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [index('handbook_page_position_idx').on(table.position)],
+)
+
 export const specialDay = sqliteTable(
   'special_day',
   {

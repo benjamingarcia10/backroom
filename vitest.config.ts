@@ -22,6 +22,13 @@ export default defineConfig(async () => {
         },
         {
           test: {
+            name: 'app',
+            include: ['test/app/**/*.test.ts'],
+            environment: 'node',
+          },
+        },
+        {
+          test: {
             name: 'commands',
             include: ['test/commands/**/*.test.ts'],
             environment: 'node',

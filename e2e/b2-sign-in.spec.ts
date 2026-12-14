@@ -103,7 +103,9 @@ for (const [role, sections] of [
       await shellReady(page)
       if (isMobile) await page.goto('/more')
       const listed = isMobile ? page.getByRole('main').getByRole('link') : page.getByRole('navigation', { name: 'Sections' }).getByRole('link')
-      await expect(listed).toHaveText(isMobile ? sections.slice(4) : [...sections])
+      // Announcements carries an unread count after its label.
+      const expected = sections.map((name) => (name === 'Announcements' ? /^Announcements/ : name))
+      await expect(listed).toHaveText(isMobile ? expected.slice(4) : expected)
     })
   })
 }

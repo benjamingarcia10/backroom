@@ -103,6 +103,28 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
     })
   })
 
+  for (const post of fixture.announcements ?? []) {
+    sql.push(
+      upsert('announcement', ['id'], {
+        id: post.id,
+        title: post.title,
+        body: post.body,
+        pinned: post.pinned ? 1 : 0,
+        expires_on: null,
+        author_person_id: post.authorId,
+        created_at: post.postedAt,
+        updated_at: post.postedAt,
+      }),
+    )
+    for (const personId of [post.authorId, ...post.readBy]) {
+      sql.push(upsert('announcement_ack', ['announcement_id', 'person_id'], { announcement_id: post.id, person_id: personId, at: post.postedAt }))
+    }
+  }
+
+  fixture.handbook?.forEach((page, position) => {
+    sql.push(upsert('handbook_page', ['id'], { id: page.id, title: page.title, body: page.body, position }))
+  })
+
   return sql
 }
 

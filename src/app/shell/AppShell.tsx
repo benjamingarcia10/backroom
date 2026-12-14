@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
 import { ROLE_LABELS } from '../../shared/domain.ts'
 import { cx } from '../lib/cx.ts'
 import { AccountSheet } from './AccountSheet.tsx'
 import { isCurrent, MORE_PATH, type NavEntry } from './nav.ts'
-import { useShell, type Shell } from './useShell.ts'
+import { useNavBadges, useShell, type Shell } from './useShell.ts'
 import styles from './AppShell.module.css'
 
 export function AppShell() {
   const shell = useShell()
+  const badges = useNavBadges(shell.entries)
   const { pathname } = useLocation()
   const [accountOpen, setAccountOpen] = useState(false)
   usePageTitle(shell)
@@ -30,7 +31,8 @@ export function AppShell() {
               <li key={entry.id}>
                 <NavLink to={entry.path} end={entry.path === '/'} viewTransition className={styles.sideLink}>
                   <entry.icon aria-hidden="true" />
-                  {entry.label}
+                  <span className={styles.sideLabel}>{entry.label}</span>
+                  <Count entry={entry} count={badges.get(entry.id)} className={styles.sideCount} />
                 </NavLink>
               </li>
             ))}
@@ -73,7 +75,13 @@ export function AppShell() {
         <ul className={styles.tabList}>
           {shell.phone.tabs.map((entry) => (
             <li key={entry.id}>
-              <Tab to={entry.path} label={entry.label} icon={entry.icon} current={isCurrent(entry, pathname)} />
+              <Tab
+                to={entry.path}
+                label={entry.label}
+                icon={entry.icon}
+                current={isCurrent(entry, pathname)}
+                badge={<Count entry={entry} count={badges.get(entry.id)} className={styles.tabCount} />}
+              />
             </li>
           ))}
           {shell.phone.overflow.length > 0 && (
@@ -83,6 +91,7 @@ export function AppShell() {
                 label="More"
                 icon={Ellipsis}
                 current={pathname === MORE_PATH || shell.phone.overflow.some((entry) => isCurrent(entry, pathname))}
+                badge={<OverflowDot entries={shell.phone.overflow} badges={badges} />}
               />
             </li>
           )}
@@ -94,7 +103,15 @@ export function AppShell() {
   )
 }
 
-function Tab({ to, label, icon: Icon, current }: { to: string; label: string; icon: NavEntry['icon']; current: boolean }) {
+interface TabProps {
+  to: string
+  label: string
+  icon: NavEntry['icon']
+  current: boolean
+  badge?: ReactNode
+}
+
+function Tab({ to, label, icon: Icon, current, badge }: TabProps) {
   return (
     <Link
       to={to}
@@ -104,7 +121,33 @@ function Tab({ to, label, icon: Icon, current }: { to: string; label: string; ic
     >
       <Icon aria-hidden="true" />
       <span className={styles.tabLabel}>{label}</span>
+      {badge}
     </Link>
+  )
+}
+
+/** The count beside a navigation entry. The number is for the eye; a screen reader hears the entry's own words. */
+export function Count({ entry, count, className }: { entry: NavEntry; count: number | undefined; className?: string }) {
+  if (!count || !entry.badge) return null
+  return (
+    <>
+      <span className={className} aria-hidden="true" data-testid={`nav-count-${entry.id}`}>
+        {count > 99 ? '99+' : count}
+      </span>
+      <span className="visually-hidden">, {entry.badge.describe(count)}</span>
+    </>
+  )
+}
+
+/** More hides its sections, so it shows a dot when any of them has something new. */
+function OverflowDot({ entries, badges }: { entries: NavEntry[]; badges: Map<string, number> }) {
+  const waiting = entries.filter((entry) => badges.has(entry.id))
+  if (waiting.length === 0) return null
+  return (
+    <>
+      <span className={styles.tabDot} aria-hidden="true" data-testid="nav-count-more" />
+      <span className="visually-hidden">, new in {waiting.map((entry) => entry.label).join(' and ')}</span>
+    </>
   )
 }
 

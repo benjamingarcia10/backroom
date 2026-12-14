@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays, ListChecks, Megaphone } from 'lucide-react'
+import { CalendarDays, ListChecks } from 'lucide-react'
 import type { LocationSummary, MyShift, SpecialDaySummary } from '../../shared/api.ts'
 import { shiftMinutes, specialDayFor } from '../../shared/schedule.ts'
 import {
@@ -14,6 +14,7 @@ import {
 } from '../../shared/time.ts'
 import { useSession } from '../lib/bootstrap.ts'
 import { Badge, Card, EmptyState, List, ListRow, PageHeader, Skeleton } from '../ui/index.ts'
+import { UnreadCard } from './Announcements/UnreadCard.tsx'
 import { useMyShifts, useWorkplace } from './Schedule/data.ts'
 import styles from './TodayPage.module.css'
 
@@ -105,11 +106,7 @@ export default function TodayPage() {
             </div>
           )}
         </Card>
-        <Card title="Announcements">
-          <EmptyState icon={<Megaphone />} title="Nothing new">
-            Unread announcements will show up here.
-          </EmptyState>
-        </Card>
+        {business.modules.includes('announcements') && <UnreadCard />}
       </div>
     </>
   )

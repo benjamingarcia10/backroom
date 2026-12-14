@@ -18,7 +18,8 @@ test.describe('shell on a laptop', () => {
 
     const sidebar = page.getByRole('navigation', { name: 'Sections' })
     await expect(sidebar).toHaveCount(1)
-    await expect(sidebar.getByRole('link')).toHaveText([...SECTIONS])
+    // The demo starts with unread posts, so Announcements carries a count after its label.
+    await expect(sidebar.getByRole('link')).toHaveText(SECTIONS.map((name) => (name === 'Announcements' ? /^Announcements\d/ : name)))
     await expect(sidebar.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
 
     expect(await hasNoHorizontalScroll(page)).toBe(true)
@@ -58,7 +59,8 @@ test.describe('shell on a phone', () => {
 
     const tabbar = page.getByRole('navigation', { name: 'Sections' })
     await expect(tabbar).toHaveCount(1)
-    await expect(tabbar.getByRole('link')).toHaveText(['Today', 'Schedule', 'Time off', 'Trades', 'More'])
+    // More carries a hidden note that Announcements, inside it, has something new.
+    await expect(tabbar.getByRole('link')).toHaveText(['Today', 'Schedule', 'Time off', 'Trades', /^More/])
 
     const viewport = page.viewportSize()
     const box = await tabbar.boundingBox()
@@ -106,7 +108,8 @@ test.describe('shell on a phone', () => {
     expect(title?.y, 'a short page still starts right under the top bar').toBeLessThan(120)
     await expect(page.getByRole('main').getByRole('link')).toHaveText([
       'Hours',
-      'Announcements',
+      // Followed by the unread count, which the demo posts start with.
+      /^Announcements/,
       'Handbook',
       'People',
       'Settings',
