@@ -1,0 +1,79 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { chromium } from '@playwright/test'
+import { build, freshState, startPreview } from '../lib/local-server.ts'
+import { repoRoot, stopTree } from '../lib/run.ts'
+import { median, type Probe } from './types.ts'
+
+const PORT = 4327
+const STATE_DIR = '.wrangler/perf'
+const SAMPLES = 10
+
+const JS_BUDGET_BYTES = 180_000
+const FIRST_LOAD_BUDGET_MS = 1500
+
+/**
+ * First load of the shell against a cold local Worker.
+ *
+ * The size is the JavaScript a first visit to `/` downloads, gzipped. Pages
+ * that load on demand do not count until someone opens them. The time runs
+ * from the start of navigation until the navigation and the page heading are
+ * both on screen, with an empty cache every time. It is measured over
+ * loopback, so it shows the app's own work and not a real network.
+ */
+export const shell: Probe = {
+  name: 'shell',
+  async run() {
+    await build()
+    await freshState(STATE_DIR, 'demo')
+    const server = await startPreview({ port: PORT, stateDir: STATE_DIR })
+    const browser = await chromium.launch()
+    const origin = `http://127.0.0.1:${PORT}`
+    const scripts = new Set<string>()
+    const loads: number[] = []
+
+    try {
+      for (let sample = 0; sample < SAMPLES; sample++) {
+        const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+        const page = await context.newPage()
+        page.on('response', (response) => {
+          const url = new URL(response.url())
+          if (url.origin === origin && url.pathname.endsWith('.js')) scripts.add(url.pathname)
+        })
+        const started = performance.now()
+        await page.goto(`${origin}/`, { waitUntil: 'commit' })
+        await Promise.all([
+          page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Today' }).waitFor(),
+          page.getByRole('heading', { level: 1, name: 'Today' }).waitFor(),
+        ])
+        loads.push(performance.now() - started)
+        await context.close()
+      }
+    } finally {
+      await browser.close()
+      await stopTree(server)
+    }
+
+    let gzipped = 0
+    for (const pathname of scripts) {
+      gzipped += gzipSync(await readFile(path.join(repoRoot, 'dist/client', pathname))).byteLength
+    }
+
+    return [
+      {
+        label: `gzipped JavaScript on first load (${scripts.size} files)`,
+        value: gzipped / 1000,
+        unit: 'kB',
+        budget: JS_BUDGET_BYTES / 1000,
+      },
+      {
+        label: `median first load of ${SAMPLES}, first sample on a cold Worker`,
+        value: median(loads),
+        unit: 'ms',
+        budget: FIRST_LOAD_BUDGET_MS,
+        detail: `samples: ${loads.map((ms) => Math.round(ms)).join(', ')}`,
+      },
+    ]
+  },
+}

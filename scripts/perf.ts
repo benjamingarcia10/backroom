@@ -1,0 +1,30 @@
+/**
+ * Runs one performance probe and fails when it is over budget.
+ *
+ *   npm run perf -- shell
+ *
+ * A probe lives in scripts/perf/ and is listed in `probes` below.
+ */
+import { shell } from './perf/shell.ts'
+import type { Probe } from './perf/types.ts'
+
+const probes: Probe[] = [shell]
+
+const name = process.argv[2]
+const probe = probes.find((candidate) => candidate.name === name)
+if (!probe) {
+  console.error(`Usage: npm run perf -- <probe>\nProbes: ${probes.map((candidate) => candidate.name).join(', ')}`)
+  process.exit(2)
+}
+
+const measurements = await probe.run()
+let over = false
+for (const measurement of measurements) {
+  const passed = measurement.value <= measurement.budget
+  over ||= !passed
+  console.log(
+    `${passed ? 'PASS' : 'FAIL'}  ${measurement.label}: ${measurement.value.toFixed(1)} ${measurement.unit} (budget ${measurement.budget} ${measurement.unit})`,
+  )
+  if (measurement.detail) console.log(`      ${measurement.detail}`)
+}
+process.exit(over ? 1 : 0)
