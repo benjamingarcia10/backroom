@@ -1,4 +1,4 @@
-import type { PayPeriod, PersonState, Role } from './domain.ts'
+import type { PayPeriod, PersonState, Role, WeekState } from './domain.ts'
 import type { ModuleId } from './modules.ts'
 import type { IsoDate, Minutes } from './time.ts'
 
@@ -91,6 +91,72 @@ export interface PersonSummary {
 
 export interface PeopleResponse {
   people: PersonSummary[]
+}
+
+export interface ShiftSummary {
+  id: string
+  personId: string
+  /** The day the shift starts on. */
+  date: IsoDate
+  starts: Minutes
+  /** At or below `starts` when the shift ends the next day. */
+  ends: Minutes
+  note: string | null
+  /** Send it back with an edit. A save that names an old version is refused. */
+  version: number
+}
+
+export interface SchedulePerson {
+  id: string
+  displayName: string
+}
+
+/** A special day as it applies to the week's location. */
+export interface ScheduleSpecialDay {
+  date: IsoDate
+  label: string
+  /** Both null on a closed day, which takes no shifts. */
+  opens: Minutes | null
+  closes: Minutes | null
+}
+
+/** One location's week. Staff get the shifts of a published week only. */
+export interface ScheduleWeekResponse {
+  locationId: string
+  weekStart: IsoDate
+  /** A week nobody has touched is a draft. */
+  state: WeekState
+  publishedAt: string | null
+  /** Everyone who can be scheduled, and anyone else who has a shift in this week, by name. */
+  people: SchedulePerson[]
+  /** In order of date, start and person name. */
+  shifts: ShiftSummary[]
+  specialDays: ScheduleSpecialDay[]
+}
+
+export interface MyShift extends ShiftSummary {
+  locationId: string
+}
+
+/** The signed-in person's published shifts from a date on, in date order. */
+export interface MyShiftsResponse {
+  from: IsoDate
+  shifts: MyShift[]
+}
+
+export interface ShiftSaved {
+  shift: ShiftSummary
+}
+
+export interface WeekPublished {
+  state: WeekState
+  publishedAt: string | null
+}
+
+export interface WeekCopied {
+  copied: number
+  /** Shifts left out: the day is a closure, the person has left, or they already work then. */
+  skipped: number
 }
 
 export interface ApiError {

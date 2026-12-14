@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import type { Viewer } from '../shared/api.ts'
 import type { Database } from './db/client.ts'
 import { auditEvent } from './db/schema.ts'
@@ -25,4 +26,18 @@ export function audit(db: Database, actor: Pick<Viewer, 'personId'> | null, entr
     entityId: entry.entityId ?? null,
     detail: entry.detail ?? null,
   })
+}
+
+/**
+ * The same record, written only when the statement just before it in the
+ * batch changed a row. Put it straight after an UPDATE or DELETE that names
+ * the version it expects, so a refused stale save leaves no trace of a change
+ * that never happened.
+ */
+export function auditIfChanged(db: Database, actor: Pick<Viewer, 'personId'> | null, entry: AuditEntry) {
+  // The columns of audit_event in table order. A null id takes the next number.
+  return db.insert(auditEvent).select(sql`
+    SELECT NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ${actor?.personId ?? null}, ${entry.action}, ${entry.entity},
+      ${entry.entityId ?? null}, ${entry.detail ? JSON.stringify(entry.detail) : null}
+    WHERE changes() > 0`)
 }
