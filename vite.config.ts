@@ -1,13 +1,45 @@
+import { readFileSync } from 'node:fs'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { createFakeGoogle } from './scripts/fake-google.ts'
 
 // BACKROOM_STATE_DIR points the local D1 at another folder, so browser tests
 // and perf runs never touch the developer's own data.
 const stateDir = process.env.BACKROOM_STATE_DIR
 
+/** The address `npm run dev` should find the fake Google server at, when .dev.vars names a local one. */
+function localGoogleBase(): URL | null {
+  try {
+    const line = readFileSync('.dev.vars', 'utf8')
+      .split(/\r?\n/)
+      .find((candidate) => candidate.startsWith('GOOGLE_API_BASE='))
+    const url = new URL(line?.slice('GOOGLE_API_BASE='.length).trim() ?? '')
+    return ['127.0.0.1', 'localhost'].includes(url.hostname) ? url : null
+  } catch {
+    return null
+  }
+}
+
+/** Starts the fake Google server beside `npm run dev`, so local sign-in needs no second terminal. */
+function fakeGoogleInDev(): Plugin {
+  return {
+    name: 'backroom:fake-google',
+    apply: 'serve',
+    configureServer(server) {
+      const base = localGoogleBase()
+      if (!base) return
+      const google = createFakeGoogle()
+      // Another dev server or `npm run fake-google` may already hold the port, which serves just as well.
+      google.on('error', () => {})
+      google.listen(Number(base.port), '127.0.0.1')
+      server.httpServer?.once('close', () => google.close())
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), cloudflare(stateDir ? { persistState: { path: stateDir } } : {})],
+  plugins: [react(), cloudflare(stateDir ? { persistState: { path: stateDir } } : {}), fakeGoogleInDev()],
   build: {
     // The styles rely on light-dark(), @starting-style and nesting. This
     // target is the oldest set of browsers that has all three, so the

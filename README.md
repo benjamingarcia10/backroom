@@ -32,9 +32,14 @@ npm run seed -- --fixture demo
 npm run dev
 ```
 
-`npm run dev` prints a local URL. Open it to see the app. `GET /api/health` on the same address answers `{"ok":true,"migrations":1}`.
+`npm run dev` prints a local URL. Open it to see the sign-in page. `GET /api/health` on the same address answers `{"ok":true,"migrations":2}`.
 
-The seed step is optional. It loads Maple & Finch, an invented shop with two locations and six invented people, so the app has something to show.
+Sign-in uses a fake Google on your computer, which `npm run dev` starts for you. Press Continue with Google and choose who to be. No password exists.
+
+- With the seed step, you get Maple & Finch, an invented shop with two locations and six invented people. Choose `owner@example.com`, `manager@example.com` or `staff1@example.com` to see the app as each role.
+- Without the seed step, you get a deployment nobody has set up. Choose `owner@example.com`, the `OWNER_EMAIL` in `.dev.vars`, to walk through the setup wizard.
+
+To use the real Google instead, remove `GOOGLE_API_BASE` from `.dev.vars` and put your own OAuth client there.
 
 ## Commands
 
@@ -47,6 +52,7 @@ The seed step is optional. It loads Maple & Finch, an invented shop with two loc
 | `npm test` | Runs the Worker tests against a real local D1, then the command checks. |
 | `npm run e2e` | Runs the browser tests at a laptop size and a phone size. It starts its own servers and a fresh database. |
 | `npm run perf -- shell` | Measures the first load and fails when it is over budget. |
+| `npm run perf -- auth` | Measures the sign-in callback and a signed-in request, and fails when either is over budget. |
 | `npm run db:migrate:local` | Applies new migrations to the local database. |
 | `npm run db:migrate` | Applies new migrations to the deployed database. |
 | `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
@@ -55,7 +61,7 @@ The seed step is optional. It loads Maple & Finch, an invented shop with two loc
 
 ## Status
 
-In progress. The scaffold, the database core and the app shell are built.
+In progress. Built so far: the app shell, Google sign-in, the setup wizard, people and roles, and settings.
 
 - [docs/features.md](docs/features.md) lists the first release scope.
 - [docs/architecture.md](docs/architecture.md) explains the design.
