@@ -1,4 +1,4 @@
-import { Ban, Check, Clock, Hourglass, Send, X } from 'lucide-react'
+import { Ban, Check, Clock, Hourglass, PencilLine, Send, X } from 'lucide-react'
 import type { TradeShift, TradeView } from '../../../shared/api.ts'
 import type { TradeState } from '../../../shared/domain.ts'
 import { formatDate, formatTimeRange } from '../../../shared/time.ts'
@@ -21,6 +21,7 @@ const STATES: Record<TradeState, { label: string; tone: BadgeTone; icon: typeof 
   declined: { label: 'Declined', tone: 'danger', icon: X },
   cancelled: { label: 'Cancelled', tone: 'neutral', icon: Ban },
   expired: { label: 'Expired', tone: 'neutral', icon: Hourglass },
+  changed: { label: 'Shift changed', tone: 'neutral', icon: PencilLine },
 }
 
 export function TradeStateBadge({ state }: { state: TradeState }) {

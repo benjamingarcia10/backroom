@@ -129,6 +129,7 @@ function TradeList({ view, trades }: { view: View; trades: TradeView[] }) {
                 </p>
               )}
               {trade.state === 'declined' && !trade.decisionNote && trade.decidedByName && <p className={styles.note}>Declined by {trade.decidedByName}.</p>}
+              {trade.state === 'changed' && <p className={styles.note}>A manager changed this shift after it was offered, so the trade ended.</p>}
               {trade.conflicts.length > 0 && (
                 <div className={styles.conflicts} data-testid="trade-conflicts">
                   <p className={styles.conflictsTitle}>

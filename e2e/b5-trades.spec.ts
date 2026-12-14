@@ -22,7 +22,7 @@ async function seedTeoShift(extra: Parameters<typeof seedWeek>[2] = []) {
 
 async function seedTrade(state: 'offered' | 'accepted', taker: PersonKey | null = null, id = 'b5-trade') {
   await sql(
-    `INSERT INTO trade (id, shift_id, from_person_id, to_person_id, taker_id, state) VALUES ('${id}', '${TEO_SHIFT}', '${PEOPLE.teo.id}', NULL, ${taker ? `'${PEOPLE[taker].id}'` : 'NULL'}, '${state}')`,
+    `INSERT INTO trade (id, shift_id, shift_version, from_person_id, to_person_id, taker_id, state) VALUES ('${id}', '${TEO_SHIFT}', 1, '${PEOPLE.teo.id}', NULL, ${taker ? `'${PEOPLE[taker].id}'` : 'NULL'}, '${state}')`,
   )
 }
 

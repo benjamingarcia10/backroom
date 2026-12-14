@@ -334,6 +334,7 @@ export const trade = sqliteTable(
     shiftId: text('shift_id')
       .notNull()
       .references(() => shift.id, { onDelete: 'cascade' }),
+    shiftVersion: integer('shift_version').notNull(),
     fromPersonId: text('from_person_id')
       .notNull()
       .references(() => person.id, { onDelete: 'cascade' }),
@@ -350,5 +351,7 @@ export const trade = sqliteTable(
   (table) => [
     uniqueIndex('trade_open_shift_idx').on(table.shiftId).where(sql`state IN ('offered', 'accepted')`),
     index('trade_state_idx').on(table.state, table.updatedAt),
+    index('trade_from_idx').on(table.fromPersonId),
+    index('trade_taker_idx').on(table.takerId),
   ],
 )

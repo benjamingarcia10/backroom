@@ -15,10 +15,10 @@ async function seedTrades() {
     { id: 'shot-priya-thu', person: 'priya', date: dayOf(3), starts: 480, ends: 720 },
   ])
   await sql(
-    `INSERT INTO trade (id, shift_id, from_person_id, to_person_id, taker_id, state, note) VALUES
-      ('shot-trade-1', 'shot-teo-tue', '${PEOPLE.teo.id}', NULL, NULL, 'offered', 'Dentist appointment'),
-      ('shot-trade-2', 'shot-jonah-wed', '${PEOPLE.jonah.id}', '${PEOPLE.priya.id}', NULL, 'offered', NULL),
-      ('shot-trade-3', 'shot-teo-thu', '${PEOPLE.teo.id}', NULL, '${PEOPLE.priya.id}', 'accepted', NULL)`,
+    `INSERT INTO trade (id, shift_id, shift_version, from_person_id, to_person_id, taker_id, state, note) VALUES
+      ('shot-trade-1', 'shot-teo-tue', 1, '${PEOPLE.teo.id}', NULL, NULL, 'offered', 'Dentist appointment'),
+      ('shot-trade-2', 'shot-jonah-wed', 1, '${PEOPLE.jonah.id}', '${PEOPLE.priya.id}', NULL, 'offered', NULL),
+      ('shot-trade-3', 'shot-teo-thu', 1, '${PEOPLE.teo.id}', NULL, '${PEOPLE.priya.id}', 'accepted', NULL)`,
   )
 }
 

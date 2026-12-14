@@ -3,32 +3,38 @@
  * is the state machine, and every write names the state it read inside its
  * statement, so two people answering at once cannot both land. Approving a
  * trade moves the shift through `updateShift`, in the same batch.
+ *
+ * A trade is for the shift as it was when offered (`trade.shift_version`).
+ * An open trade ends by itself once that shift is edited or starts. Reads
+ * show it ended at once, and the scheduled job, or the next step anyone
+ * takes on the trade, writes the new state.
  */
-import { and, asc, eq, gte, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
-import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { alias, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import type { TradeCoworkersResponse, TradeSaved, TradesResponse, TradeView, Viewer } from '../../shared/api.ts'
-import { conflictReason, findConflicts, type Conflict } from '../../shared/conflicts.ts'
+import { conflictReason, findConflicts, type AvailabilityRule, type ApprovedTimeOff, type Conflict, type ConflictShift } from '../../shared/conflicts.ts'
 import { mayActOnTrade, roleAtLeast, TRADE_ACTIONS, type Role, type TradeAction, type TradeState } from '../../shared/domain.ts'
 import type { TradeDecisionInput, TradeOfferInput } from '../../shared/schemas.ts'
 import { addDays, shiftInstants, todayIn, type IsoDate } from '../../shared/time.ts'
 import { auditIfChanged } from '../audit.ts'
 import { database, type Database } from '../db/client.ts'
-import { business, location, person, scheduleWeek, shift, trade } from '../db/schema.ts'
+import { availabilityRule, business, location, person, scheduleWeek, shift, timeOff, trade } from '../db/schema.ts'
 import { approvedTimeOffBetween, availabilityOf } from './read.ts'
-import { conflictsIfWorkedBy, updateShift, type Refusal } from './shifts.ts'
+import { conflictsIfWorkedBy, updateShiftAsRead, type Refusal, type ShiftInWeek } from './shifts.ts'
 
 type Statement = BatchItem<'sqlite'>
 
-export type TradeEvent = TradeAction | 'expire'
+export type TradeEvent = TradeAction | 'expire' | 'shift_changed'
 
 const transitions: Record<TradeState, Partial<Record<TradeEvent, TradeState>>> = {
-  offered: { accept: 'accepted', decline: 'declined', cancel: 'cancelled', expire: 'expired' },
-  accepted: { approve: 'approved', decline: 'declined', cancel: 'cancelled', expire: 'expired' },
+  offered: { accept: 'accepted', decline: 'declined', cancel: 'cancelled', expire: 'expired', shift_changed: 'changed' },
+  accepted: { approve: 'approved', decline: 'declined', cancel: 'cancelled', expire: 'expired', shift_changed: 'changed' },
   approved: {},
   declined: {},
   cancelled: {},
   expired: {},
+  changed: {},
 }
 
 /** The state a trade moves to, or null when the event is not allowed from where it is. */
@@ -51,6 +57,7 @@ const refused = (status: TradeRefusal['status'], code: string, message: string, 
 const NOT_FOUND = refused(404, 'not_found', 'That trade no longer exists. Reload to see the latest.')
 const FORBIDDEN = refused(403, 'forbidden', 'You cannot do that to this trade.')
 const EXPIRED = refused(409, 'expired', 'This shift has already started, so the offer has expired.')
+const SHIFT_CHANGED = refused(409, 'stale', 'This shift was changed after it was offered, so the trade has ended. Reload to see the latest.')
 
 const ALREADY: Record<TradeState, string> = {
   offered: 'Nobody has taken this shift yet.',
@@ -59,6 +66,7 @@ const ALREADY: Record<TradeState, string> = {
   declined: 'This trade was declined.',
   cancelled: 'This offer was cancelled.',
   expired: 'This offer expired when the shift started.',
+  changed: 'The shift was changed after it was offered, so this trade ended.',
 }
 
 const AUDIT_ACTIONS: Record<TradeEvent, `trade.${string}`> = {
@@ -67,6 +75,7 @@ const AUDIT_ACTIONS: Record<TradeEvent, `trade.${string}`> = {
   decline: 'trade.declined',
   cancel: 'trade.cancelled',
   expire: 'trade.expired',
+  shift_changed: 'trade.shift_changed',
 }
 
 const utcNow = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
@@ -77,39 +86,93 @@ function hasStarted(row: { date: IsoDate; starts: number; ends: number }, timeZo
   return shiftInstants(row.date, row.starts, row.ends, timeZone).start.getTime() <= now.getTime()
 }
 
+/** What decides whether an open trade still stands: the shift's version now, against the one offered. */
+interface Standing {
+  state: TradeState
+  shiftVersion: number
+  version: number
+  date: IsoDate
+  starts: number
+  ends: number
+}
+
+/** Why an open trade has ended without anyone acting on it, or null while it stands. */
+function lapse(row: Standing, timeZone: string, now: Date): 'shift_changed' | 'expire' | null {
+  if (!OPEN_STATES.includes(row.state)) return null
+  if (row.version !== row.shiftVersion) return 'shift_changed'
+  return hasStarted(row, timeZone, now) ? 'expire' : null
+}
+
+/** The state to show, which a lapse ends before anything has written it. */
+function currentState(row: Standing, timeZone: string, now: Date): TradeState {
+  const event = lapse(row, timeZone, now)
+  return (event && nextTradeState(row.state, event)) || row.state
+}
+
 const nameOf = (column: AnySQLiteColumn) => sql`(SELECT display_name FROM person WHERE id = ${column})`
 const roleOf = (column: AnySQLiteColumn) => sql`(SELECT role FROM person WHERE id = ${column})`
 
 /**
- * One trade with its shift and the people in it. A D1 batch keys a row by
- * column name, so every column that could share a name with another has its
- * own alias.
+ * What every check on a trade reads. A D1 batch keys a row by column name,
+ * so every column that could share a name with another has its own alias.
  */
-const tradeColumns = {
+const standingColumns = {
   id: trade.id,
   state: trade.state,
-  note: trade.note,
+  shiftId: trade.shiftId,
+  shiftVersion: trade.shiftVersion,
   fromPersonId: trade.fromPersonId,
   toPersonId: trade.toPersonId,
   takerId: trade.takerId,
-  decisionNote: trade.decisionNote,
-  updatedAt: trade.updatedAt,
-  shiftId: trade.shiftId,
   shiftPersonId: sql<string>`${shift.personId}`.as('shift_person_id'),
   date: sql<IsoDate>`${shift.date}`.as('shift_date'),
   starts: sql<number>`${shift.starts}`.as('shift_starts'),
   ends: sql<number>`${shift.ends}`.as('shift_ends'),
-  shiftNote: sql<string | null>`${shift.note}`.as('shift_note'),
-  version: sql<number>`${shift.version}`.as('shift_version'),
+  version: sql<number>`${shift.version}`.as('current_version'),
   published: sql<number>`${scheduleWeek.state} = 'published'`.as('week_published'),
+  fromRole: sql<Role>`${roleOf(trade.fromPersonId)}`.as('from_role'),
+  takerRole: sql<Role | null>`${roleOf(trade.takerId)}`.as('taker_role'),
+}
+
+/** One trade with its shift and the people in it, as the lists show it. */
+const tradeColumns = {
+  ...standingColumns,
+  note: trade.note,
+  decisionNote: trade.decisionNote,
+  updatedAt: trade.updatedAt,
+  shiftNote: sql<string | null>`${shift.note}`.as('shift_note'),
   locationId: sql<string>`${scheduleWeek.locationId}`.as('location_id'),
   locationName: sql<string>`${location.name}`.as('location_name'),
   fromName: sql<string>`${nameOf(trade.fromPersonId)}`.as('from_name'),
-  fromRole: sql<Role>`${roleOf(trade.fromPersonId)}`.as('from_role'),
   toName: sql<string | null>`${nameOf(trade.toPersonId)}`.as('to_name'),
   takerName: sql<string | null>`${nameOf(trade.takerId)}`.as('taker_name'),
-  takerRole: sql<Role | null>`${roleOf(trade.takerId)}`.as('taker_role'),
   decidedByName: sql<string | null>`${nameOf(trade.decidedBy)}`.as('decided_by_name'),
+}
+
+const near = alias(shift, 'near')
+
+/**
+ * What `findConflicts` needs to check one person on the row's shift, read
+ * in the row's own statement so the read stays as small as the list: their
+ * shifts around that day, their availability and their approved time off.
+ */
+function conflictInputs(personId: SQL) {
+  const from = sql`date(${shift.date}, '-1 day')`
+  const to = sql`date(${shift.date}, '+1 day')`
+  return {
+    nearbyShifts: sql<string>`(SELECT json_group_array(json_object('id', ${near.id}, 'personId', ${near.personId}, 'date', ${near.date}, 'starts', ${near.starts}, 'ends', ${near.ends}))
+      FROM ${shift} ${near} WHERE ${near.personId} = ${personId} AND ${near.date} BETWEEN ${from} AND ${to})`.as('nearby_shifts'),
+    availability: sql<string>`(SELECT json_group_array(json_object('personId', ${availabilityRule.personId}, 'weekday', ${availabilityRule.weekday}, 'kind', ${availabilityRule.kind}, 'starts', ${availabilityRule.starts}, 'ends', ${availabilityRule.ends}))
+      FROM ${availabilityRule} WHERE ${availabilityRule.personId} = ${personId})`.as('availability'),
+    timeOff: sql<string>`(SELECT json_group_array(json_object('id', ${timeOff.id}, 'personId', ${timeOff.personId}, 'firstDay', ${timeOff.firstDay}, 'lastDay', ${timeOff.lastDay}))
+      FROM ${timeOff} WHERE ${timeOff.personId} = ${personId} AND ${timeOff.state} = 'approved' AND ${timeOff.firstDay} <= ${to} AND ${timeOff.lastDay} >= ${from})`.as('time_off'),
+  }
+}
+
+interface ConflictInputs {
+  nearbyShifts: string
+  availability: string
+  timeOff: string
 }
 
 function tradesWhere(db: Database, condition: SQL | undefined) {
@@ -122,9 +185,21 @@ function tradesWhere(db: Database, condition: SQL | undefined) {
     .where(condition)
 }
 
-type TradeRow = Awaited<ReturnType<typeof tradesWhere>>[number]
+/** The same rows, with what it takes to check `personId` on each shift. */
+function tradesWithConflictsWhere(db: Database, condition: SQL | undefined, personId: SQL) {
+  return db
+    .select({ ...tradeColumns, ...conflictInputs(personId) })
+    .from(trade)
+    .innerJoin(shift, eq(trade.shiftId, shift.id))
+    .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
+    .innerJoin(location, eq(scheduleWeek.locationId, location.id))
+    .where(condition)
+}
 
-const partiesOf = (row: TradeRow) => ({
+type TradeRow = Awaited<ReturnType<typeof tradesWhere>>[number]
+type StandingRow = Pick<TradeRow, keyof typeof standingColumns>
+
+const partiesOf = (row: Pick<StandingRow, 'state' | 'fromPersonId' | 'fromRole' | 'toPersonId' | 'takerId' | 'takerRole'>) => ({
   state: row.state,
   fromPersonId: row.fromPersonId,
   fromRole: row.fromRole,
@@ -133,20 +208,37 @@ const partiesOf = (row: TradeRow) => ({
   takerRole: row.takerRole,
 })
 
-const shiftOf = (row: TradeRow) => ({ id: row.shiftId, date: row.date, starts: row.starts, ends: row.ends })
+const shiftOf = (row: Pick<StandingRow, 'shiftId' | 'date' | 'starts' | 'ends'>) => ({ id: row.shiftId, date: row.date, starts: row.starts, ends: row.ends })
 
-/** Whether the offer still stands for the shift it names: the shift is still the offering person's, on a published week. */
-const stillStands = (row: TradeRow) => row.shiftPersonId === row.fromPersonId && Boolean(row.published)
+/** Whether the offer stands for the shift it names: still the offering person's, on a published week. */
+const stillStands = (row: { shiftPersonId: string; fromPersonId: string; published: number | boolean }) =>
+  row.shiftPersonId === row.fromPersonId && Boolean(row.published)
 
-function actionsFor(viewer: Viewer, row: TradeRow): TradeAction[] {
-  return TRADE_ACTIONS.filter((action) => nextTradeState(row.state, action) !== null && mayActOnTrade(viewer, partiesOf(row), action))
+/** What the person may do to the trade now. Nothing once it has ended, even if nothing has written that yet. */
+function actionsFor(viewer: Viewer, row: StandingRow, timeZone: string, now: Date): TradeAction[] {
+  const state = currentState(row, timeZone, now)
+  if (!OPEN_STATES.includes(state) || !stillStands(row)) return []
+  return TRADE_ACTIONS.filter((action) => nextTradeState(state, action) !== null && mayActOnTrade(viewer, partiesOf(row), action))
 }
 
-function view(viewer: Viewer, row: TradeRow, conflicts: Conflict[] = []): TradeView {
-  const open = OPEN_STATES.includes(row.state)
+/** The conflicts `personId` would have working the row's shift. */
+function conflictsOn(row: StandingRow & ConflictInputs, personId: string): Conflict[] {
+  return findConflicts([{ ...shiftOf(row), personId }], {
+    shifts: JSON.parse(row.nearbyShifts) as ConflictShift[],
+    rules: JSON.parse(row.availability) as AvailabilityRule[],
+    timeOff: JSON.parse(row.timeOff) as ApprovedTimeOff[],
+  })
+}
+
+/** Whether an offer belongs in the person's open shifts: it still stands, and one made to anyone only if they are free to work it. */
+function openTo(row: StandingRow, conflicts: Conflict[], timeZone: string, now: Date): boolean {
+  return currentState(row, timeZone, now) === 'offered' && stillStands(row) && (row.toPersonId !== null || conflicts.length === 0)
+}
+
+function view(viewer: Viewer, row: TradeRow, timeZone: string, now: Date, conflicts: Conflict[] = []): TradeView {
   return {
     id: row.id,
-    state: row.state,
+    state: currentState(row, timeZone, now),
     shift: {
       id: row.shiftId,
       date: row.date,
@@ -163,12 +255,12 @@ function view(viewer: Viewer, row: TradeRow, conflicts: Conflict[] = []): TradeV
     decidedByName: row.decidedByName,
     decisionNote: row.decisionNote,
     updatedAt: row.updatedAt,
-    actions: open && stillStands(row) ? actionsFor(viewer, row) : [],
+    actions: actionsFor(viewer, row, timeZone, now),
     conflicts,
   }
 }
 
-const bySoonest = (a: TradeRow, b: TradeRow) => a.date.localeCompare(b.date) || a.starts - b.starts
+const bySoonest = (a: TradeView, b: TradeView) => a.shift.date.localeCompare(b.shift.date) || a.shift.starts - b.shift.starts
 
 /** The writes that move a trade from the state it was read in. Each names that state, and its audit record follows only if it landed. */
 function transition(
@@ -196,18 +288,20 @@ function transition(
   ]
 }
 
-/** At most this many offers expire in one go, which keeps a batch small. The next tick takes the rest. */
-const EXPIRE_LIMIT = 40
+/** At most this many trades end in one go, which keeps a batch small. The next tick takes the rest. */
+const LAPSE_LIMIT = 40
 
-/** Moves every open trade whose shift has started to expired. Safe to run any number of times. */
-export async function expireStartedTrades(db: Database, timeZone: string, now: Date): Promise<number> {
+/** Writes the end of every open trade whose shift has changed or started. Safe to run any number of times. */
+export async function endLapsedTrades(db: Database, timeZone: string, now: Date): Promise<number> {
   const rows = await db
     .select({
       id: trade.id,
       state: trade.state,
       shiftId: trade.shiftId,
+      shiftVersion: trade.shiftVersion,
       fromPersonId: trade.fromPersonId,
       takerId: trade.takerId,
+      version: shift.version,
       date: shift.date,
       starts: shift.starts,
       ends: shift.ends,
@@ -215,90 +309,97 @@ export async function expireStartedTrades(db: Database, timeZone: string, now: D
     .from(trade)
     .innerJoin(shift, eq(trade.shiftId, shift.id))
     // A shift dated after today has not started yet.
-    .where(and(inArray(trade.state, OPEN_STATES), lte(shift.date, todayIn(timeZone, now))))
+    .where(and(inArray(trade.state, OPEN_STATES), or(ne(shift.version, trade.shiftVersion), lte(shift.date, todayIn(timeZone, now)))))
     .orderBy(asc(shift.date))
-    .limit(EXPIRE_LIMIT)
-  const started = rows.filter((row) => hasStarted(row, timeZone, now))
-  if (started.length === 0) return 0
-  await db.batch(started.flatMap((row) => transition(db, null, row, 'expire')) as [Statement, ...Statement[]])
-  return started.length
+    .limit(LAPSE_LIMIT)
+  const ended = rows.flatMap((row) => {
+    const event = lapse(row, timeZone, now)
+    return event ? [transition(db, null, row, event)] : []
+  })
+  if (ended.length === 0) return 0
+  await db.batch(ended.flat() as [Statement, ...Statement[]])
+  return ended.length
 }
 
 /** The scheduled job. */
-export async function expireTrades(env: Env, now: Date): Promise<void> {
+export async function endTradesOnTick(env: Env, now: Date): Promise<void> {
   const db = database(env)
   const row = await db.select({ timeZone: business.timeZone }).from(business).get()
-  if (row) await expireStartedTrades(db, row.timeZone, now)
+  if (row) await endLapsedTrades(db, row.timeZone, now)
 }
 
 /** How long a closed trade stays in the lists of the people in it. */
 const RECENT_DAYS = 14
 const LIST_LIMIT = 100
 
-/**
- * Everything the trades page shows the signed-in person, in one round trip
- * after offers whose shift has started are expired. An offer to anyone is
- * shown only to people free to work it.
- */
+/** The shift is as it was when offered. */
+const unchanged = sql`${shift.version} = ${trade.shiftVersion}`
+
+/** Offers the person could take. A shift dated today may have started, which the clock decides after the read. */
+const offeredTo = (me: string, today: IsoDate) =>
+  and(
+    eq(trade.state, 'offered'),
+    ne(trade.fromPersonId, me),
+    or(isNull(trade.toPersonId), eq(trade.toPersonId, me)),
+    eq(scheduleWeek.state, 'published'),
+    unchanged,
+    gte(shift.date, today),
+  )
+
+/** Taken trades waiting for a manager. */
+const awaitingAnswer = (today: IsoDate) => and(eq(trade.state, 'accepted'), unchanged, gte(shift.date, today))
+
+/** Everything the trades page shows the signed-in person, in one round trip. An offer to anyone is shown only to people free to work it. */
 export async function listTrades(db: Database, viewer: Viewer, timeZone: string, now: Date): Promise<TradesResponse> {
-  await expireStartedTrades(db, timeZone, now)
   const today = todayIn(timeZone, now)
   const me = viewer.personId
-  const manages = roleAtLeast(viewer.role, 'manager')
   const recent = new Date(now.getTime() - RECENT_DAYS * 86_400_000).toISOString()
-  // In SQLite a negative limit is no limit, so staff get the same batch with nothing in the manager's parts.
-  const managerRows = manages ? LIST_LIMIT : 0
-  const takers = db.select({ id: trade.takerId }).from(trade).where(eq(trade.state, 'accepted'))
+  const managerRows = roleAtLeast(viewer.role, 'manager') ? LIST_LIMIT : 0
 
-  const [available, mine, waiting, nearby, rules, timeOff] = await db.batch([
-    tradesWhere(
-      db,
-      and(
-        eq(trade.state, 'offered'),
-        ne(trade.fromPersonId, me),
-        or(sql`${trade.toPersonId} IS NULL`, eq(trade.toPersonId, me)),
-        eq(scheduleWeek.state, 'published'),
-        sql`${shift.personId} = ${trade.fromPersonId}`,
-      ),
-    ).limit(LIST_LIMIT),
-    tradesWhere(
-      db,
-      and(
-        or(eq(trade.fromPersonId, me), eq(trade.takerId, me)),
-        or(inArray(trade.state, OPEN_STATES), gte(trade.updatedAt, recent)),
-      ),
-    ).limit(LIST_LIMIT),
-    tradesWhere(db, and(eq(trade.state, 'accepted'), sql`${shift.personId} = ${trade.fromPersonId}`)).limit(managerRows),
-    db
-      .select({ id: shift.id, personId: shift.personId, date: shift.date, starts: shift.starts, ends: shift.ends })
-      .from(shift)
-      .where(and(gte(shift.date, addDays(today, -1)), manages ? or(eq(shift.personId, me), inArray(shift.personId, takers)) : eq(shift.personId, me)))
-      .limit(5000),
-    availabilityOf(db, manages ? undefined : [me]),
-    approvedTimeOffBetween(db, addDays(today, -1), '9999-12-31', manages ? undefined : [me]),
+  const [available, mine, waiting] = await db.batch([
+    tradesWithConflictsWhere(db, offeredTo(me, today), sql`${me}`).limit(LIST_LIMIT),
+    tradesWhere(db, and(or(eq(trade.fromPersonId, me), eq(trade.takerId, me)), or(inArray(trade.state, OPEN_STATES), gte(trade.updatedAt, recent)))).limit(
+      LIST_LIMIT,
+    ),
+    tradesWithConflictsWhere(db, awaitingAnswer(today), sql`${trade.takerId}`).limit(managerRows),
   ])
-  const context = { shifts: nearby, rules, timeOff }
-  const conflictsOf = (row: TradeRow, personId: string) => findConflicts([{ ...shiftOf(row), personId }], context)
 
   return {
     today,
     available: available
-      .toSorted(bySoonest)
       .flatMap((row) => {
-        const conflicts = conflictsOf(row, me)
-        return row.toPersonId === null && conflicts.length > 0 ? [] : [view(viewer, row, conflicts)]
-      }),
+        const conflicts = conflictsOn(row, me)
+        return openTo(row, conflicts, timeZone, now) ? [view(viewer, row, timeZone, now, conflicts)] : []
+      })
+      .toSorted(bySoonest),
     mine: mine
-      .toSorted((a, b) => Number(OPEN_STATES.includes(b.state)) - Number(OPEN_STATES.includes(a.state)) || bySoonest(a, b))
-      .map((row) => view(viewer, row)),
-    waiting: waiting.toSorted(bySoonest).map((row) => view(viewer, row, row.takerId ? conflictsOf(row, row.takerId) : [])),
+      .map((row) => view(viewer, row, timeZone, now))
+      .toSorted((a, b) => Number(OPEN_STATES.includes(b.state)) - Number(OPEN_STATES.includes(a.state)) || bySoonest(a, b)),
+    waiting: waiting
+      .filter((row) => currentState(row, timeZone, now) === 'accepted')
+      .map((row) => view(viewer, row, timeZone, now, row.takerId ? conflictsOn(row, row.takerId) : []))
+      .toSorted(bySoonest),
   }
 }
 
-/** The number for the navigation: offers the person can take, and for a manager the trades they can answer. */
+/**
+ * The number for the navigation, which polls it: offers the person can take,
+ * and for a manager the trades they can answer. The same rules as the lists,
+ * in one read that writes nothing.
+ */
 export async function tradeCount(db: Database, viewer: Viewer, timeZone: string, now: Date): Promise<number> {
-  const { available, waiting } = await listTrades(db, viewer, timeZone, now)
-  return available.length + waiting.filter((entry) => entry.actions.includes('approve')).length
+  const today = todayIn(timeZone, now)
+  const me = viewer.personId
+  const rows = await db
+    .select({ ...standingColumns, ...conflictInputs(sql`${me}`) })
+    .from(trade)
+    .innerJoin(shift, eq(trade.shiftId, shift.id))
+    .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
+    .where(and(inArray(trade.state, OPEN_STATES), or(offeredTo(me, today), roleAtLeast(viewer.role, 'manager') ? awaitingAnswer(today) : undefined)))
+    .limit(2 * LIST_LIMIT)
+  return rows.filter((row) =>
+    row.state === 'offered' ? openTo(row, conflictsOn(row, me), timeZone, now) : actionsFor(viewer, row, timeZone, now).includes('approve'),
+  ).length
 }
 
 async function shiftForOffer(db: Database, viewer: Viewer, shiftId: string, timeZone: string, now: Date) {
@@ -311,9 +412,11 @@ async function shiftForOffer(db: Database, viewer: Viewer, shiftId: string, time
       ends: shift.ends,
       version: shift.version,
       weekState: scheduleWeek.state,
+      open: { id: trade.id, state: trade.state, shiftVersion: trade.shiftVersion, fromPersonId: trade.fromPersonId, takerId: trade.takerId },
     })
     .from(shift)
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
+    .leftJoin(trade, and(eq(trade.shiftId, shift.id), inArray(trade.state, OPEN_STATES)))
     .where(eq(shift.id, shiftId))
     .get()
   // Staff never see a draft week, so its shifts are answered as missing.
@@ -337,7 +440,7 @@ export async function freeCoworkers(
   const found = await shiftForOffer(db, viewer, shiftId, timeZone, now)
   if (!found.ok) return found
   const subject = found.value
-  const [people, nearby, rules, timeOff] = await db.batch([
+  const [people, nearby, rules, daysOff] = await db.batch([
     db
       .select({ id: person.id, displayName: person.displayName })
       .from(person)
@@ -350,7 +453,7 @@ export async function freeCoworkers(
     availabilityOf(db),
     approvedTimeOffBetween(db, addDays(subject.date, -1), addDays(subject.date, 1)),
   ])
-  const context = { shifts: nearby, rules, timeOff }
+  const context = { shifts: nearby, rules, timeOff: daysOff }
   const coworkers = people.filter((member) => findConflicts([{ ...subject, personId: member.id }], context).length === 0)
   return { ok: true, value: { coworkers } }
 }
@@ -376,12 +479,15 @@ export async function offerShift(
     }
   }
 
+  // An open trade for the shift as it was before an edit has ended, though nothing may have written that yet.
+  const ended = subject.open && subject.open.shiftVersion !== subject.version ? transition(db, null, { ...subject.open, shiftId: subject.id }, 'shift_changed') : []
   const id = crypto.randomUUID()
-  const [inserted] = await db.batch([
+  const statements: Statement[] = [
+    ...ended,
     db
       .insert(trade)
       .select(
-        sql`SELECT ${id}, ${subject.id}, ${viewer.personId}, ${input.toPersonId}, NULL, ${input.note}, 'offered', NULL, NULL, NULL, ${utcNow}, ${utcNow}
+        sql`SELECT ${id}, ${subject.id}, ${subject.version}, ${viewer.personId}, ${input.toPersonId}, NULL, ${input.note}, 'offered', NULL, NULL, NULL, ${utcNow}, ${utcNow}
           WHERE NOT EXISTS (SELECT 1 FROM trade WHERE shift_id = ${subject.id} AND state IN ('offered', 'accepted'))
             AND EXISTS (SELECT 1 FROM shift WHERE id = ${subject.id} AND person_id = ${viewer.personId} AND version = ${subject.version})`,
       )
@@ -392,37 +498,89 @@ export async function offerShift(
       entityId: id,
       detail: { shiftId: subject.id, toPersonId: input.toPersonId },
     }),
-  ])
-  const row = inserted[0]
+  ]
+  const results = await db.batch(statements as [Statement, ...Statement[]])
+  const row = (results[ended.length] as TradeSaved[])[0]
   if (!row) return refused(409, 'already_offered', 'This shift is already on offer. Cancel that offer first to change it.', 'shiftId')
   return { ok: true, value: row }
 }
 
-async function tradeById(db: Database, id: string): Promise<TradeRow | undefined> {
-  return (await tradesWhere(db, eq(trade.id, id)).limit(1))[0]
+/**
+ * One trade as a step on it needs it: the trade, the two roles that decide
+ * who may act, and the shift and week an approval updates, in one read.
+ */
+async function tradeById(db: Database, id: string) {
+  const found = await db
+    .select({
+      trade: {
+        id: trade.id,
+        state: trade.state,
+        shiftId: trade.shiftId,
+        shiftVersion: trade.shiftVersion,
+        fromPersonId: trade.fromPersonId,
+        toPersonId: trade.toPersonId,
+        takerId: trade.takerId,
+      },
+      fromRole: sql<Role>`${roleOf(trade.fromPersonId)}`.as('from_role'),
+      takerRole: sql<Role | null>`${roleOf(trade.takerId)}`.as('taker_role'),
+      shift,
+      week: scheduleWeek,
+    })
+    .from(trade)
+    .innerJoin(shift, eq(trade.shiftId, shift.id))
+    .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
+    .where(eq(trade.id, id))
+    .get()
+  if (!found) return undefined
+  const { shift: before, week } = found
+  const published = week.state === 'published'
+  const shiftInWeek: ShiftInWeek = { before, week: { weekId: week.id, locationId: week.locationId, weekStart: week.weekStart }, published }
+  return {
+    ...found.trade,
+    fromRole: found.fromRole,
+    takerRole: found.takerRole,
+    shiftPersonId: before.personId,
+    version: before.version,
+    date: before.date,
+    starts: before.starts,
+    ends: before.ends,
+    published,
+    shiftInWeek,
+  }
 }
 
-/** Why a write that named the state it read changed nothing: someone else got there first. */
+type ActionRow = NonNullable<Awaited<ReturnType<typeof tradeById>>>
+
+/** Why a write that named the state it read changed nothing: someone else got there first, or the shift changed. */
 async function lost(db: Database, id: string): Promise<TradeOutcome<never>> {
-  const now = await db.select({ state: trade.state }).from(trade).where(eq(trade.id, id)).get()
+  const now = await db
+    .select({ state: trade.state, shiftVersion: trade.shiftVersion, version: shift.version })
+    .from(trade)
+    .innerJoin(shift, eq(trade.shiftId, shift.id))
+    .where(eq(trade.id, id))
+    .get()
   if (!now) return NOT_FOUND
+  if (OPEN_STATES.includes(now.state) && now.version !== now.shiftVersion) return SHIFT_CHANGED
   return refused(409, 'stale', `Someone else just changed this trade. ${ALREADY[now.state]}`)
 }
 
 /**
  * Checks shared by every step a person takes: the trade exists, the person
- * may take the step, the state allows it, and the offer still stands. An
- * open offer whose shift has started is expired on the spot and refused.
+ * may take the step, and the state allows it. An open trade whose shift has
+ * changed or started has ended: that is written on the spot and refused.
  */
-async function prepare(db: Database, viewer: Viewer, id: string, action: TradeAction, timeZone: string, now: Date): Promise<TradeOutcome<TradeRow>> {
+async function prepare(db: Database, viewer: Viewer, id: string, action: TradeAction, timeZone: string, now: Date): Promise<TradeOutcome<ActionRow>> {
   const row = await tradeById(db, id)
   if (!row) return NOT_FOUND
   if (!mayActOnTrade(viewer, partiesOf(row), action)) return FORBIDDEN
   if (!nextTradeState(row.state, action)) return refused(409, 'not_allowed', ALREADY[row.state])
-  if ((action === 'accept' || action === 'approve') && !stillStands(row)) return refused(409, 'stale', 'This shift has changed hands since it was offered. Reload to see the latest.')
-  if (action !== 'cancel' && action !== 'decline' && hasStarted(row, timeZone, now)) {
-    await db.batch(transition(db, null, row, 'expire') as [Statement, ...Statement[]])
-    return EXPIRED
+  const lapsed = lapse(row, timeZone, now)
+  if (lapsed) {
+    await db.batch(transition(db, null, row, lapsed) as [Statement, ...Statement[]])
+    return lapsed === 'expire' ? EXPIRED : SHIFT_CHANGED
+  }
+  if ((action === 'accept' || action === 'approve') && !stillStands(row)) {
+    return refused(409, 'stale', 'This shift is not on the published schedule right now. Reload to see the latest.')
   }
   return { ok: true, value: row }
 }
@@ -445,7 +603,7 @@ export async function acceptTrade(db: Database, viewer: Viewer, id: string, time
       'accept',
       { takerId: viewer.personId },
       // The shift must still be the one that was offered, to the person who offered it.
-      sql`EXISTS (SELECT 1 FROM shift WHERE id = ${row.shiftId} AND person_id = ${row.fromPersonId} AND version = ${row.version})`,
+      sql`EXISTS (SELECT 1 FROM shift WHERE id = ${row.shiftId} AND person_id = ${row.fromPersonId} AND version = ${row.shiftVersion})`,
     ) as [Statement, ...Statement[]],
   )
   const saved = (updated as TradeSaved[])[0]
@@ -455,20 +613,22 @@ export async function acceptTrade(db: Database, viewer: Viewer, id: string, time
 /**
  * Approves an accepted trade, which moves the shift to the taker through
  * `updateShift`, so it gets the same conflict check, version bump and task
- * handling as any other change. The trade and the shift change in one batch.
+ * handling as any other change. The trade and the shift change in one batch,
+ * and only while the shift is at the version that was offered and taken.
  * A conflict of the taker is refused with the list, and the manager may
  * approve again with `override` to schedule them over it.
  */
-async function approve(db: Database, viewer: Viewer, row: TradeRow, input: TradeDecisionInput): Promise<TradeOutcome<TradeSaved>> {
+async function approve(db: Database, viewer: Viewer, row: ActionRow, input: TradeDecisionInput): Promise<TradeOutcome<TradeSaved>> {
   const takerId = row.takerId as string
   const accepted = sql`EXISTS (SELECT 1 FROM trade WHERE id = ${row.id} AND state = 'accepted' AND taker_id = ${takerId})`
-  const moved = sql`EXISTS (SELECT 1 FROM shift WHERE id = ${row.shiftId} AND person_id = ${takerId} AND version = ${row.version + 1})`
+  const moved = sql`EXISTS (SELECT 1 FROM shift WHERE id = ${row.shiftId} AND person_id = ${takerId} AND version = ${row.shiftVersion + 1})`
   const decision = { decidedBy: viewer.personId, decidedAt: isoNow(), decisionNote: input.note }
-  const outcome = await updateShift(
+  const { before } = row.shiftInWeek
+  const outcome = await updateShiftAsRead(
     db,
     viewer,
-    row.shiftId,
-    { version: row.version, personId: takerId, date: row.date, starts: row.starts, ends: row.ends, note: row.shiftNote, override: input.override },
+    row.shiftInWeek,
+    { version: row.shiftVersion, personId: takerId, date: before.date, starts: before.starts, ends: before.ends, note: before.note, override: input.override },
     { requires: accepted, after: transition(db, viewer, row, 'approve', decision, moved) },
   )
   if (outcome.ok) return { ok: true, value: { id: row.id, state: 'approved' } }

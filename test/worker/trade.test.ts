@@ -9,12 +9,12 @@ import { nextTradeState, type TradeEvent } from '../../src/worker/schedule/trade
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
 
 const ZONE = 'America/Chicago'
-const EVENTS: TradeEvent[] = [...TRADE_ACTIONS, 'expire']
+const EVENTS: TradeEvent[] = [...TRADE_ACTIONS, 'expire', 'shift_changed']
 
 /** Every state against every event. Anything not listed here is illegal. */
 const LEGAL: Partial<Record<TradeState, Partial<Record<TradeEvent, TradeState>>>> = {
-  offered: { accept: 'accepted', decline: 'declined', cancel: 'cancelled', expire: 'expired' },
-  accepted: { approve: 'approved', decline: 'declined', cancel: 'cancelled', expire: 'expired' },
+  offered: { accept: 'accepted', decline: 'declined', cancel: 'cancelled', expire: 'expired', shift_changed: 'changed' },
+  accepted: { approve: 'approved', decline: 'declined', cancel: 'cancelled', expire: 'expired', shift_changed: 'changed' },
 }
 const PAIRS = TRADE_STATES.flatMap((state) => EVENTS.map((event) => ({ state, event, next: LEGAL[state]?.[event] ?? null })))
 
@@ -55,7 +55,7 @@ async function seededTrade(state: TradeState, options: { from?: string; to?: str
   const shiftId = await publishedShift(options.from ?? staffId, options.date ?? freshDay())
   const id = crypto.randomUUID()
   const taker = options.taker === undefined ? (state === 'offered' ? null : ownerId) : options.taker
-  await env.DB.prepare('INSERT INTO trade (id, shift_id, from_person_id, to_person_id, taker_id, state) VALUES (?, ?, ?, ?, ?, ?)')
+  await env.DB.prepare('INSERT INTO trade (id, shift_id, shift_version, from_person_id, to_person_id, taker_id, state) VALUES (?, ?, 1, ?, ?, ?, ?)')
     .bind(id, shiftId, options.from ?? staffId, options.to === undefined ? ownerId : options.to, taker, state)
     .run()
   return { id, shiftId }
@@ -69,6 +69,24 @@ const ownerOf = async (shiftId: string) =>
   (await env.DB.prepare('SELECT person_id, version FROM shift WHERE id = ?').bind(shiftId).first<{ person_id: string; version: number }>()) ?? null
 const list = async (cookie: string | undefined) => (await (await call('/api/trades', { cookie })).json()) as TradesResponse
 const ids = (views: TradeView[]) => views.map((entry) => entry.id)
+const countOf = async (cookie: string | undefined) => ((await (await call('/api/trades/count', { cookie })).json()) as { count: number }).count
+const mineOf = async (cookie: string | undefined, id: string) => (await list(cookie)).mine.find((entry) => entry.id === id)
+
+/** A manager's edit in the schedule editor, which bumps the shift's version. */
+async function editShift(shiftId: string, changes: { personId?: string; starts?: number; ends?: number }) {
+  const current = await env.DB.prepare('SELECT person_id, date, starts, ends, version FROM shift WHERE id = ?')
+    .bind(shiftId)
+    .first<{ person_id: string; date: string; starts: number; ends: number; version: number }>()
+  const response = await call(`/api/schedule/shifts/${shiftId}`, {
+    method: 'PUT',
+    cookie: cookies.manager,
+    body: { personId: current?.person_id, date: current?.date, starts: current?.starts, ends: current?.ends, note: null, version: current?.version, ...changes },
+  })
+  expect(response.status).toBe(200)
+}
+
+const rowCounts = async () =>
+  await env.DB.prepare("SELECT (SELECT count(*) FROM audit_event) AS audits, (SELECT group_concat(id || ':' || state || ':' || updated_at) FROM (SELECT * FROM trade ORDER BY id)) AS trades").first()
 
 async function offered(shiftId: string, cookie = cookies.staff, toPersonId: string | null = null): Promise<string> {
   const response = await offer(shiftId, cookie, toPersonId)
@@ -96,7 +114,7 @@ describe('nextTradeState', () => {
 })
 
 describe('each transition through the API', () => {
-  const PEOPLE_PAIRS = PAIRS.filter((pair) => pair.event !== 'expire')
+  const PEOPLE_PAIRS = PAIRS.filter((pair) => pair.event !== 'expire' && pair.event !== 'shift_changed')
 
   it.each(PEOPLE_PAIRS)('$state, $event: $next', async ({ state, event, next }) => {
     // The owner may decide anything, and the offer names them, so only the state decides the answer.
@@ -320,6 +338,125 @@ describe('two people at once', () => {
     const answers = await Promise.all([act(id, 'approve', cookies.manager), act(id, 'approve', cookies.owner)])
     expect(answers.map((response) => response.status).toSorted()).toEqual([200, 409])
     expect(await ownerOf(shiftId)).toEqual({ person_id: otherId, version: 2 })
+  })
+
+  it('lands either an approval or a cancel that arrive together, never half of each', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const id = await offered(shiftId)
+    expect((await act(id, 'accept', cookies.other)).status).toBe(200)
+    const answers = await Promise.all([act(id, 'approve', cookies.manager), act(id, 'cancel', cookies.staff)])
+    expect(answers.map((response) => response.status).toSorted()).toEqual([200, 409])
+    const state = await stateOf(id)
+    expect(['approved', 'cancelled']).toContain(state)
+    expect((await ownerOf(shiftId))?.person_id).toBe(state === 'approved' ? otherId : staffId)
+  })
+})
+
+describe('a shift that changes under its trade', () => {
+  it('ends a taken trade when a manager edits the shift, so approval cannot hand over hours nobody agreed to', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const id = await offered(shiftId)
+    expect((await act(id, 'accept', cookies.other)).status).toBe(200)
+    await editShift(shiftId, { starts: 6 * 60, ends: 14 * 60 })
+
+    expect((await list(cookies.manager)).waiting.map((entry) => entry.id)).not.toContain(id)
+    for (const cookie of [cookies.staff, cookies.other]) {
+      const entry = await mineOf(cookie, id)
+      expect(entry?.state).toBe('changed')
+      expect(entry?.actions).toEqual([])
+    }
+
+    const response = await act(id, 'approve', cookies.manager, { override: true })
+    expect(response.status).toBe(409)
+    expect(await errorCode(response)).toBe('stale')
+    expect(await stateOf(id)).toBe('changed')
+    expect(await ownerOf(shiftId)).toEqual({ person_id: staffId, version: 2 })
+  })
+
+  it('ends an offer whose shift is edited before anyone takes it', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const id = await offered(shiftId)
+    await editShift(shiftId, { ends: 20 * 60 })
+    expect(ids((await list(cookies.other)).available)).not.toContain(id)
+
+    const response = await act(id, 'accept', cookies.other)
+    expect(response.status).toBe(409)
+    expect(await errorCode(response)).toBe('stale')
+    expect(await stateOf(id)).toBe('changed')
+    expect((await mineOf(cookies.staff, id))?.state).toBe('changed')
+  })
+
+  it('lets the person offer the edited shift again at once', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const first = await offered(shiftId)
+    await editShift(shiftId, { ends: 18 * 60 })
+    const second = await offered(shiftId)
+    expect(await stateOf(first)).toBe('changed')
+    expect((await act(second, 'accept', cookies.other)).status).toBe(200)
+  })
+
+  it('refuses the approval of a trade whose shift a manager gave to someone else', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const id = await offered(shiftId)
+    expect((await act(id, 'accept', cookies.other)).status).toBe(200)
+    await editShift(shiftId, { personId: thirdId })
+    const response = await act(id, 'approve', cookies.manager)
+    expect(response.status).toBe(409)
+    expect(await errorCode(response)).toBe('stale')
+    expect((await ownerOf(shiftId))?.person_id).toBe(thirdId)
+  })
+
+  it('refuses to take or approve a trade on a week that was unpublished since', async () => {
+    const date = freshDay()
+    const takenId = await offered(await publishedShift(staffId, date))
+    expect((await act(takenId, 'accept', cookies.other)).status).toBe(200)
+    const openId = await offered(await publishedShift(staffId, date, 18 * 60, 22 * 60))
+    await env.DB.prepare("UPDATE schedule_week SET state = 'draft' WHERE id = ?").bind(weekIdOf('loc-main', weekStartOf(date, 1))).run()
+
+    for (const answer of [await act(openId, 'accept', cookies.third), await act(takenId, 'approve', cookies.manager)]) {
+      expect(answer.status).toBe(409)
+      expect(await errorCode(answer)).toBe('stale')
+    }
+    expect([await stateOf(openId), await stateOf(takenId)]).toEqual(['offered', 'accepted'])
+  })
+
+  it('ends trades of changed shifts on the scheduled tick', async () => {
+    const shiftId = await publishedShift(staffId, freshDay())
+    const id = await offered(shiftId)
+    await editShift(shiftId, { starts: 10 * 60 })
+    // A tick in the past, so it deletes no session this file still uses.
+    await runCronJobs(env, zonedInstant(addDays(today, -10), 10 * 60, ZONE))
+    expect(await stateOf(id)).toBe('changed')
+    expect(await auditActions()).toContain('trade.shift_changed')
+  })
+})
+
+describe('the navigation count', () => {
+  it('reads without writing, even with an offer whose shift has started', async () => {
+    const started = await seededTrade('offered', { to: null, date: addDays(today, -1) })
+    const before = await rowCounts()
+    for (const cookie of [cookies.other, cookies.manager, cookies.owner]) await countOf(cookie)
+    expect(await rowCounts()).toEqual(before)
+    expect(await stateOf(started.id)).toBe('offered')
+  })
+
+  it('treats an offer whose shift has started as over before the scheduled tick ends it', async () => {
+    const counted = await countOf(cookies.other)
+    const { id } = await seededTrade('offered', { to: null, date: addDays(today, -1) })
+    expect(await countOf(cookies.other)).toBe(counted)
+    expect(ids((await list(cookies.other)).available)).not.toContain(id)
+    expect((await mineOf(cookies.staff, id))?.state).toBe('expired')
+    expect(await stateOf(id)).toBe('offered')
+
+    await offered(await publishedShift(staffId, freshDay()))
+    expect(await countOf(cookies.other)).toBe(counted + 1)
+  })
+
+  it('agrees with the lists it counts', async () => {
+    for (const cookie of [cookies.other, cookies.third, cookies.manager, cookies.owner]) {
+      const { available, waiting } = await list(cookie)
+      expect(await countOf(cookie)).toBe(available.length + waiting.filter((entry) => entry.actions.includes('approve')).length)
+    }
   })
 })
 

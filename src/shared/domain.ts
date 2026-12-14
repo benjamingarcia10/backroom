@@ -110,7 +110,8 @@ export function mayWorkOn(
   return actor.shiftsThere.some((shift) => shift.date === date && shiftDayOpen(shift, now, timeZone))
 }
 
-export const TRADE_STATES = ['offered', 'accepted', 'approved', 'declined', 'cancelled', 'expired'] as const
+/** `changed`: the shift was edited after it was offered, so the trade ended. */
+export const TRADE_STATES = ['offered', 'accepted', 'approved', 'declined', 'cancelled', 'expired', 'changed'] as const
 export type TradeState = (typeof TRADE_STATES)[number]
 
 /** What a person can do to a trade. Expiry is not here: the clock does it when the shift starts. */
