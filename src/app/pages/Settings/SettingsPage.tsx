@@ -101,10 +101,19 @@ function businessForm(business: BusinessSummary): BusinessForm {
 
 function hoursSummary(location: LocationSummary, weekStart: number): string {
   if (location.hours.length === 0) return 'No opening hours set'
-  const open = weekdaysFrom(weekStart).filter((weekday) => location.hours.some((day) => day.weekday === weekday))
+  const week = weekdaysFrom(weekStart)
+  const open = week.filter((weekday) => location.hours.some((day) => day.weekday === weekday))
   const first = location.hours.find((day) => day.weekday === open[0])
   const same = location.hours.every((day) => day.opens === first?.opens && day.closes === first.closes)
-  const days = open.map((weekday) => weekdayName(weekday, 'short')).join(', ')
+  const firstDay = open[0] ?? 0
+  const lastDay = open.at(-1) ?? 0
+  const unbroken = week.indexOf(lastDay) - week.indexOf(firstDay) === open.length - 1
+  const days =
+    open.length === 1
+      ? weekdayName(firstDay)
+      : unbroken
+        ? `${weekdayName(firstDay, 'short')} to ${weekdayName(lastDay, 'short')}`
+        : `${open.length} days a week`
   return same && first ? `${days} · ${formatTimeRange(first.opens, first.closes)}` : `${days} · hours vary`
 }
 

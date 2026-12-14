@@ -20,7 +20,7 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
   })
 
-  it('reaches a rendered shell with npm ci, db:migrate:local and dev', async () => {
+  it('reaches the sign-in page of a deployment nobody has set up, with npm ci, db:migrate:local and dev', async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'backroom-clone-'))
     await runFile('git', ['clone', '--quiet', '--no-hardlinks', repoRoot, folder])
 
@@ -34,7 +34,7 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
     await waitForHttp(`http://127.0.0.1:${PORT}/api/health`, 90_000)
 
     const health = await fetch(`http://127.0.0.1:${PORT}/api/health`)
-    expect(await health.json()).toEqual({ ok: true, migrations: 1 })
+    expect(await health.json()).toEqual({ ok: true, migrations: 2 })
 
     const { chromium } = await import('@playwright/test')
     const browser = await chromium.launch()
@@ -44,8 +44,8 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
       page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
       page.on('pageerror', (error) => errors.push(String(error)))
       await page.goto(`http://127.0.0.1:${PORT}/`)
-      await page.getByRole('heading', { level: 1, name: 'Today' }).waitFor()
-      await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Schedule' }).waitFor()
+      await page.getByRole('heading', { level: 1, name: 'Backroom' }).waitFor()
+      await page.getByRole('button', { name: 'Continue with Google' }).waitFor()
       expect(errors).toEqual([])
     } finally {
       await browser.close()

@@ -20,6 +20,7 @@ describe('npm run db:migrate:local on a fresh database', () => {
     const first = await migrate()
     expect(first.code, first.output).toBe(0)
     expect(first.output).toContain('0001_core.sql')
+    expect(first.output).toContain('0002_identity.sql')
     expect(first.output).not.toContain('No migrations to apply')
   })
 

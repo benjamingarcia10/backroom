@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { cx } from '../lib/cx.ts'
 import styles from './Switch.module.css'
 
@@ -18,23 +18,33 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
  * underneath, so the keyboard and screen readers get the browser's behaviour.
  */
 export function Switch({ checked, onChange, label, description, trailing = false, className, ...rest }: SwitchProps) {
+  const labelId = useId()
+  const descriptionId = useId()
   return (
     <label className={cx(styles.switch, trailing && styles.trailing, className)}>
-      <input
-        type="checkbox"
-        role="switch"
-        className={styles.input}
-        checked={checked}
-        aria-checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        {...rest}
-      />
-      <span className={styles.track} aria-hidden="true">
-        <span className={styles.thumb} />
+      <span className={styles.track}>
+        <input
+          type="checkbox"
+          role="switch"
+          className={styles.input}
+          checked={checked}
+          aria-checked={checked}
+          aria-labelledby={labelId}
+          aria-describedby={description ? descriptionId : undefined}
+          onChange={(event) => onChange(event.target.checked)}
+          {...rest}
+        />
+        <span className={styles.thumb} aria-hidden="true" />
       </span>
       <span className={styles.text}>
-        <span className={styles.label}>{label}</span>
-        {description && <span className={styles.description}>{description}</span>}
+        <span id={labelId} className={styles.label}>
+          {label}
+        </span>
+        {description && (
+          <span id={descriptionId} className={styles.description}>
+            {description}
+          </span>
+        )}
       </span>
     </label>
   )
