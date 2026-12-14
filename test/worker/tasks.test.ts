@@ -117,6 +117,40 @@ describe('a task', () => {
     const read: DayResponse = await (await call('/api/tasks/day?date=2031-06-02', { cookie: manager })).json()
     expect(read.locations.find((place) => place.id === MAIN)?.tasks.find((entry) => entry.id === task.id)?.shift).toBeNull()
   })
+
+  it('moves with its shift to another day while open, and a done one keeps its day', async () => {
+    await shift('shift-moving', staffId, '2031-06-09')
+    const open = ((await (await post({ title: 'Count the till', locationId: MAIN, date: '2031-06-09', shiftId: 'shift-moving' })).json()) as TaskSaved).task
+    const finished = ((await (await post({ title: 'Sweep up', locationId: MAIN, date: '2031-06-09', shiftId: 'shift-moving' })).json()) as TaskSaved).task
+    expect((await done(finished.id, true, manager)).status).toBe(200)
+
+    const moved = await call('/api/schedule/shifts/shift-moving', {
+      method: 'PUT',
+      cookie: manager,
+      body: { version: 1, personId: staffId, date: '2031-06-10', starts: 540, ends: 1020 },
+    })
+    expect(moved.status, JSON.stringify(await moved.clone().json())).toBe(200)
+
+    const titlesOn = async (date: string) => {
+      const read: DayResponse = await (await call(`/api/tasks/day?date=${date}`, { cookie: manager })).json()
+      return read.locations.flatMap((place) => place.tasks).map((entry) => entry.title)
+    }
+    expect(await titlesOn('2031-06-10')).toEqual(['Count the till'])
+    expect(await titlesOn('2031-06-09')).toEqual(['Sweep up'])
+  })
+
+  it('stays put when a stale save of its shift is refused', async () => {
+    await shift('shift-stale', staffId, '2031-06-16')
+    await post({ title: 'Stay here', locationId: MAIN, date: '2031-06-16', shiftId: 'shift-stale' })
+    const stale = await call('/api/schedule/shifts/shift-stale', {
+      method: 'PUT',
+      cookie: manager,
+      body: { version: 7, personId: staffId, date: '2031-06-17', starts: 540, ends: 1020 },
+    })
+    expect(stale.status).toBe(409)
+    const read: DayResponse = await (await call('/api/tasks/day?date=2031-06-16', { cookie: manager })).json()
+    expect(read.locations.flatMap((place) => place.tasks).map((entry) => entry.title)).toEqual(['Stay here'])
+  })
 })
 
 describe('the day', () => {
