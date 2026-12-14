@@ -1,12 +1,20 @@
 import { deleteExpiredSessions } from './auth/session.ts'
+import { prepareToday } from './tasks/day.ts'
 
 export interface CronJob {
   name: string
   run(env: Env, scheduledTime: Date): Promise<void>
 }
 
-/** Every job runs on each five-minute tick. Add a job here to schedule it. */
-const jobs: CronJob[] = [{ name: 'delete expired sessions', run: deleteExpiredSessions }]
+/**
+ * Every job runs on each five-minute tick. Add a job here to schedule it.
+ * A job must be safe to run again for the same moment, because a tick can be
+ * retried and the next tick repeats most of the work.
+ */
+const jobs: CronJob[] = [
+  { name: 'delete expired sessions', run: deleteExpiredSessions },
+  { name: "prepare today's checklists and recurring tasks", run: prepareToday },
+]
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {
   for (const job of jobs) {
