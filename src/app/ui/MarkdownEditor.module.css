@@ -65,7 +65,7 @@
 @container editor (min-width: 52rem) {
   .split .panes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
+    align-items: start;
   }
 
   .split .bar > fieldset {
@@ -85,8 +85,10 @@
     min-height: 28rem;
   }
 
+  /* Starts level with the text box, below the field's label, and is as tall as it. */
   .split .preview {
-    max-height: 32rem;
+    height: 28rem;
+    margin-block-start: calc(var(--text-sm) * var(--leading-normal) + var(--space-1));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

@@ -5,8 +5,23 @@
   padding: var(--space-4);
 }
 
+.card > header {
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
 .unreadList {
   display: grid;
+}
+
+.unreadList li + li .unreadRow {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.unreadList li:last-child .unreadRow,
+.unreadFooter {
+  border-end-start-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
 }
 
 .unreadRow {
@@ -15,7 +30,6 @@
   gap: var(--space-3);
   min-height: 3.25rem;
   padding: var(--space-2) var(--space-4);
-  border-block-start: 1px solid var(--color-border);
   transition: background-color var(--duration-instant) var(--ease-out);
 }
 

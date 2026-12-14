@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDownUp, BookOpen, ChevronRight, Plus, Search, SearchX } from 'lucide-react'
+import { ArrowDownUp, BookOpen, ChevronRight, FileText, Plus, Search, SearchX } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { roleAtLeast } from '../../../shared/domain.ts'
 import { useSession } from '../../lib/bootstrap.ts'
@@ -112,7 +112,7 @@ export function Contents() {
               <li key={page.id}>
                 <Link to={`/handbook/${page.id}`} viewTransition className={styles.row}>
                   <span className={styles.number} aria-hidden="true">
-                    {search ? <Search /> : index + 1}
+                    {search ? <FileText /> : index + 1}
                   </span>
                   <span className={styles.rowText}>
                     <span className={styles.rowTitle}>{page.title}</span>

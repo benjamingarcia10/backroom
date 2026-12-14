@@ -267,6 +267,7 @@
 
 .article {
   min-width: 0;
+  max-width: 50rem;
   padding: var(--space-5) var(--space-4) var(--space-8);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -370,7 +371,7 @@
 /* Laptop: the page's contents sit beside it and follow the reader down. */
 @container page (min-width: 60rem) {
   .withContents {
-    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-columns: minmax(0, 50rem) 15rem;
     align-items: start;
   }
 

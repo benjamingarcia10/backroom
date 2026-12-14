@@ -13,7 +13,7 @@ export function UnreadCard() {
   const unread = useQuery({ ...unreadAnnouncements, staleTime: 30_000 })
 
   return (
-    <Card title="Announcements" flush>
+    <Card title="Announcements" flush className={styles.card}>
       {unread.isPending ? (
         <div className={styles.loading} aria-busy="true">
           <Skeleton height="2.5rem" />

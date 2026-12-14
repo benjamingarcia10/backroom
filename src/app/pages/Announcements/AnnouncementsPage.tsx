@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CircleCheck, Megaphone, Pencil, Pin, PinOff, Plus, Trash2 } from 'lucide-react'
+import { Check, CircleCheck, Megaphone, Pencil, Pin, PinOff, Plus, Trash2, Users } from 'lucide-react'
 import type { AnnouncementsResponse, AnnouncementSummary, UnreadAnnouncementsResponse } from '../../../shared/api.ts'
 import { roleAtLeast } from '../../../shared/domain.ts'
 import { formatDate, formatInstant } from '../../../shared/time.ts'
@@ -203,7 +203,7 @@ function Post({ post, past, isManager, onEdit, onReaders, onDelete }: PostProps)
             </Button>
           ))}
         {post.readers && (
-          <Button variant="ghost" size="sm" className={styles.readers} onClick={onReaders}>
+          <Button variant="ghost" size="sm" className={styles.readers} icon={<Users aria-hidden="true" />} onClick={onReaders}>
             Read by {post.readers.read} of {post.readers.of}
           </Button>
         )}

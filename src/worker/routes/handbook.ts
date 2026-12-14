@@ -25,10 +25,18 @@ function plain(markdown: string): string {
   return markdown
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
-    .replace(/[*_`~|]+/g, '')
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/, '')
+        .replace(/[*_`~|]+/g, '')
+        .trim(),
+    )
+    .filter((line) => line && !/^[-:\s]+$/.test(line))
+    // A heading or a list item has no full stop of its own, so one is added to keep lines apart.
+    .map((line) => (/[.!?:;…]$/.test(line) ? line : `${line}.`))
+    .join(' ')
     .replace(/\s+/g, ' ')
-    .trim()
 }
 
 function snippet(markdown: string, query: string): string | null {
