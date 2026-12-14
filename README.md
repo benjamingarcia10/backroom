@@ -6,7 +6,12 @@ Backroom replaces the shared spreadsheet that most small shops run on. It covers
 
 ## Status
 
-Planning. No code yet. The feature list is in [docs/features.md](docs/features.md) and is a draft until the two open decisions in it are settled.
+Planning. No code yet.
+
+- [docs/features.md](docs/features.md) lists the first release scope.
+- [docs/architecture.md](docs/architecture.md) explains the design.
+- [docs/plan.md](docs/plan.md) is the build plan, as 12 pull requests.
+- [docs/retail-modules.md](docs/retail-modules.md) records the inventory, holds, store credit and cash log modules that come later.
 
 ## Design constraints
 

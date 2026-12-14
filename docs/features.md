@@ -1,6 +1,6 @@
 # Features
 
-Draft. The open decisions at the end are not settled.
+First release scope, agreed on 2026-12-13. The retail modules are deferred and described in [retail-modules.md](retail-modules.md). The build plan is in [plan.md](plan.md).
 
 ## Schedule
 
@@ -22,9 +22,11 @@ Draft. The open decisions at the end are not settled.
 
 ## Hours
 
-- A timesheet per pay period is prefilled from the schedule. The employee adjusts actual times and a manager approves.
+- Hours come from the published schedule. The app adds up each person's shifts per pay period.
+- When a manager edits a shift after the fact, the hours change with it. The shift is the only record of time worked.
 - Totals per person export to CSV for payroll.
 - The app does no wage or payroll math.
+- Clock in and clock out is a possible later feature. See "Later" below.
 
 ## Tasks and checklists
 
@@ -60,19 +62,14 @@ Draft. The open decisions at the end are not settled.
 - A spreadsheet importer loads existing history.
 - Deployment is a "Deploy to Cloudflare" button plus the wizard.
 
-## Retail modules, optional per business
+## Later
 
-- Inventory by location, with a movement log for incoming, outgoing, sold, hold and exchange.
-- Holds, repairs and special orders with a status and a follow-up date.
-- Store credit and gift cards with issued and used balances.
-- A cash sales log with deposit reconciliation.
+- Retail modules. Inventory, holds and repairs, store credit, and a cash sales log. See [retail-modules.md](retail-modules.md).
+- Clock in and clock out on a shared device. Actual times would then replace scheduled times in the hours report. Until then the schedule is the source for hours.
 
-## Not yet verified
+## Decisions
 
-- The deploy button can create the database and run its migrations with no manual steps.
-- A business can connect Google Calendar in a few clicks. Each deployment needs its own Google authorisation.
-
-## Open decisions
-
-1. First release scope. The recommendation is everything except the retail modules first, then the retail modules as a second release.
-2. How hours are recorded. The recommendation is the prefilled timesheet. The alternative is clock in and clock out on a shared device.
+1. The first release is everything above "Later". The retail modules get their own design pass.
+2. Hours are calculated from scheduled shifts. A later edit to a shift updates the hours.
+3. Each business runs its own deployment in its own Cloudflare account.
+4. Sign-in uses Google, with the same Google Cloud project that Calendar sync uses.

@@ -1,0 +1,85 @@
+# Architecture
+
+This page explains the design the build plan assumes. The plan in [plan.md](plan.md) says what to build in what order.
+
+## Shape
+
+- One Cloudflare Worker serves a single-page app and a JSON API under `/api`. Static assets use `not_found_handling` set to `single-page-application` and `run_worker_first` for `/api/*`.
+- One D1 database holds all data. Migrations live in `migrations/` and run in the `deploy` script with `wrangler d1 migrations apply DB --remote`.
+- One Cron Trigger runs every five minutes. It retries calendar sync and creates the day's checklist runs.
+- TypeScript throughout. The API uses Hono and validates every request body with Zod at the route. The client is React with Vite. Drizzle maps the tables.
+- Tests use Vitest with the Workers pool, so they run against a real local D1. Browser checks use Playwright.
+
+## Nothing store-specific in code
+
+Every value that differs between businesses is a row. The setup wizard writes those rows. The code holds only defaults that the wizard offers.
+
+| Setting | Table |
+| --- | --- |
+| Name, time zone, week start, pay period, enabled modules | `business` |
+| Places of work and their opening hours | `location`, `location_hours` |
+| Named shifts such as an opening shift | `shift_template` |
+| Checklist content | `checklist_template`, `checklist_item` |
+| Fields staff fill in during a shift | `log_field` |
+| Dates with special hours or a closure | `special_day` |
+
+## Data model
+
+Dates are ISO strings in the business time zone. Times of day are minutes from midnight. A shift that ends after midnight has an end below its start.
+
+- `person` has an email, a display name, a role (owner, manager or staff), a state (invited, active or removed) and an optional PIN hash.
+- `schedule_week` belongs to a location and a week start date. Its state is draft or published.
+- `shift` belongs to a schedule week and a person. It has a date, a start, an end and a note. Hours are calculated from start and end and are never stored as typed input.
+- `availability_rule` gives a person's availability for a weekday.
+- `time_off` has a person, a date range and a state (requested, approved, declined or cancelled).
+- `trade` points at a shift. Its state is offered, accepted, approved, declined, cancelled or expired.
+- `task` belongs to a date and optionally to a shift. `recurring_task` creates tasks by weekday.
+- `checklist_run` is one day's copy of a template. `checklist_run_item` records who ticked it and when.
+- `log_entry` holds one value for one `log_field` on one shift.
+- `announcement` and `announcement_ack` record posts and who has read them.
+- `handbook_page` holds a title, a position and Markdown.
+- `calendar_link` maps a person to a Google calendar id and its sharing state.
+- `sync_outbox` holds one row per pending calendar change.
+- `audit_event` records who changed what.
+
+State machines live in one module each. A route asks the module for a transition and never sets a state column directly.
+
+## Sign-in
+
+- Google sign-in with the `openid` and `email` scopes. The Worker exchanges the code at Google's token endpoint and reads the email from the returned ID token.
+- A session is a random id in an HTTP-only cookie and a row in `session`.
+- The `OWNER_EMAIL` secret names the one account that may run the setup wizard. This stops a stranger from claiming a fresh deployment.
+- Only people with an active or invited `person` row can sign in.
+- Shared-device mode signs a tablet in as the location. Each person then enters a PIN before an action is recorded under their name.
+
+## Google Calendar sync
+
+- The business's Google account connects once, with the `calendar.app.created` and `calendar.acls` scopes. The first lets the app create calendars and manage events on them. The second lets it share them.
+- The refresh token is encrypted with the `TOKEN_KEY` secret before it is stored.
+- The app creates one calendar per person and shares it with the person's email as a reader.
+- Every shift change writes a `sync_outbox` row in the same transaction. A worker step sends it to Google.
+- The Google event id is derived from the shift id, so a retried insert cannot create a second event.
+- A failed call stays in the outbox with a retry time. The cron trigger sends it again.
+- One invocation sends at most 40 changes. The free plan allows 50 subrequests per invocation.
+- Sync is one-way. The calendars are read-only for staff.
+
+**Google Cloud setup per business.** Each business creates its own OAuth client. The app must be set to "In production" in the Google consent screen settings. In "Testing" status Google expires the refresh token after seven days. An unverified app shows a warning screen once at connect time, which the owner clicks through. Google caps unverified apps at 100 users, which is far above a small business.
+
+## Deployment
+
+- The README carries a "Deploy to Cloudflare" button. Cloudflare clones the repo into the deployer's GitHub account, creates the D1 database and runs the `deploy` script.
+- The button needs a public GitHub repository. No business data may ever be committed.
+- Secrets are listed in `.dev.vars.example` with descriptions in `package.json` under `cloudflare.bindings`. They are `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_KEY` and `TOKEN_KEY`.
+- `npm run setup` is the scripted path for people who prefer a terminal. It creates the database, sets the secrets and deploys.
+
+## Free plan limits that shape the code
+
+- 10 ms of CPU per invocation. Password-style hashing for PINs must fit, so PIN checks use a low-cost keyed hash with a lockout after five failures.
+- 50 subrequests per invocation, which bounds a sync batch.
+- D1 allows 5 million rows read and 100,000 rows written per day, which is far above this workload.
+
+## User interface
+
+- One responsive app. A laptop gets a sidebar and a week grid. A phone gets a bottom tab bar and a day list.
+- The app installs to a phone home screen through a web manifest.
+- Builders load the `ui-ux-pro-max`, `apple-design` and `modern-web-guidance` skills before any page work, and the `mobile-native` skill before phone layouts.
