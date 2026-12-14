@@ -31,9 +31,11 @@ import {
   Skeleton,
   useToast,
 } from '../../ui/index.ts'
-import { useSaving, useWeek, useWeekMutations, useWorkplace } from './data.ts'
+import type { Conflict } from '../../../shared/conflicts.ts'
+import { ConflictNotice } from './ConflictNotice.tsx'
+import { heldConflicts, useSaving, useWeek, useWeekMutations, useWorkplace } from './data.ts'
 import { DayList } from './DayList.tsx'
-import type { CellRef } from './labels.ts'
+import { reasonsFor, type CellRef } from './labels.ts'
 import { MyShifts } from './MyShifts.tsx'
 import { ShiftEditor, type EditorTarget } from './ShiftEditor.tsx'
 import { WeekGrid } from './WeekGrid.tsx'
@@ -146,6 +148,8 @@ function TeamWeek({ workplace, today, canEdit, timeZone, week, locationId, day, 
   const editor = useSheet<EditorTarget>()
   const [confirming, setConfirming] = useState(false)
   const [moved, setMoved] = useState('')
+  // A move the Worker held back because of conflicts, waiting for the manager to keep it or let it go.
+  const [heldMove, setHeldMove] = useState<{ shift: ShiftSummary; to: CellRef; conflicts: Conflict[] } | null>(null)
   const toast = useToast()
 
   const data = query.data?.weekStart === week.start && query.data.locationId === location.id ? query.data : undefined
@@ -154,13 +158,23 @@ function TeamWeek({ workplace, today, canEdit, timeZone, week, locationId, day, 
   const report = (error: unknown) => toast({ message: failureMessage(error), tone: 'danger' })
   const goTo = (date: IsoDate) => onChange({ week: date, day: null })
 
-  function move(shift: ShiftSummary, to: CellRef) {
+  function move(shift: ShiftSummary, to: CellRef, override = false) {
     if (!data || (to.personId === shift.personId && to.date === shift.date)) return
     const { id, version, ...fields } = shift
     const name = data.people.find((person) => person.id === to.personId)?.displayName ?? ''
-    mutations.update
-      .mutateAsync({ id, version, fields: { ...fields, ...to } })
-      .then(() => setMoved(`Moved to ${name}, ${formatDate(to.date, 'full')}.`), report)
+    mutations.update.mutateAsync({ id, version, fields: { ...fields, ...to }, override }).then(
+      () => setMoved(`Moved to ${name}, ${formatDate(to.date, 'full')}.`),
+      (error: unknown) => {
+        const conflicts = heldConflicts(error)
+        if (conflicts) setHeldMove({ shift, to, conflicts })
+        else report(error)
+      },
+    )
+  }
+
+  function moveAnyway() {
+    if (heldMove) move(heldMove.shift, heldMove.to, true)
+    setHeldMove(null)
   }
 
   function publish() {
@@ -171,13 +185,15 @@ function TeamWeek({ workplace, today, canEdit, timeZone, week, locationId, day, 
   }
 
   function copy() {
-    mutations.copy.mutateAsync().then(({ copied, skipped }) => {
-      const left = skipped === 0 ? '' : ` ${skipped} left out: the day is closed, or the person has left or already works then.`
-      toast({ message: `Copied ${copied === 1 ? '1 shift' : `${copied} shifts`} from last week.${left}`, tone: 'success' })
+    mutations.copy.mutateAsync().then(({ copied, skipped, flagged }) => {
+      const left = skipped === 0 ? '' : ` ${skipped} left out: the day is closed or the person has left.`
+      const marked = flagged === 0 ? '' : ` ${flagged === 1 ? '1 has a conflict and is' : `${flagged} have conflicts and are`} marked in the week.`
+      toast({ message: `Copied ${copied === 1 ? '1 shift' : `${copied} shifts`} from last week.${left}${marked}`, tone: flagged > 0 ? 'info' : 'success' })
     }, report)
   }
 
   const empty = data?.shifts.length === 0
+  const inConflict = new Set(data?.conflicts.map((conflict) => conflict.shiftId)).size
   const hidden = data && !canEdit && data.state === 'draft'
 
   return (
@@ -326,6 +342,29 @@ function TeamWeek({ workplace, today, canEdit, timeZone, week, locationId, day, 
         }
       >
         <p>Everyone will see their shifts. You can still change a published week, and each change shows at once.</p>
+        {inConflict > 0 && (
+          <p className={styles.publishWarning} data-testid="publish-conflicts">
+            {inConflict === 1 ? '1 shift has a conflict.' : `${inConflict} shifts have conflicts.`} They are marked in the week.
+          </p>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={heldMove !== null}
+        onClose={() => setHeldMove(null)}
+        title="Move this shift anyway?"
+        footer={
+          <>
+            <Button data-autofocus onClick={() => setHeldMove(null)}>
+              Leave it
+            </Button>
+            <Button variant="primary" onClick={moveAnyway}>
+              Save anyway
+            </Button>
+          </>
+        }
+      >
+        {heldMove && data && <ConflictNotice title="This move has a conflict" reasons={reasonsFor(heldMove.conflicts, data)} />}
       </Dialog>
     </div>
   )
