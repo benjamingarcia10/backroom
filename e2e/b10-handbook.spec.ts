@@ -171,6 +171,24 @@ test.describe('handbook', () => {
     await page.screenshot({ path: testInfo.outputPath('handbook-phone.png') })
   })
 
+  test('a link to a heading in the text stays on the page and brings the heading into view', async ({ page }) => {
+    const filler = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1} of the routine, long enough to push the next heading well off screen.`)
+    const body = ['[Jump to closing](#h-closing-up)', ...filler, '## Closing up', 'Lock the back door last.'].join('\n\n')
+    await sql(`INSERT INTO handbook_page (id, title, body, position) VALUES ('hb-jump', 'Evening routine', '${body.replaceAll("'", "''")}', 9)`)
+    await page.goto('/handbook/hb-jump')
+    await shellReady(page)
+    const heading = page.getByRole('heading', { level: 2, name: 'Closing up' })
+    await expect(heading).not.toBeInViewport()
+    // A full reload would lose this mark.
+    await page.evaluate(() => Object.assign(window, { stayedOnPage: true }))
+
+    await page.getByRole('article').getByRole('link', { name: 'Jump to closing' }).click()
+    await expect(heading).toBeInViewport()
+    await expect(page).toHaveURL(/\/handbook\/hb-jump#h-closing-up$/)
+    expect(await page.evaluate(() => (window as { stayedOnPage?: boolean }).stayedOnPage)).toBe(true)
+    await expect(page.getByRole('heading', { level: 1, name: 'Evening routine' })).toBeAttached()
+  })
+
   test.describe('when two managers edit one page', () => {
     test.use({ allowedConsoleErrors: [/409/] })
 

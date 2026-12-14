@@ -31,28 +31,39 @@ const IMAGE_SCHEMES = new Set(['http:', 'https:'])
 const APP = new URL('https://app.invalid/')
 
 /**
- * The target to put in the attribute, or null. The URL parser strips tabs and
- * newlines, collapses dot segments and lowercases the scheme the same way
- * the browser will when the link is followed, so the check runs on what the
- * browser would see. An absolute URL is kept as typed. A relative one is
- * kept only when it stays on the app's own origin, and is returned in the
- * normalised form that was checked: `//host`, `/\\host` and `/.//host` all
- * leave the site.
+ * The target to put in the attribute, or null. Each form of href has one rule:
+ *
+ * - `#heading` is kept as typed. A fragment can only move within the page.
+ * - An absolute URL is kept as typed when its scheme is allowed.
+ * - A rooted path such as `/handbook/x?a=1#b` is kept when it stays on the
+ *   app's own origin, in the normalised form that was checked. `//host`,
+ *   `/\\host`, `/.//host` and `/%2e//host` all leave the site and are refused.
+ * - Anything relative to the current page, such as `?x=1`, `foo/bar` or
+ *   `../x`, is refused. The same text shows in the feed, the Today card and
+ *   the editor's preview, so such a link would point somewhere different in
+ *   each.
+ *
+ * The URL parser strips tabs and newlines, collapses dot segments and
+ * lowercases the scheme the way the browser will when the link is followed,
+ * so every check runs on what the browser would see.
  */
-function allowed(href: string, schemes: Set<string>, relative: boolean): string | null {
+function allowed(href: string, schemes: Set<string>, local: boolean): string | null {
   const trimmed = href.trim()
-  if (!trimmed) return null
+  const cleaned = trimmed.replace(/[\t\n\r]/g, '')
+  if (!cleaned) return null
+  if (local && cleaned.startsWith('#')) return cleaned
+  if (URL.canParse(cleaned)) {
+    return schemes.has(new URL(cleaned).protocol) ? trimmed : null
+  }
+  if (!local || !cleaned.startsWith('/')) return null
   let url: URL
   try {
-    url = new URL(trimmed, APP)
+    url = new URL(cleaned, APP)
   } catch {
     return null
   }
-  if (!schemes.has(url.protocol)) return null
-  if (URL.canParse(trimmed)) return trimmed
-  if (!relative || url.origin !== APP.origin) return null
   // `/.//host` stays on the site here but normalises to `//host`, which as an attribute would leave it.
-  if (url.pathname.startsWith('//')) return null
+  if (url.origin !== APP.origin || url.pathname.startsWith('//')) return null
   return `${url.pathname}${url.search}${url.hash}`
 }
 

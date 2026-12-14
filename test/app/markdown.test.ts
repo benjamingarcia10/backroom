@@ -101,6 +101,20 @@ describe('safeHref', () => {
 
   it('normalises a path inside the app to the path the browser will follow', () => {
     expect(safeHref('/handbook/../people?x=1#a')).toBe('/people?x=1#a')
+    expect(safeHref('/handbook/x?a=1#frag')).toBe('/handbook/x?a=1#frag')
+  })
+
+  it('keeps a link to a heading on the same page as typed', () => {
+    expect(safeHref('#top')).toBe('#top')
+    expect(safeHref('#h-steps')).toBe('#h-steps')
+    expect(html('[jump](#h-steps)')).toContain('<a href="#h-steps" rel="noopener noreferrer">jump</a>')
+  })
+
+  it('drops links relative to the current page, whose meaning changes with where the text is shown', () => {
+    for (const href of ['?x=1', 'foo/bar', './x', '../x', 'x']) {
+      expect(safeHref(href), href).toBeNull()
+    }
+    expect(html('[rel](foo/bar)')).toBe('<p>rel</p>')
   })
 
   it('refuses relative links that leave the app', () => {
@@ -112,10 +126,28 @@ describe('safeHref', () => {
       '/..//evil.example.com',
       '/\t/evil.example.com',
       '/\n/evil.example.com',
+      '\\/evil.example.com',
+      '/a/..//evil.example.com',
+      '/%2e//evil.example.com',
+      '/%2E%2E//evil.example.com',
+      './/evil.example.com',
+      '..//evil.example.com',
+      'x/..//evil.example.com',
+      '\t//evil.example.com',
+      '/\r\n/evil.example.com',
+      '?//evil.example.com',
     ]) {
       expect(safeHref(href), JSON.stringify(href)).toBeNull()
     }
     expect(html('[x](//evil.example.com/x)')).not.toMatch(/href=/)
+  })
+
+  it('keeps a fragment on the page whatever follows the #', () => {
+    for (const href of ['#//evil.example.com', '#/\\evil.example.com', '#javascript:alert(1)']) {
+      const kept = safeHref(href)
+      expect(kept, href).toBe(href)
+      expect(new URL(kept ?? '', 'https://app.invalid/handbook/page').origin, href).toBe('https://app.invalid')
+    }
   })
 
   it('refuses every other scheme', () => {

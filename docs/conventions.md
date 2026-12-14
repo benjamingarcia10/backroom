@@ -79,7 +79,13 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Show Markdown
 
 - Render text a person typed with `renderMarkdown(source)` from `src/app/lib/markdown.ts`. It returns React elements and the page's headings. It never makes an HTML string, so raw HTML shows as the text that was typed.
-- Links keep only `http`, `https`, `mailto` and paths inside the app, through `safeHref`. Web links open in a new tab with `rel="noopener noreferrer"`. Images keep only `http` and `https`.
+- Links go through `safeHref`, which has one rule per form of link:
+  - An absolute `http`, `https` or `mailto` link is kept as typed. Web links open in a new tab with `rel="noopener noreferrer"`.
+  - A link to a heading on the same page, such as `#h-closing-up`, is kept as typed. The browser scrolls to the heading without a reload.
+  - A path from the app's root, such as `/handbook/x?a=1#b`, is kept in its normalised form, as long as it stays on the app's own origin. Anything that resolves to another site is dropped, including `//host`, `/\\host` and `/.//host`.
+  - A link relative to the current page, such as `?x=1`, `foo/bar` or `../x`, is dropped. The same text shows in the feed, the Today card and the editor's preview, so it would point somewhere different in each.
+  - Any other scheme is dropped. A dropped link keeps its text.
+- Images keep only absolute `http` and `https` sources.
 - A `#` heading renders as a second level heading, because the page title is the only `h1`. Headings get ids such as `h-opening-steps`, which `headings` lists for an in-page contents list.
 - Wrap the output in `<Prose>` from `src/app/ui/Markdown.tsx`, or use `<Markdown source>`. Use `size="reading"` for long text: 17 px with a 68 character measure.
 - A Markdown field is `<MarkdownEditor>` from `src/app/ui/MarkdownEditor.tsx`, with formatting buttons and a preview. `layout="split"` puts the preview beside the text where there is room.
