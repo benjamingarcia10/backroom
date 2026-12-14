@@ -28,6 +28,7 @@ Read this before adding to the app. Each convention names the one place to add a
   - `allow({ role: 'owner', beforeSetup: true })` is for a route that must work before the wizard has run. Every other route answers 409 until then.
 - After `allow` with a role, `c.var.viewer` is the signed-in person and `c.var.business` is the business row. Both are typed as present.
 - `requireRole` in the same file is the only place that compares roles. A route never checks `viewer.role` to decide access to the route itself. A rule about one record, such as who may edit whom, lives in `src/shared/domain.ts` so the page can apply the same rule.
+- That test proves each route enforces what it declared. It cannot know what you meant to declare, so each feature's own test also states who is refused, as `test/worker/people.test.ts` does for staff.
 - Never add a route to `test/worker/roles.test.ts` by hand. That test reads every route from the app and tries each one signed out, as staff, as a manager and as an owner, with its module off, and before setup.
 - A request that changes something must carry this app's own `Origin`. Browsers send it. A test or a script must set it.
 

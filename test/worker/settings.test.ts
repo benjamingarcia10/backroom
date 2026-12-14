@@ -203,3 +203,15 @@ describe('special days', () => {
     expect((await settings()).specialDays.map((day) => day.label)).toContain('Long ago')
   })
 })
+
+describe('anyone below owner', () => {
+  it('cannot read or change settings, and can still read the workplace', async () => {
+    for (const cookie of [staff, await cookieFor('manager')]) {
+      expect((await call('/api/settings', { cookie })).status).toBe(403)
+      expect((await call('/api/settings/modules', { method: 'PUT', cookie, body: { modules: [] } })).status).toBe(403)
+      expect((await call('/api/settings/business', { method: 'PUT', cookie, body: {} })).status).toBe(403)
+      expect((await call('/api/settings/locations', { method: 'POST', cookie, body: { name: 'X', hours: [] } })).status).toBe(403)
+      expect((await call('/api/workplace', { cookie })).status).toBe(200)
+    }
+  })
+})

@@ -124,3 +124,13 @@ describe('removal', () => {
     expect((await remove(owner, id)).status).toBe(404)
   })
 })
+
+describe('staff', () => {
+  it('cannot list, invite, change or remove anyone', async () => {
+    const staff = await cookieFor('staff')
+    expect((await call('/api/people', { cookie: staff })).status).toBe(403)
+    expect((await invite(staff, { displayName: 'Friend', email: 'friend@example.com', role: 'staff' })).status).toBe(403)
+    expect((await patch(staff, 'per-manager@example.com', { role: 'staff' })).status).toBe(403)
+    expect((await remove(staff, 'per-manager@example.com')).status).toBe(403)
+  })
+})
