@@ -30,6 +30,9 @@ describe('migrations', () => {
         'audit_event',
         'shift_template',
         'special_day',
+        'announcement',
+        'announcement_ack',
+        'handbook_page',
       ]),
     )
   })
