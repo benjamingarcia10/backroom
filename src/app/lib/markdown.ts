@@ -28,22 +28,37 @@ export interface RenderedMarkdown {
 const LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:'])
 const IMAGE_SCHEMES = new Set(['http:', 'https:'])
 
-function allowed(href: string, schemes: Set<string>): string | null {
+const APP = new URL('https://app.invalid/')
+
+/**
+ * The target to put in the attribute, or null. The URL parser strips tabs and
+ * newlines, collapses dot segments and lowercases the scheme the same way
+ * the browser will when the link is followed, so the check runs on what the
+ * browser would see. An absolute URL is kept as typed. A relative one is
+ * kept only when it stays on the app's own origin, and is returned in the
+ * normalised form that was checked: `//host`, `/\\host` and `/.//host` all
+ * leave the site.
+ */
+function allowed(href: string, schemes: Set<string>, relative: boolean): string | null {
   const trimmed = href.trim()
   if (!trimmed) return null
+  let url: URL
   try {
-    // The URL parser strips tabs and newlines and lowercases the scheme the
-    // same way the browser will when the link is followed.
-    const url = new URL(trimmed, 'https://app.invalid/')
-    return schemes.has(url.protocol) ? trimmed : null
+    url = new URL(trimmed, APP)
   } catch {
     return null
   }
+  if (!schemes.has(url.protocol)) return null
+  if (URL.canParse(trimmed)) return trimmed
+  if (!relative || url.origin !== APP.origin) return null
+  // `/.//host` stays on the site here but normalises to `//host`, which as an attribute would leave it.
+  if (url.pathname.startsWith('//')) return null
+  return `${url.pathname}${url.search}${url.hash}`
 }
 
-/** The link target as typed when it is http, https, mailto or a path inside the app. Null for anything else. */
+/** The link target when it is http, https, mailto or a path inside the app. Null for anything else. */
 export function safeHref(href: string): string | null {
-  return allowed(href, LINK_SCHEMES)
+  return allowed(href, LINK_SCHEMES, true)
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -95,13 +110,15 @@ function slug(text: string): string {
 
 class Renderer {
   readonly headings: Heading[] = []
-  private readonly used = new Map<string, number>()
+  private readonly used = new Set<string>()
 
+  /** `Steps`, `Steps` and `Steps 2` would all want `h-steps-2`, so each candidate is checked against every id handed out. */
   private uniqueId(text: string): string {
     const base = slug(text)
-    const count = (this.used.get(base) ?? 0) + 1
-    this.used.set(base, count)
-    return count === 1 ? base : `${base}-${count}`
+    let id = base
+    for (let count = 2; this.used.has(id); count++) id = `${base}-${count}`
+    this.used.add(id)
+    return id
   }
 
   blocks(tokens: Token[]): ReactNode[] {
@@ -151,9 +168,10 @@ class Renderer {
 
   private listItem(item: Tokens.ListItem, key: number): ReactNode {
     // A tight item holds bare text, which reads as inline content rather than a paragraph.
-    const children = item.tokens.map((token, index) =>
-      token.type === 'text' ? this.inlineText(token as Tokens.Text, index) : this.block(token, index),
-    )
+    // The checkbox is drawn from `item.checked`, so its own token is skipped rather than shown as `[ ]`.
+    const children = item.tokens
+      .filter((token) => token.type !== 'checkbox')
+      .map((token, index) => (token.type === 'text' ? this.inlineText(token as Tokens.Text, index) : this.block(token, index)))
     if (item.task) {
       return h(
         'li',
@@ -239,7 +257,7 @@ class Renderer {
       }
       case 'image': {
         const image = token as Tokens.Image
-        const src = allowed(image.href, IMAGE_SCHEMES)
+        const src = allowed(image.href, IMAGE_SCHEMES, false)
         if (!src) return decode(image.text)
         return h('img', {
           key,

@@ -67,6 +67,21 @@ describe('renderMarkdown', () => {
     expect(html('## Steps\n\n## Steps')).toContain('id="h-steps-2"')
   })
 
+  it('never gives two headings the same id, even when one title looks like a numbered repeat', () => {
+    const { headings } = renderMarkdown('## Steps\n\n## Steps\n\n## Steps 2\n\n## Steps 2')
+    const ids = headings.map((heading) => heading.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids[0]).toBe('h-steps')
+  })
+
+  it('shows a task list as checkboxes with no stray brackets', () => {
+    const out = html('- [ ] Count the float\n- [x] Lock the door')
+    expect(out).not.toContain('[ ]')
+    expect(out).not.toContain('[x]')
+    expect(out).toMatch(/<li class="task"><input type="checkbox" disabled=""[^>]*\/>Count the float<\/li>/)
+    expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Lock the door/)
+  })
+
   it('renders a 20 kB page quickly', () => {
     const section = '## Section\n\nSome **bold** text with a [link](https://example.com) and a list:\n\n- one\n- two\n- three\n\n'
     const source = section.repeat(Math.ceil(20_000 / section.length))
@@ -82,6 +97,25 @@ describe('safeHref', () => {
     expect(safeHref('https://example.com/a?b=1#c')).toBe('https://example.com/a?b=1#c')
     expect(safeHref('mailto:a@example.com')).toBe('mailto:a@example.com')
     expect(safeHref('/handbook')).toBe('/handbook')
+  })
+
+  it('normalises a path inside the app to the path the browser will follow', () => {
+    expect(safeHref('/handbook/../people?x=1#a')).toBe('/people?x=1#a')
+  })
+
+  it('refuses relative links that leave the app', () => {
+    for (const href of [
+      '//evil.example.com/x',
+      '/\\evil.example.com',
+      '\\\\evil.example.com',
+      '/.//evil.example.com',
+      '/..//evil.example.com',
+      '/\t/evil.example.com',
+      '/\n/evil.example.com',
+    ]) {
+      expect(safeHref(href), JSON.stringify(href)).toBeNull()
+    }
+    expect(html('[x](//evil.example.com/x)')).not.toMatch(/href=/)
   })
 
   it('refuses every other scheme', () => {
