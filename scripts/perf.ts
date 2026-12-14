@@ -6,10 +6,11 @@
  * A probe lives in scripts/perf/ and is listed in `probes` below.
  */
 import { auth } from './perf/auth.ts'
+import { comms } from './perf/comms.ts'
 import { shell } from './perf/shell.ts'
 import type { Probe } from './perf/types.ts'
 
-const probes: Probe[] = [shell, auth]
+const probes: Probe[] = [shell, auth, comms]
 
 const name = process.argv[2]
 const probe = probes.find((candidate) => candidate.name === name)
