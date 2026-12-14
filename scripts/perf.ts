@@ -8,9 +8,10 @@
 import { auth } from './perf/auth.ts'
 import { shell } from './perf/shell.ts'
 import type { Probe } from './perf/types.ts'
+import { today } from './perf/today.ts'
 import { week } from './perf/week.ts'
 
-const probes: Probe[] = [shell, auth, week]
+const probes: Probe[] = [shell, auth, week, today]
 
 const name = process.argv[2]
 const probe = probes.find((candidate) => candidate.name === name)

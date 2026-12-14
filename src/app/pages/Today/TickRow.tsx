@@ -50,7 +50,7 @@ export function TickRow({ tickKey, label, done, canWork, onToggle, timeZone, con
         : null
 
   return (
-    <li className={cx(styles.tickRow, checked && styles.tickDone, fresh && styles.tickFresh, !canWork && styles.tickReadOnly)} data-testid="tick-row">
+    <li className={cx(styles.tickRow, checked && styles.tickDone, fresh && styles.tickFresh, !canWork && styles.tickReadOnly)} data-testid="tick-row" data-done={checked || undefined}>
       <label className={styles.tickTarget}>
         <input
           type="checkbox"
