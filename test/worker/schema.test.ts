@@ -32,6 +32,12 @@ describe('migrations', () => {
         'special_day',
         'schedule_week',
         'shift',
+        'checklist_template',
+        'checklist_item',
+        'checklist_run',
+        'checklist_run_item',
+        'recurring_task',
+        'task',
       ]),
     )
   })

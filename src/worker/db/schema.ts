@@ -143,3 +143,100 @@ export const shift = sqliteTable(
   },
   (table) => [index('shift_week_idx').on(table.weekId), index('shift_person_date_idx').on(table.personId, table.date)],
 )
+
+export const checklistTemplate = sqliteTable(
+  'checklist_template',
+  {
+    id: text('id').primaryKey(),
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Bit 0 is Sunday. See `src/shared/tasks.ts`. */
+    weekdays: integer('weekdays').notNull().default(127),
+    position: integer('position').notNull().default(0),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [index('checklist_template_location_idx').on(table.locationId)],
+)
+
+export const checklistItem = sqliteTable(
+  'checklist_item',
+  {
+    id: text('id').primaryKey(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => checklistTemplate.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    position: integer('position').notNull(),
+  },
+  (table) => [index('checklist_item_template_idx').on(table.templateId, table.position)],
+)
+
+export const checklistRun = sqliteTable(
+  'checklist_run',
+  {
+    id: text('id').primaryKey(),
+    templateId: text('template_id').references(() => checklistTemplate.id, { onDelete: 'set null' }),
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    date: text('date').notNull(),
+    name: text('name').notNull(),
+    position: integer('position').notNull().default(0),
+    createdAt: text('created_at').notNull().default(utcNow),
+  },
+  (table) => [uniqueIndex('checklist_run_day_idx').on(table.templateId, table.date), index('checklist_run_date_idx').on(table.date)],
+)
+
+export const checklistRunItem = sqliteTable(
+  'checklist_run_item',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => checklistRun.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    position: integer('position').notNull(),
+    doneBy: text('done_by').references(() => person.id, { onDelete: 'set null' }),
+    doneAt: text('done_at'),
+  },
+  (table) => [index('checklist_run_item_run_idx').on(table.runId, table.position)],
+)
+
+export const recurringTask = sqliteTable('recurring_task', {
+  id: text('id').primaryKey(),
+  locationId: text('location_id')
+    .notNull()
+    .references(() => location.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  weekdays: integer('weekdays').notNull(),
+  createdBy: text('created_by').references(() => person.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull().default(utcNow),
+  removedAt: text('removed_at'),
+})
+
+export const task = sqliteTable(
+  'task',
+  {
+    id: text('id').primaryKey(),
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    date: text('date').notNull(),
+    title: text('title').notNull(),
+    shiftId: text('shift_id').references(() => shift.id, { onDelete: 'set null' }),
+    recurringTaskId: text('recurring_task_id').references(() => recurringTask.id, { onDelete: 'set null' }),
+    doneBy: text('done_by').references(() => person.id, { onDelete: 'set null' }),
+    doneAt: text('done_at'),
+    createdBy: text('created_by').references(() => person.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull().default(utcNow),
+    removedAt: text('removed_at'),
+  },
+  (table) => [
+    index('task_date_idx').on(table.date),
+    index('task_shift_idx').on(table.shiftId),
+    uniqueIndex('task_recurring_day_idx').on(table.recurringTaskId, table.date),
+  ],
+)
