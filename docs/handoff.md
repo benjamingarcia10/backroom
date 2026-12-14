@@ -49,3 +49,31 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - No route belongs to a module yet, so "its route returns 404" is proven for a module-gated route inside the Worker tests and for the handbook page in the browser. The roles test will cover each real module route as soon as a phase declares one.
 - Locations cannot be reordered, and an archived location comes back by opening it and pressing Restore.
 - A person cannot change their own display name yet. A manager or an owner can.
+
+## B3. The schedule
+
+### Things only you can do
+
+- **Try the schedule on a real phone.** The phone tests run in an emulated 390 by 844 Chromium. They prove that the day list has no sideways scroll, that every day and shift is a target of 44 px or more, and that the editor sheet follows a drag and closes on a swipe down. They cannot prove how the sheet feels under a thumb or how the native time picker behaves. Run `npm run seed`, then `npm run dev -- --host`, open the address on a phone, sign in as `manager@example.com`, and add, edit and remove a shift.
+- **Try dragging on a real laptop.** Drag a shift to another day and to another person. The tests drive the same pointer events, and cannot judge whether the motion feels right.
+
+### Choices made for you
+
+- **A person cannot be double-booked.** The app refuses a shift that overlaps another shift of the same person, at any location, and says so under the start time. The features page says the app "flags" double bookings. A refusal is the safer reading, because two overlapping shifts would also count twice in the hours. You could ask for a warning that a manager can override.
+- **A closed special day takes no shifts.** The grid hatches the day and offers no add button, the editor greys the day out, and the Worker refuses the save. A special day with its own hours takes shifts as usual. Ordinary closed weekdays, the ones with no opening hours, still take shifts, because stocktakes and deliveries happen on them.
+- **Publishing cannot be undone.** A published week stays published. Every later change to it shows to staff at once. The Publish button asks once before it publishes. You could ask for an "unpublish" action, which would also have to remove calendar events once B6 lands.
+- **A week is published per location.** Each location has its own draft or published state for each week.
+- **Copy last week only fills an empty draft week.** It leaves out a shift whose day is now a closure, whose person has left the team, or whose person already works then at another location, and it says how many it left out.
+- **A shift moves inside its own week.** Dragging, the Alt and arrow keys, and the Day field in the editor all stay within the week on screen. To move a shift to another week, remove it and add it there.
+- **Staff open the schedule on "My shifts", managers on the team week.** Both can switch. Staff see the team view read-only, and only for published weeks.
+- **Hours count real time.** A shift over a daylight saving night is an hour shorter or longer than its clock times, and the totals say so. A shift that ends after midnight counts wholly on the day it starts.
+- **The demo fixture carries three shift templates and two weeks of shifts.** The published week is always the current week and the draft is the week after, counted from the day the fixture is seeded.
+- **The Today page shows the signed-in person's shift for today**, or their next one.
+
+### Known limits
+
+- `npm run perf -- week` reads CPU time the way the auth probe does, from the local runtime's process clock, so it is an upper bound and it moves with whatever else the machine is doing. On this machine, with another build running beside it, three runs read 6.2, 7.7 and 8.7 ms per request against the 8 ms rule, and in the same conditions `/api/health`, which does almost nothing, read between 5.5 and 9.4 ms. The probe now prints that floor next to its result. The week route's own share is too small to separate from it locally. B12 reads the real CPU time from the deployed Worker. The grid itself is on screen about 17 ms after the response, against a 300 ms rule.
+- Changing the day the week starts on, in Settings, after weeks have been scheduled leaves the old weeks stored under their old first day. Their shifts still count for hours and still show in "My shifts", but the team view will not line them up. Set the week start before the first schedule is built.
+- Two managers who copy last week into the same empty week in the same instant could both succeed and double the shifts. The second press is refused in every ordinary case, because the week is no longer empty.
+- A shift is stored once, on its start date. The team view does not repeat an overnight shift on the following day.
+- Dragging works with a mouse or a pen. On a touch laptop, a finger scrolls the page, and a shift moves through the editor.

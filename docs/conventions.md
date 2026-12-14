@@ -54,11 +54,28 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - Build the row with `audit(db, c.var.viewer, { action, entity, entityId, detail })` from `src/worker/audit.ts`.
 - Put it in the same `db.batch([...])` as the change, so the two succeed or fail together.
-- Name the action `entity.verb`, such as `shift.moved`. Never put a secret or a token in `detail`.
+- Name the action `entity.verb`, such as `shift.updated`. Never put a secret or a token in `detail`.
+- After a statement that may change nothing, such as an update that names the version it expects, use `auditIfChanged` in place of `audit`. It writes the record only when that statement changed a row.
 
 ## State machines
 
 - A state column changes only through its module, such as `nextPersonState` in `src/worker/people/state.ts`. A route asks the module for the next state and refuses when it answers null.
+
+## Schedule
+
+- Every write to `shift` and `schedule_week` goes through `src/worker/schedule/shifts.ts`: `createShift`, `updateShift`, `removeShift`, `publishWeek` and `copyWeek`. A route or a later feature never writes either table itself. A trade reassigns a shift by calling `updateShift` with the shift's current version.
+- Each of those describes what it did as a `ScheduleChange` and hands it to `commit` in the same file, which stores it with its audit record in one batch. Whatever must follow every schedule change, such as a calendar outbox row, is added in `commit` and nowhere else. A change carries `published`, which says whether staff can see it.
+- Each returns an `Outcome`: the value, or a `Refusal` with a status, a code and a message. The route passes a refusal to `refuse`. The codes are `stale`, `closed`, `overlap`, `published`, `not_empty` and `nothing_to_copy`. Add a new conflict check, such as approved time off, beside the closure and overlap checks in `createShift` and `updateShift`.
+- A shift has a `version`. An edit sends back the version it read, and a save that names an old one answers 409 `stale`. A statement that names the version or state it expects may change nothing, so follow it with `auditIfChanged` from `src/worker/audit.ts`, or set `conditional: true` on the write in `commit`. Any statement placed after it can guard itself the same way, with `WHERE changes() > 0`.
+- Read the schedule with `src/worker/schedule/read.ts`. `loadWeek` answers one location's week in one round trip. `publishedShifts({ from, to, personId })` answers the shifts staff can see, at every location, and is the source for hours.
+- Hours are never stored. `shiftMinutes(shift, timeZone)` in `src/shared/schedule.ts` is the one function for the minutes a shift is worth, with `minutesByPerson`, `minutesByDay` and `totalMinutes` beside it. Worker code imports them from `src/worker/schedule/hours.ts`. The same file in `src/shared` has `shiftsOverlap`, `specialDayFor` and `isClosure`.
+- A week's id is `weekIdOf(locationId, weekStart)`. A week with no row is an empty draft, so a query must not assume the row exists. A week changes state only through `nextWeekState` in `src/worker/schedule/week.ts`.
+- On the client, `src/app/pages/Schedule/data.ts` has the queries and changes: `useWeek`, `useMyShifts`, `useWorkplace` and `useWeekMutations`. The changes show at once, are undone when the Worker refuses, and reach the Worker one at a time. Call them with `mutateAsync`, so a refusal reaches its `catch` even after the component that asked has gone.
+- `WeekGrid`, `DayList`, `ShiftEditor` and `MyShifts` live in the same folder. `shiftLabel` in `labels.ts` is the sentence a screen reader hears for a shift: person, day, times, hours. Use it wherever a shift is shown.
+- `useMediaQuery(LAPTOP)` from `src/app/lib/useMediaQuery.ts` picks between a laptop layout and a phone layout when the two are different components. Use CSS when one component only needs restyling.
+- `formatTimeRangeShort` in `src/shared/time.ts` writes `9 AM – 1:30 PM` for a tight space. Keep the full times in the accessible name.
+- In browser tests, `e2e/support/schedule.ts` has `seedWeek`, `openWeek`, `startShift`, `gridCell`, `shift` and `total`, and a `WEEK` far from the demo's own weeks.
+- A fixture's `schedule` places weeks relative to the day it is seeded, so the demo always has a current week.
 
 ## Add a page
 
@@ -136,6 +153,6 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
