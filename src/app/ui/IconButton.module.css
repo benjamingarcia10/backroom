@@ -1,0 +1,53 @@
+.button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-instant) var(--ease-out),
+    transform var(--duration-instant) var(--ease-out);
+}
+
+.sm {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  border-radius: var(--radius-sm);
+}
+
+/* The visible square can be small. The tappable area never is. */
+.button::after {
+  content: '';
+  position: absolute;
+  inset: 50%;
+  width: max(100%, var(--touch-target));
+  height: max(100%, var(--touch-target));
+  translate: -50% -50%;
+}
+
+.button svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.button:active:not(:disabled) {
+  background: var(--color-surface-pressed);
+  transform: scale(0.94);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:hover:not(:disabled, :active) {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+}

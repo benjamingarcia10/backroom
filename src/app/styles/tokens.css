@@ -1,0 +1,187 @@
+/*
+ * Design tokens. Components read these and never hold a raw colour, size or
+ * duration of their own. Every colour is a light and dark pair, and each
+ * text and surface pairing below meets WCAG AA (4.5 to 1).
+ *
+ * The one value that cannot be a token is the layout breakpoint, because
+ * media queries cannot read custom properties. The shell switches from the
+ * tab bar to the sidebar at 900px. Search for "900px" before changing it.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-canvas: light-dark(#f6f6f3, #111210);
+  --color-surface: light-dark(#ffffff, #1a1b19);
+  --color-surface-raised: light-dark(#ffffff, #222321);
+  --color-surface-sunken: light-dark(#eeeeea, #0b0c0a);
+  --color-surface-hover: light-dark(#ecece8, #262725);
+  --color-surface-pressed: light-dark(#e2e2dd, #2f302d);
+  --color-chrome: light-dark(rgb(246 246 243 / 0.9), rgb(17 18 16 / 0.88));
+  --color-chrome-solid: light-dark(#f6f6f3, #111210);
+  --color-scrim: light-dark(rgb(20 20 18 / 0.38), rgb(0 0 0 / 0.6));
+
+  /* Text */
+  --color-text: light-dark(#1b1c1a, #ededea);
+  --color-text-muted: light-dark(#55564f, #b0b0a8);
+  --color-text-subtle: light-dark(#6a6b63, #96978f);
+  --color-text-disabled: light-dark(#a3a49c, #5f605a);
+
+  /* Lines */
+  --color-border: light-dark(#e1e1db, #2b2c29);
+  --color-border-strong: light-dark(#b9bab1, #4b4c47);
+  --color-focus: light-dark(#0b5a4d, #63d1bb);
+
+  /* Accent. One calm colour, used for the primary action and the current place. */
+  --color-accent: light-dark(#0f6b5c, #4fc3ad);
+  --color-accent-hover: light-dark(#0c5a4d, #63d1bb);
+  --color-accent-pressed: light-dark(#094a3f, #7adbc8);
+  --color-on-accent: light-dark(#ffffff, #05231d);
+  --color-accent-soft: light-dark(#e0f0ec, #173029);
+  --color-accent-soft-hover: light-dark(#d0e8e2, #1d3a32);
+  --color-on-accent-soft: light-dark(#0a4f43, #8be0cf);
+
+  /* Status */
+  --color-danger: light-dark(#b3261e, #f28b82);
+  --color-danger-hover: light-dark(#991f18, #f5a199);
+  --color-on-danger: light-dark(#ffffff, #3b0b07);
+  --color-danger-soft: light-dark(#fbe9e7, #3a1a17);
+  --color-on-danger-soft: light-dark(#8f1d16, #f7aea7);
+  --color-warning-soft: light-dark(#fbf0d3, #3a2e10);
+  --color-on-warning-soft: light-dark(#6b4700, #f0cd7a);
+  --color-success-soft: light-dark(#e2f3e6, #16301e);
+  --color-on-success-soft: light-dark(#175c2e, #8fdba6);
+  --color-info-soft: light-dark(#e3edfb, #172a45);
+  --color-on-info-soft: light-dark(#1d4a8f, #a3c7f7);
+  --color-neutral-soft: light-dark(#ebebe6, #2a2b28);
+  --color-on-neutral-soft: light-dark(#474842, #c5c6be);
+
+  /* Type. The system font carries each platform's own optical sizing. */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+
+  --leading-tight: 1.2;
+  --leading-snug: 1.35;
+  --leading-normal: 1.5;
+
+  /* Tracking tightens as type grows and opens a little for small labels. */
+  --tracking-display: -0.022em;
+  --tracking-title: -0.014em;
+  --tracking-body: 0;
+  --tracking-label: 0.01em;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Space, on a 4px grid */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+
+  /* Elevation. Dark mode leans on lighter surfaces, so its shadows stay deep but quiet. */
+  --shadow-1: 0 1px 2px light-dark(rgb(20 20 18 / 0.06), rgb(0 0 0 / 0.4));
+  --shadow-2:
+    0 1px 2px light-dark(rgb(20 20 18 / 0.05), rgb(0 0 0 / 0.4)),
+    0 6px 16px light-dark(rgb(20 20 18 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-3:
+    0 2px 4px light-dark(rgb(20 20 18 / 0.05), rgb(0 0 0 / 0.4)),
+    0 18px 48px light-dark(rgb(20 20 18 / 0.16), rgb(0 0 0 / 0.6));
+
+  /* Motion */
+  --duration-instant: 100ms;
+  --duration-fast: 160ms;
+  --duration-base: 240ms;
+  --duration-slow: 360ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* A critically damped spring, for surfaces that arrive without a flick. */
+  --ease-spring: linear(0, 0.18 7%, 0.5 16%, 0.75 26%, 0.9 37%, 0.965 49%, 0.99 62%, 1);
+
+  /* Sizes */
+  --control-height: 2.5rem;
+  --control-height-sm: 2rem;
+  --touch-target: 2.75rem;
+  --sidebar-width: 15.5rem;
+  --tabbar-height: 3.5rem;
+  --content-width: 68rem;
+  --icon-sm: 1rem;
+  --icon-md: 1.25rem;
+  --icon-lg: 1.5rem;
+
+  /* Layers. Dialogs, sheets and toasts use the browser's top layer instead. */
+  --layer-sticky: 10;
+  --layer-chrome: 20;
+
+  /* Safe areas, zero where the device has none */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* A finger needs a larger target and iOS zooms the page on inputs under 16px. */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 2.75rem;
+    --control-height-sm: 2.25rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-border: light-dark(#8a8b82, #7c7d76);
+    --color-border-strong: light-dark(#55564f, #b0b0a8);
+    --color-text-muted: light-dark(#3b3c36, #d2d3cb);
+    --color-text-subtle: light-dark(#3b3c36, #d2d3cb);
+    --color-chrome: var(--color-chrome-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --color-chrome: var(--color-chrome-solid);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0.01ms;
+    --duration-fast: 0.01ms;
+    --duration-base: 0.01ms;
+    --duration-slow: 0.01ms;
+  }
+}

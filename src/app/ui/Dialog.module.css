@@ -1,0 +1,170 @@
+.dialog {
+  width: min(32rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: min(42rem, calc(100dvh - 2 * var(--space-6)));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-3);
+
+  /* The closed state, which is also where the exit transition ends. */
+  opacity: 0;
+  scale: 0.96;
+  transition-property: opacity, scale, translate, display, overlay;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-in);
+  transition-behavior: allow-discrete;
+}
+
+.dialog::backdrop {
+  background: transparent;
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: linear;
+  transition-behavior: allow-discrete;
+}
+
+.dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+  scale: 1;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-spring);
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+  }
+
+  &::backdrop {
+    background: var(--color-scrim);
+    transition-duration: var(--duration-base);
+
+    @starting-style {
+      background: transparent;
+    }
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.header {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4) var(--space-3) var(--space-5);
+}
+
+.heading {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.description {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-2) var(--space-5) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+
+.grabber {
+  display: none;
+}
+
+@media (max-width: 899.98px) {
+  .footer {
+    flex-direction: column-reverse;
+  }
+
+  .footer > * {
+    width: 100%;
+  }
+
+  .sheet {
+    width: 100%;
+    max-height: calc(100dvh - var(--safe-top) - var(--space-6));
+    margin-block-end: 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    opacity: 1;
+    scale: 1;
+    translate: 0 100%;
+    transition-duration: var(--duration-base);
+  }
+
+  .sheet[open]:where(:not([data-closing])) {
+    translate: 0 0;
+    transition-duration: var(--duration-slow);
+
+    @starting-style {
+      opacity: 1;
+      scale: 1;
+      translate: 0 100%;
+    }
+  }
+
+  .sheet .header {
+    padding-block-start: var(--space-6);
+    cursor: grab;
+  }
+
+  .sheet .grabber {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-start: 50%;
+    display: block;
+    width: 2.25rem;
+    height: 0.3125rem;
+    border-radius: var(--radius-full);
+    background: var(--color-border-strong);
+    translate: -50% 0;
+  }
+
+  .sheet .panel {
+    padding-block-end: var(--safe-bottom);
+  }
+}
+
+/* A slide is vestibular motion. With reduced motion the sheet fades in place. */
+@media (prefers-reduced-motion: reduce) {
+  .dialog,
+  .sheet {
+    scale: 1;
+    translate: 0 0;
+  }
+
+  .dialog[open]:where(:not([data-closing])) {
+    @starting-style {
+      scale: 1;
+      translate: 0 0;
+    }
+  }
+}

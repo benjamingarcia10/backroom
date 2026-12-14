@@ -1,0 +1,115 @@
+.region {
+  position: fixed;
+  inset: auto 0 calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-3)) 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0 var(--space-4);
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.region:popover-open {
+  display: flex;
+}
+
+/* Without the Popover API the region cannot reach the top layer, so it shows in place. */
+@supports not selector(:popover-open) {
+  .region {
+    z-index: calc(var(--layer-chrome) + 2);
+    display: flex;
+  }
+}
+
+@media (min-width: 900px) {
+  .region {
+    inset: auto var(--space-6) var(--space-6) auto;
+    align-items: flex-end;
+    padding: 0;
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(26rem, 100%);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    translate var(--duration-base) var(--ease-spring);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    @starting-style {
+      translate: 0 0;
+    }
+  }
+}
+
+.icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--color-text-muted);
+}
+
+.success .icon {
+  color: var(--color-on-success-soft);
+}
+
+.danger .icon {
+  color: var(--color-danger);
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.action {
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-on-accent-soft);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.action:active {
+  background: var(--color-surface-pressed);
+}
+
+.dismiss {
+  flex-shrink: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .action:hover {
+    background: var(--color-surface-hover);
+  }
+}
