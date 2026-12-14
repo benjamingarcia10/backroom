@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { HoursReport, ShiftSaved, ShiftSummary } from '../../src/shared/api.ts'
-import { csvCell, decimalHours, hoursCsv } from '../../src/worker/schedule/hoursCsv.ts'
+import { decimalHours } from '../../src/shared/schedule.ts'
+import { csvCell, hoursCsv } from '../../src/worker/schedule/hoursCsv.ts'
 import { addPerson, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
 let manager: string | undefined

@@ -1,4 +1,5 @@
 import type { HoursReport } from '../../shared/api.ts'
+import { decimalHours } from '../../shared/schedule.ts'
 import { toTimeInput, type DateRange } from '../../shared/time.ts'
 
 const HEADER = ['Person', 'Date', 'Start', 'End', 'Hours', 'Location']
@@ -13,11 +14,6 @@ const FORMULA_START = /^[=+\-@\t\r]/
 export function csvCell(value: string): string {
   const text = FORMULA_START.test(value) ? `'${value}` : value
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
-}
-
-/** Hours as a decimal with two places, the way payroll enters them. */
-export function decimalHours(minutes: number): string {
-  return (minutes / 60).toFixed(2)
 }
 
 /**

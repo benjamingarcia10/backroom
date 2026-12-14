@@ -1,0 +1,415 @@
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Toolbar: the period, the location and the export. It matches the schedule's week toolbar. */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.periodNav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.range {
+  min-width: 0;
+  padding-inline: var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rangeLong {
+  display: none;
+}
+
+.location {
+  min-width: 10rem;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+
+.loading {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Totals at a glance */
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+}
+
+.stat {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+
+  & dt {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-label);
+    color: var(--color-text-subtle);
+    text-transform: uppercase;
+  }
+}
+
+.statValue {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.statDetail {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Draft weeks the report leaves out */
+
+.draftNote {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-soft);
+  color: var(--color-on-warning-soft);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.draftIcon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-block-start: 0.1em;
+}
+
+.draftText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.draftWeeks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  padding: 0;
+  list-style: none;
+
+  & a {
+    color: inherit;
+    font-weight: var(--weight-medium);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+/* Laptop: a table */
+
+.tableHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.tableTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+
+  & :where(th, td) {
+    padding: var(--space-2) var(--space-4);
+    border-block-start: 1px solid var(--color-border);
+    font-weight: inherit;
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  & thead th {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-label);
+    color: var(--color-text-subtle);
+    text-transform: uppercase;
+  }
+
+  & tfoot :where(th, td) {
+    border-block-start: 1px solid var(--color-border-strong);
+    padding-block: var(--space-3);
+    font-weight: var(--weight-semibold);
+  }
+}
+
+.number {
+  width: 7rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.strong {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.personRow th {
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-2);
+}
+
+.disclosure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font-weight: var(--weight-medium);
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color var(--duration-instant) var(--ease-out);
+
+  &:active {
+    background: var(--color-surface-pressed);
+  }
+}
+
+.chevron {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-text-subtle);
+}
+
+.chevronOpen {
+  rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: rotate var(--duration-fast) var(--ease-out);
+  }
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shiftRow {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+
+  & td:first-child {
+    padding-inline-start: calc(var(--space-4) + var(--icon-sm) + var(--space-4));
+  }
+}
+
+.shiftDate {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.shiftDetail {
+  font-variant-numeric: tabular-nums;
+
+  .shiftRow &::before {
+    content: ' · ';
+  }
+}
+
+/* Phone: a card per person that opens to their shifts */
+
+.cards {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.personCard {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+  overflow: clip;
+}
+
+.cardSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-3) var(--space-4);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color var(--duration-instant) var(--ease-out);
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &::before {
+    content: '';
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    background-color: var(--color-text-subtle);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+      no-repeat center / contain;
+  }
+
+  details[open] > &::before {
+    rotate: 90deg;
+  }
+
+  &:active {
+    background: var(--color-surface-pressed);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cardSummary::before {
+    transition: rotate var(--duration-fast) var(--ease-out);
+  }
+}
+
+.cardName {
+  flex: 1;
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  font-weight: var(--weight-medium);
+}
+
+.cardCount {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
+}
+
+.cardTotal {
+  display: grid;
+  justify-items: end;
+  gap: 0.125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cardDecimal {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.cardShifts {
+  display: grid;
+  padding: 0;
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-surface-sunken);
+  list-style: none;
+}
+
+.cardShift {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + var(--icon-sm) + var(--space-3));
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+
+  & + & {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  & .number {
+    width: auto;
+  }
+}
+
+.cardShiftText {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+
+@media (max-width: 899.98px) {
+  .periodNav {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+
+  .range {
+    flex: 1;
+  }
+
+  .location {
+    flex: 1;
+  }
+
+  .actions {
+    margin-inline-start: 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .rangeLong {
+    display: inline;
+  }
+
+  .rangeShort {
+    display: none;
+  }
+
+  .range {
+    min-width: 15rem;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .disclosure:hover:not(:active),
+  .cardSummary:hover:not(:active) {
+    background: var(--color-surface-hover);
+  }
+}

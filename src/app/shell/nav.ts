@@ -70,7 +70,7 @@ export const NAV: readonly NavEntry[] = [
     path: '/hours',
     minRole: 'staff',
     module: 'hours',
-    load: () => import('../pages/HoursPage.tsx'),
+    load: () => import('../pages/Hours/HoursPage.tsx'),
   },
   {
     id: 'announcements',
