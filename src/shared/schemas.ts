@@ -181,6 +181,13 @@ export const weekRefSchema = z.object({
   weekStart: isoDate('Choose a week.'),
 })
 
+/** The address of an hours report. Each part may be left out, but one that is there must be real. */
+export const hoursQuerySchema = z.object({
+  date: isoDate('Name a real day, written as YYYY-MM-DD.').optional(),
+  location: z.string().min(1, 'Name a location, or leave it out for every location.').optional(),
+  person: z.string().min(1, 'Name a person, or leave it out for everyone.').optional(),
+})
+
 export type BusinessInput = z.infer<typeof businessSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
@@ -191,6 +198,7 @@ export type PersonUpdateInput = z.infer<typeof personUpdateSchema>
 export type ShiftInput = z.infer<typeof shiftSchema>
 export type ShiftUpdateInput = z.infer<typeof shiftUpdateSchema>
 export type WeekRefInput = z.infer<typeof weekRefSchema>
+export type HoursQueryInput = z.infer<typeof hoursQuerySchema>
 
 /** What a form holds before it is parsed: the same fields, with optional ones still optional. */
 export type BusinessDraft = z.input<typeof businessSchema>

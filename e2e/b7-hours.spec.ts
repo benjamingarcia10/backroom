@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { PEOPLE, WEEK, dayOf, openWeek, seedWeek, shift, type PersonKey, type SeedShift } from './support/schedule.ts'
 import { NEXT_PERIOD, PERIOD, minutesIn, openHours, personTotal, showShifts } from './support/hours.ts'
-import { expect, hasNoHorizontalScroll, resetDatabase, sql, test } from './support/test.ts'
+import { expect, hasNoHorizontalScroll, resetDatabase, shellReady, sql, test } from './support/test.ts'
 import { decimalHours } from '../src/shared/schedule.ts'
 
 const hour = (h: number, m = 0) => h * 60 + m
@@ -169,6 +169,29 @@ test.describe('the hours report', () => {
   test('a period with nothing published says so', async ({ page }) => {
     await openHours(page, '2032-07-26')
     await expect(page.getByRole('heading', { name: 'No published hours in this period' })).toBeVisible()
+  })
+
+  test.describe('an address the report cannot answer', () => {
+    test.use({ allowedConsoleErrors: [/status of 404/] })
+
+    test('a date that is not a real day shows an error, not the current period', async ({ page }) => {
+      await page.goto('/hours?period=2032-02-30')
+      await shellReady(page)
+      await expect(page.getByRole('heading', { name: 'These hours cannot be shown' })).toBeVisible()
+      await expect(page.getByText('The address names no real day.')).toBeVisible()
+      await expect(page.getByTestId('hours-grand-total')).toHaveCount(0)
+      await expect(page.getByTestId('period-range')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Show the current period' }).click()
+      await expect(page.getByTestId('hours-grand-total')).toBeVisible()
+    })
+
+    test('a location that does not exist shows an error, not an empty report', async ({ page }) => {
+      await page.goto(`/hours?period=${PERIOD.start}&location=loc-gone`)
+      await shellReady(page)
+      await expect(page.getByRole('heading', { name: 'These hours cannot be shown' })).toBeVisible()
+      await expect(page.getByText('That location does not exist.')).toBeVisible()
+      await expect(page.getByTestId('hours-grand-total')).toHaveCount(0)
+    })
   })
 })
 

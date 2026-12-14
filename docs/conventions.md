@@ -17,6 +17,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Put response types in `src/shared/api.ts`.
 - Get the database with `database(c.env)` from `src/worker/db/client.ts`.
 - Put the request body's schema in `src/shared/schemas.ts` and parse it at the route with `body(schema)` from `src/worker/validate.ts`. Read it with `c.req.valid('json')`. Write each message for the person who typed the value, because the form shows it under the field.
+- Parse a query string the same way, with `query(schema)` from `src/worker/validate.ts`, and read it with `c.req.valid('query')`. Never read a raw query value and fall back to a default when it is malformed.
 - Refuse with `refuse(c, status, code, message, fields?)` from `src/worker/app.ts`. Every error body has that one shape.
 
 ## Declare a route's role and module
@@ -83,6 +84,7 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - `hoursReport(db, query, timeZone)` in `src/worker/schedule/hours.ts` is the hours of one pay period: each person's published shifts with the minutes of each, their total, and the draft weeks it left out. `GET /api/hours` serves it and `GET /api/hours/export` serves it as CSV. Neither stores anything.
 - A shift counts in the period of its start date. Draft weeks never count.
+- `hoursReport` returns an `Outcome`. It refuses a location or a person that does not exist (404) and a period of more than `HOURS_SHIFT_LIMIT` shifts (422 `too_many_shifts`), so a payroll total is never empty or short without a reason. The routes parse their query with `hoursQuerySchema`, and a date that is no real day is a 400.
 - Whether a viewer may see a person's hours is `canSeeHoursOf` in `src/shared/domain.ts`.
 - Show hours as `formatHours` from `src/app/pages/Schedule/labels.ts` for reading and `decimalHours` from `src/shared/schedule.ts` for payroll. The CSV uses `decimalHours` too, so the page and the file agree.
 - Write a CSV value with `csvCell` from `src/worker/schedule/hoursCsv.ts`. It quotes what needs quoting and stops a value from starting a spreadsheet formula.

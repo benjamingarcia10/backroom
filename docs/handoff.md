@@ -98,5 +98,5 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 ### Known limits
 
 - `npm run perf -- hours` reads CPU time from the local runtime's process clock, as the week probe does, so it is an upper bound that moves with the machine's load. See the B7 report for the runs. Most of the route's own cost was turning each shift's clock times into real instants, about 3.4 ms for 200 shifts. Days with no daylight saving change now skip that step, which brings the arithmetic to about 0.05 ms for 200 shifts, measured in Node.
-- A period with more than 5,000 published shifts would be cut off at 5,000, the limit the schedule already puts on that read. A small business works far below it.
+- A period with more than 5,000 published shifts at the chosen locations is refused with a message to choose one location, on the page and for the CSV. It is never cut short. A small business works far below it.
 - Clock in and clock out do not exist yet. When they arrive, the report reads actual times in place of scheduled ones in `hoursReport` in `src/worker/schedule/hours.ts`.

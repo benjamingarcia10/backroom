@@ -2,6 +2,8 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { HoursReport, ShiftSaved, ShiftSummary } from '../../src/shared/api.ts'
 import { decimalHours } from '../../src/shared/schedule.ts'
+import { database } from '../../src/worker/db/client.ts'
+import { hoursReport } from '../../src/worker/schedule/hours.ts'
 import { csvCell, hoursCsv } from '../../src/worker/schedule/hoursCsv.ts'
 import { addPerson, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
@@ -170,6 +172,37 @@ describe('a change of pay period', () => {
     } finally {
       await env.DB.prepare("UPDATE business SET pay_period = 'biweekly', pay_period_anchor = '2026-01-05'").run()
     }
+  })
+})
+
+describe('a request the report cannot answer', () => {
+  const refusal = async (path: string, cookie = manager) => {
+    const response = await call(path, { cookie })
+    return { status: response.status, code: await errorCode(response) }
+  }
+
+  it.each(['/api/hours', '/api/hours/export'])('%s refuses a date that is not a real day, instead of falling back to today', async (route) => {
+    for (const date of ['2031-3-16', '2031-02-30', 'soon', '']) {
+      expect(await refusal(`${route}?date=${date}`), date).toEqual({ status: 400, code: 'invalid' })
+    }
+  })
+
+  it.each(['/api/hours', '/api/hours/export'])('%s answers 404 for a location or a person that does not exist', async (route) => {
+    expect(await refusal(`${route}?date=2031-03-16&location=loc-gone`)).toEqual({ status: 404, code: 'not_found' })
+    expect(await refusal(`${route}?date=2031-03-16&person=per-gone`)).toEqual({ status: 404, code: 'not_found' })
+    expect(await refusal(`${route}?date=2031-03-16&location=`)).toEqual({ status: 400, code: 'invalid' })
+  })
+
+  it('refuses a period with more shifts than one report reads, rather than showing short totals', async () => {
+    const query = { period: PERIOD, locationId: null, includeDrafts: true }
+    const full = await hoursReport(database(env), query, 'America/Chicago')
+    expect(full.ok).toBe(true)
+    const shifts = full.ok ? full.value.report.people.reduce((sum, entry) => sum + entry.shifts.length, 0) : 0
+
+    const exact = await hoursReport(database(env), { ...query, limit: shifts }, 'America/Chicago')
+    expect(exact.ok, 'a period exactly at the limit is whole').toBe(true)
+    const over = await hoursReport(database(env), { ...query, limit: shifts - 1 }, 'America/Chicago')
+    expect(over).toMatchObject({ ok: false, refusal: { status: 422, code: 'too_many_shifts' } })
   })
 })
 

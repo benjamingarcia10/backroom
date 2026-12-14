@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleAlert, Download } from 'lucide-react'
 import { roleAtLeast } from '../../../shared/domain.ts'
 import { payPeriodAfter, payPeriodBefore, payPeriodContaining } from '../../../shared/payPeriod.ts'
 import { formatDateRange, isIsoDate, todayIn, type DateRange } from '../../../shared/time.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import { Button, Card, EmptyState, IconButton, PageHeader, Select, Skeleton } from '../../ui/index.ts'
 import { useWorkplace } from '../Schedule/data.ts'
-import { exportUrl, useHours, type HoursFilter } from './data.ts'
+import { exportUrl, isRefusal, useHours, type HoursFilter } from './data.ts'
 import { MyHours } from './MyHours.tsx'
 import { TeamHours } from './TeamHours.tsx'
 import styles from './Hours.module.css'
@@ -23,12 +23,14 @@ export default function HoursPage() {
 
   const current = payPeriodContaining(todayIn(business.timeZone, now), business)
   const asked = params.get('period')
+  // An address with a date that is no real day must not quietly show another period.
+  const badDate = asked !== null && !isIsoDate(asked)
   const period = isIsoDate(asked) ? payPeriodContaining(asked, business) : current
   const askedLocation = params.get('location')
   const locations = workplace.data?.locations ?? []
   const locationId = manages && askedLocation && askedLocation !== ALL ? askedLocation : null
   const filter: HoursFilter = { period: period.start, locationId }
-  const query = useHours(filter)
+  const query = useHours(filter, !badDate)
 
   const change = (values: Record<string, string | null>) =>
     setParams(
@@ -47,14 +49,35 @@ export default function HoursPage() {
   const report = query.data
   const showing = report?.period.start === period.start && report.locationId === locationId ? report : undefined
 
+  const header = (
+    <PageHeader
+      title={manages ? 'Hours' : 'My hours'}
+      description={
+        manages ? 'Scheduled hours from the published schedule, for each pay period.' : 'Your scheduled hours for each pay period.'
+      }
+    />
+  )
+  const refusal = badDate ? 'The address names no real day.' : isRefusal(query.error) ? query.error.message : null
+  if (refusal) {
+    return (
+      <>
+        {header}
+        <Card>
+          <EmptyState
+            icon={<CircleAlert />}
+            title="These hours cannot be shown"
+            action={<Button onClick={() => change({ period: null, location: null })}>Show the current period</Button>}
+          >
+            {refusal}
+          </EmptyState>
+        </Card>
+      </>
+    )
+  }
+
   return (
     <>
-      <PageHeader
-        title={manages ? 'Hours' : 'My hours'}
-        description={
-          manages ? 'Scheduled hours from the published schedule, for each pay period.' : 'Your scheduled hours for each pay period.'
-        }
-      />
+      {header}
       <div className={styles.page}>
         <div className={styles.toolbar}>
           <div className={styles.periodNav}>
