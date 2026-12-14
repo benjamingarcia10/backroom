@@ -81,3 +81,27 @@ export const auditEvent = sqliteTable(
     index('audit_event_at_idx').on(table.at),
   ],
 )
+
+export const shiftTemplate = sqliteTable('shift_template', {
+  id: text('id').primaryKey(),
+  locationId: text('location_id').references(() => location.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  starts: integer('starts').notNull(),
+  ends: integer('ends').notNull(),
+  position: integer('position').notNull().default(0),
+  createdAt: text('created_at').notNull().default(utcNow),
+})
+
+export const specialDay = sqliteTable(
+  'special_day',
+  {
+    id: text('id').primaryKey(),
+    locationId: text('location_id').references(() => location.id, { onDelete: 'cascade' }),
+    date: text('date').notNull(),
+    label: text('label').notNull(),
+    opens: integer('opens'),
+    closes: integer('closes'),
+    createdAt: text('created_at').notNull().default(utcNow),
+  },
+  (table) => [index('special_day_date_idx').on(table.date)],
+)

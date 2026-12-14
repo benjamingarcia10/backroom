@@ -21,7 +21,16 @@ describe('migrations', () => {
     const applied = await env.DB.prepare('SELECT name FROM d1_migrations ORDER BY id').all<{ name: string }>()
     expect(applied.results.map((row) => row.name)).toEqual(env.TEST_MIGRATIONS.map((m) => m.name))
     expect(await tableNames()).toEqual(
-      expect.arrayContaining(['business', 'location', 'location_hours', 'person', 'session', 'audit_event']),
+      expect.arrayContaining([
+        'business',
+        'location',
+        'location_hours',
+        'person',
+        'session',
+        'audit_event',
+        'shift_template',
+        'special_day',
+      ]),
     )
   })
 
