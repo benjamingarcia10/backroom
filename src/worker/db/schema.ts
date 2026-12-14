@@ -355,3 +355,53 @@ export const trade = sqliteTable(
     index('trade_taker_idx').on(table.takerId),
   ],
 )
+
+export const calendarAccount = sqliteTable('calendar_account', {
+  id: integer('id').primaryKey(),
+  email: text('email').notNull(),
+  /** Sealed by `src/worker/calendar/crypto.ts`. */
+  refreshToken: text('refresh_token').notNull(),
+  /** Sealed by `src/worker/calendar/crypto.ts`. */
+  accessToken: text('access_token'),
+  accessExpiresAt: text('access_expires_at'),
+  state: text('state').$type<'connected' | 'reconnect'>().notNull().default('connected'),
+  connectedBy: text('connected_by').references(() => person.id, { onDelete: 'set null' }),
+  connectedAt: text('connected_at').notNull().default(utcNow),
+})
+
+export const calendarLink = sqliteTable('calendar_link', {
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => person.id, { onDelete: 'cascade' }),
+  accountEmail: text('account_email').notNull(),
+  calendarId: text('calendar_id').notNull(),
+  summary: text('summary').notNull(),
+  sharedWith: text('shared_with'),
+  problem: text('problem').$type<'address_refused'>(),
+  updatedAt: text('updated_at').notNull().default(utcNow),
+})
+
+export const calendarEvent = sqliteTable(
+  'calendar_event',
+  {
+    shiftId: text('shift_id').notNull(),
+    calendarId: text('calendar_id').notNull(),
+    body: text('body'),
+  },
+  (table) => [primaryKey({ columns: [table.shiftId, table.calendarId] }), index('calendar_event_calendar_idx').on(table.calendarId)],
+)
+
+export const syncOutbox = sqliteTable(
+  'sync_outbox',
+  {
+    kind: text('kind').$type<'person' | 'shift'>().notNull(),
+    subjectId: text('subject_id').notNull(),
+    generation: integer('generation').notNull().default(1),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: text('next_attempt_at').notNull().default(''),
+    claim: text('claim'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull().default(utcNow),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.subjectId] }), index('sync_outbox_due_idx').on(table.nextAttemptAt)],
+)
