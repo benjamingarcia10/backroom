@@ -33,6 +33,12 @@ export function canManage(actor: Role, target: Role): boolean {
 export const WEEK_STATES = ['draft', 'published'] as const
 export type WeekState = (typeof WEEK_STATES)[number]
 
+/** How a person is available on one weekday. */
+export const AVAILABILITY_KINDS = ['available', 'unavailable', 'window'] as const
+export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number]
+
+export const MAX_TIME_OFF_DAYS = 90
+
 export const TIME_OFF_STATES = ['requested', 'approved', 'declined', 'cancelled'] as const
 export type TimeOffState = (typeof TIME_OFF_STATES)[number]
 

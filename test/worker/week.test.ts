@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { MyShiftsResponse, ScheduleWeekResponse, ShiftSaved } from '../../src/shared/api.ts'
+import type { ApiError, MyShiftsResponse, ScheduleWeekResponse, ShiftSaved } from '../../src/shared/api.ts'
+import { addDays } from '../../src/shared/time.ts'
 import { nextWeekState } from '../../src/worker/schedule/week.ts'
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
@@ -28,6 +29,8 @@ async function add(fields: Record<string, unknown>) {
 
 const publish = (weekStart: string, cookie = manager, locationId = MAIN) =>
   post('/api/schedule/weeks/publish', { locationId, weekStart }, cookie)
+
+const conflictsOf = async (response: Response) => ((await response.json()) as ApiError).error.conflicts ?? []
 
 const count = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n
 
@@ -163,10 +166,28 @@ describe('shift writes', () => {
     expect(await errorCode(moved)).toBe('invalid')
   })
 
-  it('refuse a second shift for the same person at the same time, at any location', async () => {
-    const clash = await post('/api/schedule/shifts', { locationId: SIDE, personId: staffId, date: '2031-03-04', starts: hour(17), ends: hour(20) })
+  it('hold a second shift for the same person at the same time, at any location, until the manager overrides', async () => {
+    const second = { locationId: SIDE, personId: staffId, date: '2031-03-04', starts: hour(17), ends: hour(20) }
+    const clash = await post('/api/schedule/shifts', second)
     expect(clash.status).toBe(409)
-    expect(await errorCode(clash)).toBe('overlap')
+    expect(await errorCode(clash)).toBe('conflicts')
+    expect(await conflictsOf(clash)).toMatchObject([{ kind: 'double_booking', personId: staffId, other: { date: '2031-03-04', starts: 540, ends: 1110 } }])
+    expect((await week(WEEK, manager, SIDE)).shifts).toEqual([])
+
+    const kept = await post('/api/schedule/shifts', { ...second, override: true })
+    expect(kept.status).toBe(201)
+    const { shift: doubled } = (await kept.json()) as ShiftSaved
+    expect((await week(WEEK, manager, SIDE)).conflicts).toMatchObject([{ kind: 'double_booking', shiftId: doubled.id }])
+    expect((await week(WEEK)).conflicts).toMatchObject([{ kind: 'double_booking', other: { id: doubled.id } }])
+    expect((await week(WEEK, staff)).conflicts, 'staff are not shown conflicts').toEqual([])
+    const detail = await env.DB.prepare("SELECT detail FROM audit_event WHERE entity_id = ? AND action = 'shift.created'").bind(doubled.id).first<{ detail: string }>()
+    expect(JSON.parse(detail?.detail ?? '{}')).toMatchObject({ overrode: ['double_booking'] })
+
+    const moved = await put(`/api/schedule/shifts/${doubled.id}`, { ...doubled, starts: hour(16) })
+    expect(moved.status, 'an edit that still overlaps').toBe(409)
+    expect(await errorCode(moved)).toBe('conflicts')
+    expect((await call(`/api/schedule/shifts/${doubled.id}?version=1`, { method: 'DELETE', cookie: manager })).status).toBe(200)
+
     const after = await post('/api/schedule/shifts', { locationId: SIDE, personId: staffId, date: '2031-03-04', starts: hour(18, 30), ends: hour(20) })
     expect(after.status).toBe(201)
     const someoneElse = await post('/api/schedule/shifts', { locationId: MAIN, personId: otherId, date: '2031-03-04', starts: hour(9), ends: hour(17) })
@@ -187,6 +208,73 @@ describe('shift writes', () => {
     expect((await week('2031-04-07')).specialDays).toEqual([{ date: '2031-04-10', label: 'Closed for inventory', opens: null, closes: null }])
     expect((await week('2031-04-14')).specialDays).toEqual([{ date: '2031-04-18', label: 'Holiday hours', opens: 600, closes: 840 }])
     expect((await week('2031-04-07', manager, SIDE)).specialDays).toEqual([{ date: '2031-04-10', label: 'Open for pick-up', opens: 600, closes: 840 }])
+  })
+
+  it('hold a shift on approved time off or outside availability, and name the reason', async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO time_off (id, person_id, first_day, last_day, state) VALUES
+          ('off-approved', ?1, '2031-07-08', '2031-07-09', 'approved'),
+          ('off-pending', ?1, '2031-07-10', '2031-07-10', 'requested'),
+          ('off-declined', ?1, '2031-07-11', '2031-07-11', 'declined'),
+          ('off-cancelled', ?1, '2031-07-12', '2031-07-12', 'cancelled')`,
+      ).bind(otherId),
+      // 2031-07-07 is a Monday.
+      env.DB.prepare("INSERT INTO availability_rule (person_id, weekday, kind, starts, ends) VALUES (?1, 1, 'unavailable', NULL, NULL), (?1, 0, 'window', 600, 900)").bind(otherId),
+    ])
+    const fields = { locationId: MAIN, personId: otherId, starts: hour(9), ends: hour(13) }
+
+    const away = await post('/api/schedule/shifts', { ...fields, date: '2031-07-08' })
+    expect(away.status).toBe(409)
+    expect(((await away.clone().json()) as ApiError).error.message).toBe('other has approved time off, Jul 8 – 9.')
+    expect(await conflictsOf(away)).toEqual([
+      { kind: 'time_off', shiftId: expect.any(String), personId: otherId, timeOffId: 'off-approved', firstDay: '2031-07-08', lastDay: '2031-07-09' },
+    ])
+
+    const monday = await post('/api/schedule/shifts', { ...fields, date: '2031-07-07' })
+    expect(monday.status).toBe(409)
+    expect(await conflictsOf(monday)).toMatchObject([{ kind: 'availability', rule: { weekday: 1, kind: 'unavailable' } }])
+    const sunday = await post('/api/schedule/shifts', { ...fields, date: '2031-07-13' })
+    expect(await conflictsOf(sunday)).toMatchObject([{ kind: 'availability', rule: { weekday: 0, kind: 'window', starts: 600, ends: 900 } }])
+    expect((await post('/api/schedule/shifts', { ...fields, date: '2031-07-13', starts: hour(10), ends: hour(15) })).status, 'inside the window').toBe(201)
+
+    for (const date of ['2031-07-10', '2031-07-11', '2031-07-12']) {
+      expect((await post('/api/schedule/shifts', { ...fields, date })).status, `only approved time off counts: ${date}`).toBe(201)
+    }
+    expect((await week('2031-07-07')).shifts.filter((shift) => shift.date === '2031-07-08')).toEqual([])
+
+    const kept = await post('/api/schedule/shifts', { ...fields, date: '2031-07-08', override: true })
+    expect(kept.status).toBe(201)
+    const seen = await week('2031-07-07')
+    expect(seen.conflicts).toMatchObject([{ kind: 'time_off', shiftId: ((await kept.json()) as ShiftSaved).shift.id }])
+    expect(seen.timeOff).toEqual([{ id: 'off-approved', personId: otherId, firstDay: '2031-07-08', lastDay: '2031-07-09' }])
+    expect(seen.availability).toEqual(expect.arrayContaining([{ personId: otherId, weekday: 1, kind: 'unavailable', starts: null, ends: null }]))
+    const staffView = await week('2031-07-07', staff)
+    expect([staffView.timeOff, staffView.availability, staffView.conflicts]).toEqual([[], [], []])
+  })
+
+  it('flag a night shift that runs into the first shift of the next week', async () => {
+    // Sunday is the last day of one week and Monday the first of the next.
+    const night = await add({ date: '2031-08-03', starts: hour(22), ends: hour(6) })
+    const early = { locationId: MAIN, personId: staffId, date: '2031-08-04', starts: hour(5), ends: hour(9) }
+    const clash = await post('/api/schedule/shifts', early)
+    expect(clash.status).toBe(409)
+    expect(await conflictsOf(clash)).toMatchObject([{ kind: 'double_booking', other: { id: night.id, date: '2031-08-03' } }])
+    expect((await post('/api/schedule/shifts', { ...early, starts: hour(6) })).status, 'a shift that starts as the night shift ends').toBe(201)
+
+    const kept = (await (await post('/api/schedule/shifts', { ...early, ends: hour(6), override: true })).json()) as ShiftSaved
+    expect((await week('2031-07-28')).conflicts).toMatchObject([{ shiftId: night.id, other: { id: kept.shift.id } }])
+    expect((await week('2031-08-04')).conflicts).toMatchObject([{ shiftId: kept.shift.id, other: { id: night.id } }])
+  })
+
+  it('need the version of the shift to remove', async () => {
+    const shift = await add({ date: '2031-08-12' })
+    for (const version of ['', '?version=', '?version=soon', '?version=1.5', '?version=0']) {
+      const response = await call(`/api/schedule/shifts/${shift.id}${version}`, { method: 'DELETE', cookie: manager })
+      expect(response.status, version).toBe(400)
+      expect(await errorCode(response)).toBe('invalid')
+    }
+    expect((await week('2031-08-11')).shifts).toHaveLength(1)
   })
 
   it('record who did what', async () => {
@@ -238,7 +326,7 @@ describe('copying last week', () => {
 
     const response = await copy(TARGET)
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ copied: 3, skipped: 0 })
+    expect(await response.json()).toEqual({ copied: 3, skipped: 0, flagged: 0 })
 
     const target = await week(TARGET)
     expect(target.state).toBe('draft')
@@ -268,7 +356,51 @@ describe('copying last week', () => {
     await addPerson('leaving@example.com', 'staff', 'removed')
 
     const response = await copy('2031-04-07')
-    expect(await response.json()).toEqual({ copied: 1, skipped: 2 })
+    expect(await response.json()).toEqual({ copied: 1, skipped: 2, flagged: 0 })
     expect((await week('2031-04-07')).shifts.filter((shift) => shift.date === '2031-04-09')).toHaveLength(1)
+  })
+
+  it('copies a shift that now conflicts, and says how many are marked', async () => {
+    await add({ date: '2031-09-08' })
+    await add({ date: '2031-09-09' })
+    await add({ date: '2031-09-10', personId: otherId })
+    await add({ date: '2031-09-11', personId: otherId })
+    await env.DB.prepare("INSERT INTO time_off (id, person_id, first_day, last_day, state) VALUES ('off-copy', ?, '2031-09-15', '2031-09-15', 'approved')").bind(staffId).run()
+    expect((await post('/api/schedule/shifts', { locationId: SIDE, personId: otherId, date: '2031-09-17', starts: hour(12), ends: hour(20) })).status).toBe(201)
+
+    const response = await copy('2031-09-15')
+    expect(await response.json()).toEqual({ copied: 4, skipped: 0, flagged: 2 })
+    const copied = await week('2031-09-15')
+    expect(copied.shifts).toHaveLength(4)
+    expect(copied.conflicts.map((conflict) => [conflict.kind, copied.shifts.find((shift) => shift.id === conflict.shiftId)?.date])).toEqual([
+      ['time_off', '2031-09-15'],
+      ['double_booking', '2031-09-17'],
+    ])
+  })
+
+  it('fills the week once when two managers copy at the same moment', async () => {
+    for (const date of ['2031-10-06', '2031-10-07', '2031-10-08']) await add({ date })
+    const answers = await Promise.all([copy('2031-10-13'), copy('2031-10-13')])
+    expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 409])
+    expect(await errorCode(answers.find((answer) => answer.status === 409) as Response)).toBe('not_empty')
+    expect((await week('2031-10-13')).shifts).toHaveLength(3)
+    expect(await count("SELECT count(*) AS n FROM audit_event WHERE action = 'schedule_week.copied' AND entity_id = 'loc-main_2031-10-13'")).toBe(1)
+  })
+
+  it('never fills a week that was published while the copy was on its way', async () => {
+    for (const target of ['2031-11-10', '2031-11-24', '2031-12-08']) {
+      await add({ date: addDays(target, -7) })
+      const [copied, published] = await Promise.all([copy(target), publish(target)])
+      expect(published.status).toBe(200)
+      const order = await env.DB.prepare("SELECT action FROM audit_event WHERE entity_id = ? ORDER BY id").bind(`loc-main_${target}`).all<{ action: string }>()
+      const actions = order.results.map((row) => row.action)
+      if (copied.status === 200) {
+        expect(actions, 'the copy landed in a draft, and the publish followed').toEqual(['schedule_week.copied', 'schedule_week.published'])
+      } else {
+        expect(await errorCode(copied)).toBe('published')
+        expect(actions).toEqual(['schedule_week.published'])
+        expect((await week(target)).shifts).toEqual([])
+      }
+    }
   })
 })

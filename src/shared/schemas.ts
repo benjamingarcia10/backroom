@@ -5,10 +5,10 @@
  * message says what to do, because it is shown under the field as written.
  */
 import { z } from 'zod'
-import { PAY_PERIODS, ROLES } from './domain.ts'
+import { AVAILABILITY_KINDS, MAX_TIME_OFF_DAYS, PAY_PERIODS, ROLES } from './domain.ts'
 import { MODULES } from './modules.ts'
 import { payPeriodNeedsAnchor } from './payPeriod.ts'
-import { isIsoDate, isValidTimeZone } from './time.ts'
+import { daysBetween, isIsoDate, isValidTimeZone } from './time.ts'
 
 const minutes = z
   .number({ error: 'Enter a time.' })
@@ -157,6 +157,8 @@ const shiftFields = {
   starts: minutes,
   ends: minutes,
   note: optionalText(200),
+  /** Set after a save came back with conflicts and the manager chose to save anyway. */
+  override: z.boolean().optional().default(false),
 }
 
 function refuseZeroLength(value: { starts: number; ends: number }, context: z.RefinementCtx) {
@@ -181,6 +183,57 @@ export const weekRefSchema = z.object({
   weekStart: isoDate('Choose a week.'),
 })
 
+/** The version of the shift to remove, from the query string. */
+export const shiftVersionSchema = z.object({
+  version: z.coerce.number({ error: 'Name the version of the shift to remove.' }).int().min(1, 'Name the version of the shift to remove.'),
+})
+
+const timeOfDayOrNull = minutes.nullish().transform((value) => value ?? null)
+
+/** One weekday of a person's availability. `window` gives the hours they can work, and an end at or below the start runs past midnight. */
+const availabilityDaySchema = z
+  .object({
+    weekday,
+    kind: z.enum(AVAILABILITY_KINDS),
+    starts: timeOfDayOrNull,
+    ends: timeOfDayOrNull,
+  })
+  .superRefine((value, context) => {
+    if (value.kind !== 'window') return
+    if (value.starts === null) context.addIssue({ code: 'custom', path: ['starts'], message: 'Enter a time.' })
+    if (value.ends === null) context.addIssue({ code: 'custom', path: ['ends'], message: 'Enter a time.' })
+    if (value.starts !== null && value.starts === value.ends) {
+      context.addIssue({ code: 'custom', path: ['ends'], message: 'End time must differ from start time.' })
+    }
+  })
+  .transform((value) => (value.kind === 'window' ? value : { ...value, starts: null, ends: null }))
+
+/** A person's whole week. A weekday left out is available all day. */
+export const availabilitySchema = z.object({
+  days: z
+    .array(availabilityDaySchema)
+    .max(7)
+    .refine((days) => new Set(days.map((day) => day.weekday)).size === days.length, 'Each weekday can be listed once.'),
+})
+
+/** Whole days away, first to last inclusive. */
+export const timeOffRequestSchema = z
+  .object({
+    firstDay: isoDate('Choose the first day.'),
+    lastDay: isoDate('Choose the last day.'),
+    note: optionalText(200),
+  })
+  .superRefine((value, context) => {
+    if (!isIsoDate(value.firstDay) || !isIsoDate(value.lastDay)) return
+    if (value.lastDay < value.firstDay) {
+      context.addIssue({ code: 'custom', path: ['lastDay'], message: 'The last day must be on or after the first day.' })
+    } else if (daysBetween(value.firstDay, value.lastDay) >= MAX_TIME_OFF_DAYS) {
+      context.addIssue({ code: 'custom', path: ['lastDay'], message: `Keep a request under ${MAX_TIME_OFF_DAYS} days. Ask for a longer leave in parts.` })
+    }
+  })
+
+export const timeOffDecisionSchema = z.object({ note: optionalText(200) })
+
 export type BusinessInput = z.infer<typeof businessSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
@@ -191,6 +244,8 @@ export type PersonUpdateInput = z.infer<typeof personUpdateSchema>
 export type ShiftInput = z.infer<typeof shiftSchema>
 export type ShiftUpdateInput = z.infer<typeof shiftUpdateSchema>
 export type WeekRefInput = z.infer<typeof weekRefSchema>
+export type AvailabilityInput = z.infer<typeof availabilitySchema>
+export type TimeOffRequestInput = z.infer<typeof timeOffRequestSchema>
 
 /** What a form holds before it is parsed: the same fields, with optional ones still optional. */
 export type BusinessDraft = z.input<typeof businessSchema>

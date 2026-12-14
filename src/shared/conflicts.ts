@@ -26,11 +26,15 @@ export interface ConflictShift extends ShiftTimes {
   personId: string
 }
 
-/** A weekday with no rule is available all day. */
-export type AvailabilityRule =
-  | { personId: string; weekday: number; kind: 'unavailable'; starts: null; ends: null }
-  /** An end at or below the start runs past midnight. */
-  | { personId: string; weekday: number; kind: 'window'; starts: Minutes; ends: Minutes }
+/** One weekday of one person, as stored. A weekday with no rule is available all day. */
+export interface AvailabilityRule {
+  personId: string
+  weekday: number
+  kind: 'unavailable' | 'window'
+  /** Both set for a window and both null otherwise. An end at or below the start runs past midnight. */
+  starts: Minutes | null
+  ends: Minutes | null
+}
 
 /** Approved time off only. A request that is pending, declined or cancelled blocks nothing. */
 export interface ApprovedTimeOff {
@@ -85,8 +89,8 @@ function brokenRule(shift: ShiftTimes, rules: readonly AvailabilityRule[]): Avai
     const rule = ruleOn(offset)
     if (rule?.kind === 'unavailable') continue
     const midnight = offset * MINUTES_PER_DAY
-    const from = midnight + (rule ? rule.starts : 0)
-    const until = rule ? from + spanMinutes(rule.starts, rule.ends) : midnight + MINUTES_PER_DAY
+    const from = midnight + (rule?.starts ?? 0)
+    const until = rule ? from + spanMinutes(rule.starts ?? 0, rule.ends ?? 0) : midnight + MINUTES_PER_DAY
     if (from <= covered && until > covered) covered = until
   }
   if (covered >= shift.starts + spanMinutes(shift.starts, shift.ends)) return null
@@ -131,7 +135,7 @@ export function conflictReason(conflict: Conflict, personName: string, locale?: 
       const day = `${weekdayName(rule.weekday, 'long', locale)}s`
       return rule.kind === 'unavailable'
         ? `${personName} is not available on ${day}.`
-        : `${personName} is only available ${formatTimeRange(rule.starts, rule.ends, locale)} on ${day}.`
+        : `${personName} is only available ${formatTimeRange(rule.starts ?? 0, rule.ends ?? 0, locale)} on ${day}.`
     }
   }
 }

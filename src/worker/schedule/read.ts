@@ -1,9 +1,10 @@
-import { and, asc, between, eq, isNull, or } from 'drizzle-orm'
+import { and, asc, between, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import type { MyShift, ScheduleWeekResponse, ShiftSummary } from '../../shared/api.ts'
 import { specialDayFor } from '../../shared/schedule.ts'
 import { addDays, type IsoDate } from '../../shared/time.ts'
 import type { Database } from '../db/client.ts'
-import { location, person, scheduleWeek, shift, specialDay } from '../db/schema.ts'
+import { availabilityRule, location, person, scheduleWeek, shift, specialDay, timeOff } from '../db/schema.ts'
+import { findConflicts, type ApprovedTimeOff, type AvailabilityRule } from './conflicts.ts'
 import { weekIdOf } from './week.ts'
 
 export type ShiftRow = typeof shift.$inferSelect
@@ -35,12 +36,42 @@ export function specialDaysAt(locationId: string) {
   return or(eq(specialDay.locationId, locationId), isNull(specialDay.locationId))
 }
 
+/** Availability rules, for some people or for everyone. A weekday with no row is available all day. */
+export function availabilityOf(db: Database, personIds?: string[]) {
+  return db
+    .select({
+      personId: availabilityRule.personId,
+      weekday: availabilityRule.weekday,
+      kind: availabilityRule.kind,
+      starts: availabilityRule.starts,
+      ends: availabilityRule.ends,
+    })
+    .from(availabilityRule)
+    .where(personIds ? inArray(availabilityRule.personId, personIds) : undefined)
+}
+
+/** Approved time off that touches any day from `from` to `to`, for some people or for everyone. */
+export function approvedTimeOffBetween(db: Database, from: IsoDate, to: IsoDate, personIds?: string[]) {
+  return db
+    .select({ id: timeOff.id, personId: timeOff.personId, firstDay: timeOff.firstDay, lastDay: timeOff.lastDay })
+    .from(timeOff)
+    .where(
+      and(
+        eq(timeOff.state, 'approved'),
+        lte(timeOff.firstDay, to),
+        gte(timeOff.lastDay, from),
+        personIds ? inArray(timeOff.personId, personIds) : undefined,
+      ),
+    )
+    .orderBy(asc(timeOff.firstDay))
+}
+
 export interface WeekQuery {
   locationId: string
   /** The first day of the week, already aligned to the business week start. */
   weekStart: IsoDate
-  /** False for staff, who get the shifts of a published week only. */
-  includeDrafts: boolean
+  /** True for a manager, who gets draft weeks, time off, availability and conflicts. Staff get the shifts of a published week only. */
+  manages: boolean
 }
 
 /** One location's week in a single round trip. Null when the location does not exist. */
@@ -48,7 +79,11 @@ export async function loadWeek(db: Database, query: WeekQuery): Promise<Schedule
   const { locationId, weekStart } = query
   const weekEnd = addDays(weekStart, 6)
   const weekId = weekIdOf(locationId, weekStart)
-  const [places, shifts, people, days] = await db.batch([
+  // A shift can overlap one that starts the day before the week or the day after it.
+  const around = { from: addDays(weekStart, -1), to: addDays(weekEnd, 1) }
+  // Staff get none of what follows. A limit of zero keeps the batch one shape for both. In SQLite a negative limit is no limit.
+  const rows = query.manages ? -1 : 0
+  const [places, shifts, people, days, nearby, rules, away] = await db.batch([
     // The location and its week in one row. The week's columns are null until the week has a row.
     db
       .select({ state: scheduleWeek.state, publishedAt: scheduleWeek.publishedAt })
@@ -62,12 +97,19 @@ export async function loadWeek(db: Database, query: WeekQuery): Promise<Schedule
       .from(specialDay)
       .where(and(between(specialDay.date, weekStart, weekEnd), specialDaysAt(locationId)))
       .orderBy(asc(specialDay.date)),
+    db
+      .select({ id: shift.id, personId: shift.personId, date: shift.date, starts: shift.starts, ends: shift.ends })
+      .from(shift)
+      .where(between(shift.date, around.from, around.to))
+      .limit(rows),
+    availabilityOf(db).limit(rows),
+    approvedTimeOffBetween(db, around.from, around.to).limit(rows),
   ])
   const week = places[0]
   if (!week) return null
 
   const state = week.state ?? 'draft'
-  const visible = query.includeDrafts || state === 'published' ? shifts : []
+  const visible = query.manages || state === 'published' ? shifts : []
   const scheduled = new Set(visible.map((row) => row.personId))
   const names = new Map(people.map((row) => [row.id, row.displayName]))
   const byName = (a: ShiftSummary, b: ShiftSummary) =>
@@ -87,6 +129,9 @@ export async function loadWeek(db: Database, query: WeekQuery): Promise<Schedule
       const day = specialDayFor(date, locationId, days)
       return day ? [{ date, label: day.label, opens: day.opens, closes: day.closes }] : []
     }),
+    timeOff: away satisfies ApprovedTimeOff[],
+    availability: rules satisfies AvailabilityRule[],
+    conflicts: findConflicts(visible, { shifts: nearby, rules, timeOff: away }),
   }
 }
 
