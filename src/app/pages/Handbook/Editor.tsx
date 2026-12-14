@@ -5,7 +5,7 @@ import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import type { HandbookPageResponse } from '../../../shared/api.ts'
 import { roleAtLeast } from '../../../shared/domain.ts'
 import { handbookPageSchema } from '../../../shared/schemas.ts'
-import { api } from '../../lib/api.ts'
+import { api, ApiRequestError } from '../../lib/api.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import { Button, Card, Dialog, EmptyState, Field, Input, PageHeader, Skeleton, useToast } from '../../ui/index.ts'
@@ -48,11 +48,17 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const errors = useFormErrors()
-  const [form, setForm] = useState({ title: page?.title ?? '', body: page?.body ?? '' })
+  // The version this editor started from. The page query refetches in the background, for
+  // example when the window regains focus, so its live data must never stand in for this:
+  // a save would then carry the newer revision and overwrite someone else's text unchecked.
+  const [base, setBase] = useState(() => ({ title: page?.title ?? '', body: page?.body ?? '', revision: page?.revision }))
+  const [form, setForm] = useState({ title: base.title, body: base.body })
+  /** The newer version someone else saved, once a save of ours has been refused because of it. */
+  const [conflict, setConflict] = useState<HandbookPageResponse | null>(null)
   const [deleting, setDeleting] = useState(false)
   // Set just before the editor navigates away by itself, after a save or a delete.
   const leaving = useRef(false)
-  const dirty = form.title !== (page?.title ?? '') || form.body !== (page?.body ?? '')
+  const dirty = form.title !== base.title || form.body !== base.body
   const back = page ? `/handbook/${page.id}` : '/handbook'
 
   const save = useMutation({
@@ -66,7 +72,11 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
       toast({ message: page ? 'Page saved. Everyone sees the new text.' : 'Page added to the handbook.', tone: 'success' })
       navigate(`/handbook/${id}`, { replace: true })
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (page && error instanceof ApiRequestError && error.code === 'edited_elsewhere') {
+        setConflict(await queryClient.fetchQuery({ ...pageQuery(page.id), staleTime: 0 }))
+        return
+      }
       if (!errors.showServerErrors(error)) toast({ message: failureMessage(error), tone: 'danger' })
     },
   })
@@ -96,9 +106,21 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
-  function submit() {
-    const body = errors.check(handbookPageSchema, { ...form, expectedRevision: page?.revision })
+  function submit(expectedRevision = base.revision) {
+    const body = errors.check(handbookPageSchema, { ...form, expectedRevision })
     if (body) save.mutate(body)
+  }
+
+  function saveOverTheirs(theirs: HandbookPageResponse) {
+    setConflict(null)
+    setBase((current) => ({ ...current, revision: theirs.revision }))
+    submit(theirs.revision)
+  }
+
+  function loadTheirs(theirs: HandbookPageResponse) {
+    setConflict(null)
+    setBase({ title: theirs.title, body: theirs.body, revision: theirs.revision })
+    setForm({ title: theirs.title, body: theirs.body })
   }
 
   return (
@@ -113,12 +135,34 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
         actions={
           <>
             <Button onClick={() => navigate(back)}>Cancel</Button>
-            <Button variant="primary" loading={save.isPending} onClick={submit}>
+            <Button variant="primary" loading={save.isPending} onClick={() => submit()}>
               {page ? 'Save page' : 'Add page'}
             </Button>
           </>
         }
       />
+      {conflict && (
+        <div
+          role="alert"
+          className={styles.conflict}
+          // The save may have been pressed at the foot of a long page, so the notice comes into view.
+          ref={(element) => element?.scrollIntoView({ block: 'nearest' })}
+        >
+          <p>
+            <strong>{conflict.updatedBy ?? 'Someone else'} saved this page while you were editing.</strong> Your text is still
+            here and nothing of yours was lost. Save yours over theirs, or start again from their version.
+          </p>
+          <div className={styles.conflictActions}>
+            <Button variant="primary" onClick={() => saveOverTheirs(conflict)} loading={save.isPending}>
+              Save mine over theirs
+            </Button>
+            <Button onClick={() => loadTheirs(conflict)}>Discard mine, load theirs</Button>
+            <Button variant="ghost" onClick={() => window.open(`/handbook/${conflict.id}`, '_blank', 'noopener')}>
+              See their version
+            </Button>
+          </div>
+        </div>
+      )}
       <form
         ref={errors.ref}
         className={styles.editor}

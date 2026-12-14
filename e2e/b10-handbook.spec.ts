@@ -171,6 +171,71 @@ test.describe('handbook', () => {
     await page.screenshot({ path: testInfo.outputPath('handbook-phone.png') })
   })
 
+  test.describe('when two managers edit one page', () => {
+    test.use({ allowedConsoleErrors: [/409/] })
+
+    test('a save over a newer one is refused even after the editor refetched, and the typed text stays', async ({ page, browser }) => {
+      await openPage(page, 'Returns policy')
+      await page.getByRole('button', { name: 'Edit' }).click()
+      const text = page.getByLabel('Text', { exact: true })
+      await text.fill('Version from the first manager.')
+
+      const context = await browser.newContext({ baseURL: APP_URL })
+      try {
+        const other = await context.newPage()
+        await signInAsEmail(other, DEMO_ACCOUNTS.manager)
+        const current = (await (await other.request.get('/api/handbook/hb-demo-returns')).json()) as { revision: number }
+        const saved = await other.request.put('/api/handbook/hb-demo-returns', {
+          headers: { origin: APP_URL },
+          data: { title: 'Returns policy', body: 'Version from the second manager.', expectedRevision: current.revision },
+        })
+        expect(saved.status()).toBe(200)
+      } finally {
+        await context.close()
+      }
+
+      // The first manager's window loses focus and gets it back, which makes the page query refetch.
+      const refetched = page.waitForResponse((response) => response.url().endsWith('/api/handbook/hb-demo-returns') && response.request().method() === 'GET')
+      await page.evaluate(() => {
+        const set = (state: string) => Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+        // TanStack Query listens on window, so the event bubbles up from the document.
+        set('hidden')
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+        set('visible')
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+      })
+      await refetched
+
+      const refused = page.waitForResponse((response) => response.request().method() === 'PUT')
+      await page.getByRole('button', { name: 'Save page' }).first().click()
+      expect((await refused).status()).toBe(409)
+      const conflict = page.getByRole('alert').filter({ hasText: 'saved this page while you were editing' })
+      await expect(conflict).toBeVisible()
+      await expect(text).toHaveValue('Version from the first manager.')
+      expect(await sql("SELECT body FROM handbook_page WHERE id = 'hb-demo-returns'")).toEqual([['Version from the second manager.']])
+
+      await conflict.getByRole('button', { name: 'Save mine over theirs' }).click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Returns policy' })).toBeVisible()
+      await expect(page.getByRole('article')).toContainText('Version from the first manager.')
+      expect(await sql("SELECT body FROM handbook_page WHERE id = 'hb-demo-returns'")).toEqual([['Version from the first manager.']])
+    })
+
+    test('the refused editor can load the other version instead', async ({ page }) => {
+      await openPage(page, 'Fitting room routine')
+      await page.getByRole('button', { name: 'Edit' }).click()
+      await page.getByLabel('Text', { exact: true }).fill('Mine.')
+      await sql("UPDATE handbook_page SET body = 'Theirs.', revision = revision + 1 WHERE id = 'hb-demo-fitting-rooms'")
+      await page.getByRole('button', { name: 'Save page' }).first().click()
+      const conflict = page.getByRole('alert').filter({ hasText: 'saved this page while you were editing' })
+      await conflict.getByRole('button', { name: 'Discard mine, load theirs' }).click()
+      await expect(page.getByLabel('Text', { exact: true })).toHaveValue('Theirs.')
+      await expect(conflict).toBeHidden()
+      // Their version is now the starting point, so leaving asks nothing.
+      await page.getByRole('link', { name: 'Fitting room routine' }).click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Fitting room routine' })).toBeVisible()
+    })
+  })
+
   test('a manager adds a page, and leaving with unsaved text asks first', async ({ page }) => {
     await openContents(page)
     await page.getByRole('button', { name: 'New page' }).click()
