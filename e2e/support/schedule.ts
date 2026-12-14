@@ -73,3 +73,26 @@ export function shift(page: Page, name: RegExp | string): Locator {
 export function total(page: Page, key: string): Locator {
   return page.getByTestId(`total-${key}`)
 }
+
+export interface SeedTimeOff {
+  id: string
+  person: PersonKey
+  firstDay: string
+  lastDay: string
+  state: 'requested' | 'approved' | 'declined' | 'cancelled'
+  note?: string
+}
+
+/** Puts a time-off request straight into the database, in the state a test needs it in. */
+export async function seedTimeOff({ id, person, firstDay, lastDay, state, note }: SeedTimeOff) {
+  const decided = state === 'approved' || state === 'declined' ? `'${PEOPLE.imani.id}', '2032-01-01T00:00:00.000Z'` : 'NULL, NULL'
+  await sql(
+    `INSERT INTO time_off (id, person_id, first_day, last_day, note, state, decided_by, decided_at) VALUES ('${id}', '${PEOPLE[person].id}', '${firstDay}', '${lastDay}', ${note ? `'${note}'` : 'NULL'}, '${state}', ${decided})`,
+  )
+}
+
+/** Opens the Time off page on one of its views and waits for the shell. */
+export async function openTimeOff(page: Page, view: 'approvals' | 'mine' | 'availability') {
+  await page.goto(`/time-off?view=${view}`)
+  await shellReady(page)
+}
