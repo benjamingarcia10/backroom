@@ -5,7 +5,6 @@ import { isClosure, minutesByDay, minutesByPerson, shiftMinutes, totalMinutes } 
 import {
   formatDate,
   formatDuration,
-  formatTimeRange,
   formatTimeRangeShort,
   weekdayName,
   weekdayOf,
