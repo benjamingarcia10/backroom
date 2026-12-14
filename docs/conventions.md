@@ -125,6 +125,8 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Add a perf probe
 
 - Add `scripts/perf/<name>.ts` that exports a `Probe`, and list it in `scripts/perf.ts`.
+- A probe that needs a signed-in session gets one with `signIn(app, googleBase, email)` from `scripts/lib/sign-in.ts`.
+- To measure CPU and not waiting, read `descendantCpuMs(server.pid, 'workerd')` from `scripts/lib/process-cpu.ts` before and after a batch of requests.
 
 ## Local state
 

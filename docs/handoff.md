@@ -45,7 +45,7 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 
 ### Known limits
 
-- `npm run perf -- auth` reports each request's whole time over loopback, not CPU time, because the local runtime does not report CPU time. Whole time is always at least CPU time, so a pass proves the CPU budget holds. B12 reads real CPU time from the deployed Worker.
+- `npm run perf -- auth` cannot read the CPU time Cloudflare would bill, because the local runtime does not report it per request. It reads the runtime process's CPU clock around 300 identical requests and divides. That counts the runtime's own HTTP and database work too, so it is an upper bound: about 4 ms per request on this machine against the 8 ms rule. The whole request, waits included, takes about 15 ms locally, which is disk and loopback time and not CPU. B12 reads real CPU time from the deployed Worker.
 - No route belongs to a module yet, so "its route returns 404" is proven for a module-gated route inside the Worker tests and for the handbook page in the browser. The roles test will cover each real module route as soon as a phase declares one.
 - Locations cannot be reordered, and an archived location comes back by opening it and pressing Restore.
 - A person cannot change their own display name yet. A manager or an owner can.
