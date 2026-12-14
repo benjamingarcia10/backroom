@@ -20,6 +20,16 @@ export function shiftSummary(row: ShiftRow): ShiftSummary {
   }
 }
 
+const summaryColumns = {
+  id: shift.id,
+  personId: shift.personId,
+  date: shift.date,
+  starts: shift.starts,
+  ends: shift.ends,
+  note: shift.note,
+  version: shift.version,
+}
+
 /** The special days that can apply to one location: its own, and those for every location. */
 export function specialDaysAt(locationId: string) {
   return or(eq(specialDay.locationId, locationId), isNull(specialDay.locationId))
@@ -37,25 +47,30 @@ export interface WeekQuery {
 export async function loadWeek(db: Database, query: WeekQuery): Promise<ScheduleWeekResponse | null> {
   const { locationId, weekStart } = query
   const weekEnd = addDays(weekStart, 6)
-  const [places, weeks, shifts, people, days] = await db.batch([
-    db.select({ id: location.id }).from(location).where(eq(location.id, locationId)),
-    db.select().from(scheduleWeek).where(eq(scheduleWeek.id, weekIdOf(locationId, weekStart))),
-    db.select().from(shift).where(eq(shift.weekId, weekIdOf(locationId, weekStart))).orderBy(asc(shift.date), asc(shift.starts)),
+  const weekId = weekIdOf(locationId, weekStart)
+  const [places, shifts, people, days] = await db.batch([
+    // The location and its week in one row. The week's columns are null until the week has a row.
+    db
+      .select({ state: scheduleWeek.state, publishedAt: scheduleWeek.publishedAt })
+      .from(location)
+      .leftJoin(scheduleWeek, eq(scheduleWeek.id, weekId))
+      .where(eq(location.id, locationId)),
+    db.select(summaryColumns).from(shift).where(eq(shift.weekId, weekId)).orderBy(asc(shift.date), asc(shift.starts)),
     db.select({ id: person.id, displayName: person.displayName, state: person.state }).from(person).orderBy(asc(person.displayName)),
     db
-      .select()
+      .select({ date: specialDay.date, locationId: specialDay.locationId, label: specialDay.label, opens: specialDay.opens, closes: specialDay.closes })
       .from(specialDay)
       .where(and(between(specialDay.date, weekStart, weekEnd), specialDaysAt(locationId)))
       .orderBy(asc(specialDay.date)),
   ])
-  if (places.length === 0) return null
+  const week = places[0]
+  if (!week) return null
 
-  const week = weeks[0]
-  const state = week?.state ?? 'draft'
+  const state = week.state ?? 'draft'
   const visible = query.includeDrafts || state === 'published' ? shifts : []
   const scheduled = new Set(visible.map((row) => row.personId))
   const names = new Map(people.map((row) => [row.id, row.displayName]))
-  const byName = (a: ShiftRow, b: ShiftRow) =>
+  const byName = (a: ShiftSummary, b: ShiftSummary) =>
     a.date.localeCompare(b.date) || a.starts - b.starts || (names.get(a.personId) ?? '').localeCompare(names.get(b.personId) ?? '')
 
   const dates = [...new Set(days.map((day) => day.date))]
@@ -63,11 +78,11 @@ export async function loadWeek(db: Database, query: WeekQuery): Promise<Schedule
     locationId,
     weekStart,
     state,
-    publishedAt: week?.publishedAt ?? null,
+    publishedAt: week.publishedAt ?? null,
     people: people
       .filter((row) => row.state !== 'removed' || scheduled.has(row.id))
       .map((row) => ({ id: row.id, displayName: row.displayName })),
-    shifts: visible.toSorted(byName).map(shiftSummary),
+    shifts: visible.toSorted(byName),
     specialDays: dates.flatMap((date) => {
       const day = specialDayFor(date, locationId, days)
       return day ? [{ date, label: day.label, opens: day.opens, closes: day.closes }] : []
