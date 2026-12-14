@@ -40,3 +40,22 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.loadingRow {
+  padding: var(--space-4);
+}
+
+/* A step in the checklist editor: its text, then a way to remove it. */
+.step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.addStep {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}

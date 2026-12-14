@@ -9,7 +9,7 @@ import { api } from '../../lib/api.ts'
 import { bootstrapQuery, signOut, useBootstrap } from '../../lib/bootstrap.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import { PRODUCT_NAME } from '../../shell/product.ts'
-import { Button, Field, Input, useToast } from '../../ui/index.ts'
+import { Button, Field, Input, Switch, useToast } from '../../ui/index.ts'
 import { BusinessFields } from '../Settings/forms/BusinessFields.tsx'
 import {
   browserTimeZone,
@@ -37,7 +37,12 @@ interface Answers {
   /** False until the person edits the shifts, so the suggestion can follow the opening hours. */
   shiftsEdited: boolean
   modules: ModuleId[]
+  /** Empty checklists to start each location with. Steps are added later in Settings. */
+  checklists?: string[]
 }
+
+/** The checklists the wizard offers. The owner can switch either off, and name others later in Settings. */
+const OFFERED_CHECKLISTS = ['Opening', 'Closing'] as const
 
 const STEPS = [
   { id: 'business', title: 'Tell us about your business', lead: 'You can change any of this later in Settings.' },
@@ -67,6 +72,7 @@ function startingAnswers(ownerName: string): Answers {
     shiftTemplates: [],
     shiftsEdited: false,
     modules: DEFAULT_MODULES,
+    checklists: [...OFFERED_CHECKLISTS],
   }
 }
 
@@ -87,6 +93,7 @@ function toRequest(answers: Answers): SetupDraft {
     locations: answers.locations.map(toLocationInput),
     shiftTemplates: answers.shiftTemplates.map(toShiftTemplateInput),
     modules: answers.modules,
+    checklists: answers.modules.includes('tasks') ? (answers.checklists ?? []) : [],
   }
 }
 
@@ -325,9 +332,34 @@ export default function SetupPage() {
           )}
 
           {step === 4 && (
-            <div className={styles.panel}>
-              <ModuleSwitches modules={answers.modules} onChange={(modules) => update({ modules })} />
-            </div>
+            <>
+              <div className={styles.panel}>
+                <ModuleSwitches modules={answers.modules} onChange={(modules) => update({ modules })} />
+              </div>
+              {answers.modules.includes('tasks') && (
+                <section className={styles.panel} aria-labelledby="setup-checklists">
+                  <div>
+                    <h2 id="setup-checklists" className={styles.panelTitle}>
+                      Start with these checklists
+                    </h2>
+                    <p className={styles.panelNote}>Add their steps in Settings once you are set up.</p>
+                  </div>
+                  {OFFERED_CHECKLISTS.map((name) => {
+                    const chosen = answers.checklists ?? []
+                    return (
+                      <Switch
+                        key={name}
+                        trailing
+                        name={`checklist.${name}`}
+                        label={`${name} checklist`}
+                        checked={chosen.includes(name)}
+                        onChange={(on) => update({ checklists: on ? [...chosen, name] : chosen.filter((other) => other !== name) })}
+                      />
+                    )
+                  })}
+                </section>
+              )}
+            </>
           )}
         </div>
 
