@@ -175,3 +175,28 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - `npm run perf -- today` reads CPU time the way the week probe does, from the local runtime's process clock, with other builders running on the same machine. Four runs read 6.2, 3.8, 6.5 and 5.2 ms per request against the 8 ms rule, while `/api/health`, which does almost nothing, read 2.7, 4.8, 3.1 and 3.0 ms in the same runs. The route's own share cannot be separated locally. The tick shows within one or two frames: the slowest of twelve read 17.8, 18.6, 17.8 and 32.1 ms in those runs, against the 100 ms rule.
 - A closing checklist worked after midnight belongs to the day it started. Staff on an overnight shift cannot tick the previous day's closing list after midnight, because that is a past day for them; a manager can.
 - The reorder list does not scroll its container while dragging. Eight to twenty steps fit in the editor; a much longer checklist is reordered with the keyboard or by dragging in two steps.
+
+## B5. Shift trades and cover
+
+### Things only you can do
+
+- **Offer and take a shift on two real phones.** The phone tests run in an emulated 390 by 844 Chromium with two separate browser sessions. They prove that offering is one tap on Offer and one on Offer shift, that taking is one tap on Take shift, and that both buttons are 44 px tall. They cannot show how it feels in the hand. Run `npm run seed`, then `npm run dev -- --host`, sign in as `staff1@example.com` on one phone and `staff2@example.com` on another, offer a shift from Schedule, My shifts, and take it from Trades.
+- **Tell people about an answer yourself for now.** The app sends no email or push message. The offer, the acceptance and the manager's answer show on each person's Trades page under My trades, and the Trades entry in the navigation counts the offers a person can take and, for a manager, the trades waiting for them.
+
+### Choices made for you
+
+- **A trade gives a shift away.** A person offers one of their published shifts, by name to one coworker or to anyone free to work it. A coworker takes it, a manager approves, and the shift moves. There is no two-way swap of two shifts; two people who want one make two offers. You could ask for a swap later.
+- **Every trade needs a manager's yes.** Taking a shift never moves it by itself. A manager answers trades between staff, and only an owner answers a trade a manager or owner is part of, the same rule as time off.
+- **An offer to anyone shows only to people free to work it.** Someone already working then, on approved time off, or outside their availability does not see it. When offering by name, the list holds only coworkers who are free.
+- **Staff cannot take a shift that conflicts.** Taking it is refused with the reason, such as "Priya Lark already works 12:00 PM – 8:00 PM on Tuesday, May 4". A conflict that appears after someone took the shift is shown to the manager in the approval queue, and the button reads "Approve anyway". Approving over it is recorded in the audit trail as an override, the same as saving a shift over a conflict.
+- **A declined trade is over.** The shift stays with the person who offered it, and both people see the answer and the manager's note. The person can offer it again.
+- **The named coworker can turn an offer down.** The offer then ends as declined.
+- **The person offering cancels until a manager answers**, and so can whoever could approve it. Cancelled and declined trades stay in My trades for two weeks.
+- **An offer ends when its shift starts.** The cron expires open offers every five minutes, and a page or a tap that finds one first expires it on the spot.
+- **One open offer per shift.** Offering a shift that is already on offer is refused until that offer is cancelled.
+- **A manager who removes or edits a shift wins.** Removing a shift removes its trades. An offer follows an edit to the shift's times. If a manager gives the shift to someone else directly, the open offer stops showing and expires when the shift starts.
+
+### Known limits
+
+- Only shifts on a published week can be offered, because staff never see a draft.
+- A person on two open offers for overlapping shifts can take both. The second approval then shows the manager the double booking before it goes through.
