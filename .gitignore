@@ -9,3 +9,5 @@ dist/
 .audit/
 test-results/
 playwright-report/
+worker-configuration.d.ts
+*.tsbuildinfo

@@ -1,0 +1,12 @@
+# Copy this file to .dev.vars for local development. Never commit .dev.vars.
+
+# The Google account email of the business owner. Only this account can run the first-time setup.
+OWNER_EMAIL=owner@example.com
+
+# The OAuth client from your Google Cloud project. Local development uses the fake Google server, so any value works.
+GOOGLE_CLIENT_ID=local-client-id
+GOOGLE_CLIENT_SECRET=local-client-secret
+
+# Random strings. Generate each with: openssl rand -hex 32
+SESSION_KEY=local-session-key-change-me
+TOKEN_KEY=local-token-key-change-me
