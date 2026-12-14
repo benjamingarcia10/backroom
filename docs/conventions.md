@@ -12,18 +12,70 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Add a route
 
 - Create `src/worker/routes/<name>.ts` that exports `router().get(...)`, using `router` from `src/worker/app.ts`.
-- Add one `.route('/<name>', x)` line in `src/worker/index.ts`.
+- Add one `.route('/<name>', x)` line in `src/worker/api.ts`.
+- Declare who may call the route. See the next section. A route with no declaration is refused and fails the tests.
 - Put response types in `src/shared/api.ts`.
 - Get the database with `database(c.env)` from `src/worker/db/client.ts`.
-- Validate every request body with Zod at the route.
+- Put the request body's schema in `src/shared/schemas.ts` and parse it at the route with `body(schema)` from `src/worker/validate.ts`. Read it with `c.req.valid('json')`. Write each message for the person who typed the value, because the form shows it under the field.
+- Refuse with `refuse(c, status, code, message, fields?)` from `src/worker/app.ts`. Every error body has that one shape.
+
+## Declare a route's role and module
+
+- The first handler of every route is `allow(...)` from `src/worker/auth/guard.ts`.
+  - `allow({ role: 'manager' })` lets managers and owners in.
+  - `allow({ role: 'staff', module: 'handbook' })` also answers 404 while the business has that module switched off.
+  - `allow({ public: true })` is for the few routes a signed-out visitor needs. Such a route gets no viewer.
+  - `allow({ role: 'owner', beforeSetup: true })` is for a route that must work before the wizard has run. Every other route answers 409 until then.
+- After `allow` with a role, `c.var.viewer` is the signed-in person and `c.var.business` is the business row. Both are typed as present.
+- `requireRole` in the same file is the only place that compares roles. A route never checks `viewer.role` to decide access to the route itself. A rule about one record, such as who may edit whom, lives in `src/shared/domain.ts` so the page can apply the same rule.
+- Never add a route to `test/worker/roles.test.ts` by hand. That test reads every route from the app and tries each one signed out, as staff, as a manager and as an owner, with its module off, and before setup.
+- A request that changes something must carry this app's own `Origin`. Browsers send it. A test or a script must set it.
+
+## Modules
+
+- `src/shared/modules.ts` is the registry. Each entry has a label, a description, the modules it requires and whether the wizard starts with it on.
+- The navigation, the guard and the Settings page all read the registry. Every module of the first release already has an entry, so a phase adds behaviour behind an existing id.
+- To put a page behind a module, set `module` on its entry in `src/app/shell/nav.ts`. To put a route behind it, set `module` in `allow(...)`.
+- Store a module choice through `normalizeModules`, which drops a module whose requirement is off.
+
+## Dates and times
+
+- Use `src/shared/time.ts` for every date and time. Do not call `new Date()` arithmetic or `toLocaleString` in a page or a route.
+- A date is an ISO string in the business time zone. A time of day is minutes from midnight. An end at or below the start means the next day.
+- `todayIn(timeZone)` is today for the business. `weekOf(date, weekStart)` is the week. `addDays`, `daysBetween` and `weekdayOf` do date arithmetic and never involve a time zone.
+- `zonedInstant(date, minutes, timeZone)` and `shiftInstants(...)` turn stored values into real instants. `zonedParts(instant, timeZone)` goes the other way. These handle the daylight saving days.
+- `spanMinutes` is a shift's length on the clock. `elapsedMinutes` is the time that really passes, which differs on a daylight saving night.
+- Show values with `formatDate`, `formatDateRange`, `formatTime`, `formatTimeRange`, `formatInstant`, `formatDuration` and `weekdayName`.
+- A time input holds `HH:MM`. Convert with `parseTimeInput` and `toTimeInput`.
+- `src/shared/payPeriod.ts` has `payPeriodContaining(date, business)`.
+
+## Record a change in the audit trail
+
+- Build the row with `audit(db, c.var.viewer, { action, entity, entityId, detail })` from `src/worker/audit.ts`.
+- Put it in the same `db.batch([...])` as the change, so the two succeed or fail together.
+- Name the action `entity.verb`, such as `shift.moved`. Never put a secret or a token in `detail`.
+
+## State machines
+
+- A state column changes only through its module, such as `nextPersonState` in `src/worker/people/state.ts`. A route asks the module for the next state and refuses when it answers null.
 
 ## Add a page
 
-- Create `src/app/pages/<Name>Page.tsx` with a default export that starts with `<PageHeader>`.
+- Create `src/app/pages/<Name>Page.tsx` with a default export that starts with `<PageHeader>`. A page with parts of its own gets a folder, `src/app/pages/<Name>/<Name>Page.tsx`.
 - Add one entry in `src/app/shell/nav.ts` with `id`, `label`, `icon`, `path`, `minRole`, `module` and `load`. That entry drives the sidebar, the phone tabs, the More page and the router.
 - The router mounts each entry at `path/*`, so sub-routes live inside the page.
 - The first four visible entries are the phone tabs.
 - Routes outside the navigation go in `src/app/routes.tsx`.
+- Every page inside the shell has a signed-in person and a business. Read them with `useSession()` from `src/app/lib/bootstrap.ts`. The router sends a signed-out visitor to `/sign-in` and the owner of a fresh deployment to `/setup`.
+
+## Build a form
+
+- Hold what the person types in a plain object, and check it with the same schema the route uses: `const errors = useFormErrors()` from `src/app/lib/form.ts`, then `errors.check(schema, value)`.
+- Give each `<Field>` its message with `error={errors.error('path')}`, clear it in `onChange` with `errors.clear('path')`, and put `ref={errors.ref}` on the element that wraps the fields. A failed check then focuses the first invalid field.
+- When the Worker refuses a save, call `errors.showServerErrors(error)`. It shows the field messages the Worker sent. If it returns false, show `failureMessage(error)` in a toast.
+- A short form opens in `<FormSheet>`, which is a sheet on a phone and a dialog on a laptop. Open it with `useSheet()` from `src/app/lib/useSheet.ts` and give the form component `key={sheet.key}`, so each opening starts clean.
+- Use native inputs with the right `type`, `inputMode`, `autoComplete` and `enterKeyHint`. Never disable the submit button to block a save.
+- The fields for a business, a pay period, a location and a shift template live in `src/app/pages/Settings/forms/`. The wizard and Settings share them.
 
 ## User interface
 
@@ -34,6 +86,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - In `Dialog` and `Sheet`, mark the initial focus with `data-autofocus`. React `autoFocus` does not work there.
 - Fetch data with `api()` from `src/app/lib/api.ts` and TanStack Query.
 - `/dev/ui` shows every shared component. Add new shared components to it.
+- A list of rows goes in `<Card flush>` with `<List>` and `<ListRow>`. An on or off setting is a `<Switch>`.
 
 ## Add a migration
 
@@ -49,14 +102,23 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - Add state to `State` and one entry to `routes` in `scripts/fake-google.ts`. It listens on port 5199.
 - Tests read `/_state` and POST `/_reset`.
+- The Worker reaches it through the `GOOGLE_API_BASE` variable, which replaces every Google host. It is empty in `wrangler.jsonc`, so a deployment uses the real Google. `npm run dev` starts the fake when `.dev.vars` points at it.
+- Its sign-in page lists the demo people and takes any other email. No sign-in shortcut exists in the Worker.
 
 ## Add tests
 
 - Worker tests go in `test/worker/`. Command checks go in `test/commands/` and use `scripts/lib/run.ts`.
+- In a Worker test, use `test/worker/support.ts`: `migrate()`, `seedBusiness()`, `addPerson(email, role)`, `cookieFor(role)` and `call(path, { method, body, cookie })`. `call` sends the app's own `Origin`.
 - Browser tests go in `e2e/b<n>-<slug>.spec.ts`. Import `test`, `expect` and `shellReady` from `e2e/support/test.ts`.
 - A browser test fails on any console error unless `allowedConsoleErrors` is set.
 - Both projects, `laptop` and `phone`, run every spec. Skip one with `({ isMobile }) => ...`.
 - The browser test server is the built app on port 4317 with a fresh `.wrangler/e2e` database seeded with the demo fixture. All tests share that database and run with one worker, so each test creates what it needs and does not depend on another test's leftovers.
+- Every browser test starts signed in as the demo owner. Change that with `test.use({ viewer: 'staff' })`, or `test.use({ viewer: null })` to start signed out.
+- `signInAs(page, role)` and `signInAsEmail(page, email)` from `e2e/support/test.ts` sign in through the real flow and the fake Google. `signOut(page)` uses the account sheet.
+- A file that changes shared data sets `test.use({ startFrom: 'demo' })`, which rebuilds the database before each test, and calls `resetDatabase('demo')` in `afterAll`. `startFrom: 'empty'` is a deployment nobody has set up.
+- `sql(statement)` reads or writes the test database directly, for a check the page cannot show.
+- `completeWizard(page, answers)` in `e2e/support/wizard.ts` walks the setup wizard.
+- A test that expects a refused request sets `allowedConsoleErrors`, because the browser logs every 4xx.
 - `contrastFailures(page)` in `e2e/support/contrast.ts` checks text contrast.
 - `REVIEW_SHOTS=1 npm run e2e -- <spec>` writes review screenshots to `docs/review/`.
 

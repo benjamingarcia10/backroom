@@ -22,3 +22,30 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - `wrangler deploy --dry-run` prints the `DB` binding and the assets but not the cron. The automated check reads the cron from the config file the dry run reports using.
 - The first-load time, about 0.1 s, is measured over loopback with no network delay. It shows the app's own work only. B12 measures the real deployment.
 - Until sign-in lands in B2, the shell shows every section to everyone.
+
+## B2. Sign-in, people, invites and the setup wizard
+
+### Things only you can do
+
+- **Create the Google OAuth client before the first real deployment.** Sign-in needs a Google Cloud project with an OAuth client of type "Web application". Add `https://<your-worker-address>/api/auth/google/callback` as an authorized redirect URI. Put the client ID and secret in the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` secrets. Everything in this phase was built and tested against the fake Google server on this machine. No request has gone to the real Google yet. B12 rehearses that.
+- **Try the wizard on a real phone.** The tests prove that no step scrolls sideways, that every input has 16 px text so iOS will not zoom, and that the Continue button stays on screen. They cannot prove how the native time and date pickers feel. Run `npm run dev -- --host`, open the address on a phone, sign in as `owner@example.com` without seeding first, and walk the five steps.
+
+### Choices made for you
+
+- **Invites do not send email.** The app has no mail service. An invite adds the person, and the People page tells the inviter to send them the app's address. They join the first time they sign in with that Google account. You could ask for email through Cloudflare Email Service, which needs a domain you own.
+- **A manager can invite and remove staff only.** Only an owner can make someone a manager or an owner, change a manager, or remove one. The app refuses to remove or demote the last active owner. You could ask for managers to have no people powers at all.
+- **Closing before opening is an error unless "Open past midnight" is on.** The plan's check wants a closing time before the opening time caught as a mistake. A bar that closes at 2 AM is not a mistake. Each location has an "Open past midnight" switch that allows it.
+- **Tasks and checklists are one module, and shared devices is a module.** The switch list follows the feature list. B1 had tasks and checklists as two ids.
+- **Appearance moved out of Settings.** Light and dark is a choice per device, and Settings is for owners only. It now sits in the account sheet with Sign out, which every person can open from their name in the sidebar or their initial in the phone's top bar.
+- **A session lasts 30 days and renews while it is used.** Someone who opens the app at least once every two weeks stays signed in. Removing a person ends all their sessions at once.
+- **Pay periods.** Weekly and two-weekly periods count from a first day the owner picks. Twice-monthly is the 1st to the 15th and the 16th to the end of the month. Monthly is the calendar month.
+- **The wizard suggests shifts.** It offers Morning and Afternoon, cut from the first location's opening hours. The owner can edit, remove or skip them. Special days are set in Settings, not in the wizard.
+- **The ID token's signature is not checked.** The Worker receives the token straight from Google's token endpoint over TLS, in answer to a request that carried the client secret. OpenID Connect accepts that as proof of the issuer. The Worker does check the audience, issuer, expiry, nonce and verified-email claims. This keeps heavy cryptography out of the 10 ms budget.
+- **`OWNER_EMAIL` matters only before setup.** It decides who may run the wizard. After setup, the people list decides who may sign in, and the last-owner rule prevents a lockout.
+
+### Known limits
+
+- `npm run perf -- auth` reports each request's whole time over loopback, not CPU time, because the local runtime does not report CPU time. Whole time is always at least CPU time, so a pass proves the CPU budget holds. B12 reads real CPU time from the deployed Worker.
+- No route belongs to a module yet, so "its route returns 404" is proven for a module-gated route inside the Worker tests and for the handbook page in the browser. The roles test will cover each real module route as soon as a phase declares one.
+- Locations cannot be reordered, and an archived location comes back by opening it and pressing Restore.
+- A person cannot change their own display name yet. A manager or an owner can.
