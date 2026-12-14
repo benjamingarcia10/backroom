@@ -109,3 +109,18 @@ export function mayWorkOn(
   if (roleAtLeast(actor.role, 'manager')) return true
   return actor.shiftsThere.some((shift) => shift.date === date && shiftDayOpen(shift, now, timeZone))
 }
+
+/** Wrong PINs in a row before a person's PIN stops working on every shared device for a while. */
+export const PIN_MAX_FAILURES = 5
+/** Wrong PINs in a row on one shared device, whoever they were for, before it stops taking PINs for a while. */
+export const DEVICE_PIN_MAX_FAILURES = 10
+export const PIN_LOCK_MINUTES = 15
+/** A PIN entry on a shared device lasts this long after the last thing done with it. */
+export const PIN_IDLE_SECONDS = 60
+
+/** A PIN of one repeated digit, or digits that step up or down by one, such as 1234 or 9876. */
+export function isGuessablePin(pin: string): boolean {
+  const digits = [...pin].map(Number)
+  const steps = digits.slice(1).map((digit, index) => digit - (digits[index] as number))
+  return steps.every((step) => step === 0) || steps.every((step) => step === 1) || steps.every((step) => step === -1)
+}

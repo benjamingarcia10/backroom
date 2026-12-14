@@ -120,3 +120,10 @@ export function normalizeModules(chosen: readonly unknown[]): ModuleId[] {
 export function dependentsOf(id: ModuleId): ModuleId[] {
   return MODULES.filter((other) => MODULE_REGISTRY[other].requires.includes(id))
 }
+
+/**
+ * The modules a shared device shows: Today with its checklists and tasks, the
+ * schedule, and the handbook. The Worker enforces the same limit route by
+ * route; this list only keeps the device's pages from asking for the rest.
+ */
+export const DEVICE_MODULES: readonly ModuleId[] = ['schedule', 'tasks', 'handbook', 'shared_devices']

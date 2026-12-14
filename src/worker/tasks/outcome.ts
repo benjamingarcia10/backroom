@@ -1,12 +1,12 @@
 import { and, eq } from 'drizzle-orm'
-import type { Viewer } from '../../shared/api.ts'
 import { mayWorkOn, roleAtLeast, WORK_GRACE_MINUTES } from '../../shared/domain.ts'
 import { formatDuration, todayIn, type IsoDate } from '../../shared/time.ts'
+import type { Actor } from '../auth/acting.ts'
 import type { Database } from '../db/client.ts'
 import { scheduleWeek, shift } from '../db/schema.ts'
 
 export interface Refusal {
-  status: 400 | 403 | 404 | 409
+  status: 400 | 403 | 404 | 409 | 429
   code: string
   message: string
   fields?: Record<string, string>
@@ -43,8 +43,12 @@ function shiftsAt(db: Database, personId: string, locationId: string, date: IsoD
     .all()
 }
 
-/** Applies the one rule for who may tick or complete something at a place on a day. */
-export async function mayWork(db: Database, actor: Viewer, place: { locationId: string; date: IsoDate }, clock: Clock): Promise<boolean> {
+/**
+ * Applies the one rule for who may tick or complete something at a place on
+ * a day. A shared device works only for its own location, whoever is at it.
+ */
+export async function mayWork(db: Database, actor: Actor, place: { locationId: string; date: IsoDate }, clock: Clock): Promise<boolean> {
+  if (actor.device && actor.device.locationId !== place.locationId) return false
   // The shift lookup is skipped where its answer cannot change the outcome.
   const lookUp = !roleAtLeast(actor.role, 'manager') && place.date <= todayIn(clock.timeZone, clock.now)
   const shiftsThere = lookUp ? await shiftsAt(db, actor.personId, place.locationId, place.date) : []

@@ -14,6 +14,8 @@ import { setup } from './routes/setup.ts'
 import { tasks } from './routes/tasks.ts'
 import { timeoff } from './routes/timeoff.ts'
 import { workplace } from './routes/workplace.ts'
+import { device, devices } from './routes/devices.ts'
+import { pin } from './routes/pin.ts'
 
 /**
  * Every API route is mounted here, one line each. The guard runs first and
@@ -36,6 +38,9 @@ export const api = router()
   .route('/timeoff', timeoff)
   .route('/availability', availability)
   .route('/tasks', tasks)
+  .route('/devices', devices)
+  .route('/device', device)
+  .route('/pin', pin)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

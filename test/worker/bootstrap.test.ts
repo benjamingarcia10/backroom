@@ -10,6 +10,7 @@ describe('GET /api/bootstrap', () => {
       businessName: null,
       viewer: null,
       business: null,
+      device: null,
     })
 
     await env.DB.prepare(

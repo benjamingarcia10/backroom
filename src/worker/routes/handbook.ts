@@ -8,7 +8,7 @@ import { database } from '../db/client.ts'
 import { handbookPage, person } from '../db/schema.ts'
 import { body } from '../validate.ts'
 
-const anyone = allow({ role: 'staff', module: 'handbook' })
+const anyone = allow({ role: 'staff', module: 'handbook', device: 'read' })
 const manager = allow({ role: 'manager', module: 'handbook' })
 
 const SEARCH_LIMIT = 50

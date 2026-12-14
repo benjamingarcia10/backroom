@@ -5,7 +5,7 @@
  * message says what to do, because it is shown under the field as written.
  */
 import { z } from 'zod'
-import { AVAILABILITY_KINDS, MAX_TIME_OFF_DAYS, PAY_PERIODS, ROLES } from './domain.ts'
+import { AVAILABILITY_KINDS, isGuessablePin, MAX_TIME_OFF_DAYS, PAY_PERIODS, ROLES } from './domain.ts'
 import { MODULES } from './modules.ts'
 import { payPeriodNeedsAnchor } from './payPeriod.ts'
 import { daysBetween, isIsoDate, isValidTimeZone } from './time.ts'
@@ -350,3 +350,21 @@ export function fieldErrors(error: { issues: ReadonlyArray<{ path: PropertyKey[]
   for (const issue of error.issues) fields[issue.path.join('.')] ??= issue.message
   return fields
 }
+
+const pin = z.string().regex(/^\d{4,8}$/, 'Use 4 to 8 digits.')
+
+export const pinSchema = z.object({
+  pin: pin.refine((value) => !isGuessablePin(value), 'That PIN is too easy to guess. Avoid repeated digits and runs such as 1234.'),
+})
+
+export const deviceSchema = z.object({
+  name: z.string().trim().min(1, 'Name the device, such as Front counter tablet.').max(60, 'Keep the name under 60 characters.'),
+  locationId: z.string().min(1, 'Choose a location.'),
+})
+
+export const unlockSchema = z.object({
+  personId: z.string().min(1, 'Choose your name.'),
+  pin,
+})
+
+export type DeviceInput = z.infer<typeof deviceSchema>

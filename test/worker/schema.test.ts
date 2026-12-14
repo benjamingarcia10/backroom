@@ -43,6 +43,7 @@ describe('migrations', () => {
         'checklist_run_item',
         'recurring_task',
         'task',
+        'device',
       ]),
     )
   })

@@ -12,6 +12,7 @@ import type { ChecklistTemplateInput } from '../../shared/schemas.ts'
 import { weekdayMask, weekdaysOf } from '../../shared/tasks.ts'
 import { weekdayOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged } from '../audit.ts'
+import type { Actor } from '../auth/acting.ts'
 import type { Database } from '../db/client.ts'
 import { checklistItem, checklistRun, checklistRunItem, checklistTemplate, location, person } from '../db/schema.ts'
 import { done, mayWork, NOT_ON_SHIFT, refused, type Clock, type Outcome } from './outcome.ts'
@@ -151,7 +152,7 @@ export function runItemView(row: { item: typeof checklistRunItem.$inferSelect; n
  * changes nothing and records nothing, so a retried request is safe. A tick
  * keeps the first person who ticked; an untick clears whoever it was.
  */
-export async function tickItem(db: Database, actor: Viewer, clock: Clock, id: string, ticked: boolean): Promise<Outcome<ChecklistRunItemView>> {
+export async function tickItem(db: Database, actor: Actor, clock: Clock, id: string, ticked: boolean): Promise<Outcome<ChecklistRunItemView>> {
   const found = await db
     .select({ doneBy: checklistRunItem.doneBy, doneAt: checklistRunItem.doneAt, label: checklistRunItem.label, locationId: checklistRun.locationId, date: checklistRun.date })
     .from(checklistRunItem)

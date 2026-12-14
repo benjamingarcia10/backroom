@@ -12,6 +12,7 @@ import { body, query } from '../validate.ts'
 
 const staff = allow({ role: 'staff', module: 'schedule' })
 const manager = allow({ role: 'manager', module: 'schedule' })
+const onDevice = allow({ role: 'staff', module: 'schedule', device: 'read' })
 
 const refusal = (c: Context, { status, code, message, fields, conflicts }: Refusal) => refuse(c, status, code, message, fields, conflicts)
 
@@ -19,14 +20,18 @@ const refusal = (c: Context, { status, code, message, fields, conflicts }: Refus
 const MY_SHIFTS_LIMIT = 200
 
 export const schedule = router()
-  .get('/week', staff, async (c) => {
+  .get('/week', onDevice, async (c) => {
     const locationId = c.req.query('location')
     const date = c.req.query('date')
     if (!locationId || !isIsoDate(date)) return refuse(c, 400, 'invalid', 'Name a location and a date in the week.')
+    const { principal } = c.var
+    if (principal.kind === 'device' && principal.device.locationId !== locationId) {
+      return refuse(c, 403, 'device_forbidden', 'A shared device shows only its own location.')
+    }
     const week = await loadWeek(database(c.env), {
       locationId,
       weekStart: weekStartOf(date, c.var.business.weekStart),
-      manages: roleAtLeast(c.var.viewer.role, 'manager'),
+      manages: principal.kind === 'person' && roleAtLeast(principal.viewer.role, 'manager'),
     })
     if (!week) return refuse(c, 404, 'not_found', 'That location no longer exists.')
     return c.json(week)

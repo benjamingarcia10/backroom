@@ -47,6 +47,9 @@ describe('every route', () => {
       const response = await request(route, actor)
       if (actor === 'signed_out') {
         expect(response.status).toBe(401)
+      } else if ('deviceOnly' in route.access) {
+        expect(response.status).toBe(403)
+        expect(await errorCode(response)).toBe('device_only')
       } else if (rank(actor) < rank(route.access.role)) {
         expect(response.status).toBe(403)
         expect(await errorCode(response)).toBe('forbidden')
@@ -85,7 +88,7 @@ describe('before setup', () => {
     try {
       for (const route of guarded) {
         const response = await request(route, 'owner')
-        if (route.access.beforeSetup) {
+        if ('beforeSetup' in route.access && route.access.beforeSetup) {
           expect(await codeOf(response), `${route.method} ${route.path}`).not.toBe('setup_required')
         } else {
           expect(response.status, `${route.method} ${route.path}`).toBe(409)

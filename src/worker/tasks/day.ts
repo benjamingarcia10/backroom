@@ -28,7 +28,8 @@ export async function prepareToday(env: Env, now: Date): Promise<void> {
 
 export interface DayQuery {
   date: IsoDate
-  viewer: Viewer
+  /** Whose shifts decide `onShift` and `canWork`. Null for a shared device, which has none. */
+  viewer: Pick<Viewer, 'role'> & { personId: string | null }
   timeZone: string
   /** Makes the day's runs and recurring tasks first, when they do not exist yet. Only today is prepared on a read. */
   prepare: boolean
@@ -50,6 +51,20 @@ export async function loadToday(db: Database, viewer: Viewer, timeZone: string, 
   const { day, viewerShiftsDayBefore } = await readDay(db, { date, viewer, timeZone, prepare: true, now })
   const stillOnYesterday = !roleAtLeast(viewer.role, 'manager') && viewerShiftsDayBefore.some((row) => shiftDayOpen(row, now, timeZone))
   return stillOnYesterday ? loadDay(db, { date: addDays(date, -1), viewer, timeZone, prepare: false, now }) : day
+}
+
+/**
+ * Today at a shared device's own location, and nowhere else. Anyone there may
+ * try to tick, so `canWork` is true; the PIN then names the person, and the
+ * Worker applies the shift rule to them.
+ */
+export async function loadDeviceToday(db: Database, place: { locationId: string }, timeZone: string, now = new Date()): Promise<DayResponse> {
+  const date = todayIn(timeZone, now)
+  const { day } = await readDay(db, { date, viewer: { personId: null, role: 'staff' }, timeZone, prepare: true, now })
+  return {
+    ...day,
+    locations: day.locations.filter((entry) => entry.id === place.locationId).map((entry) => ({ ...entry, canWork: true })),
+  }
 }
 
 async function readDay(db: Database, query: DayQuery) {
