@@ -4,13 +4,62 @@ Staff operations for a small business, in one app that the business deploys to i
 
 Backroom replaces the shared spreadsheet that most small shops run on. It covers the schedule, time off, shift trades, hours, daily tasks, opening and closing checklists, a shift log, announcements and a handbook. Shifts sync to each employee's Google Calendar.
 
+## Deploy
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OWNER/backroom)
+
+The button copies this repository into your GitHub account, creates the database in your Cloudflare account, asks for the five secrets below and deploys. Each business gets its own deployment and owns its data.
+
+| Secret | What it is |
+| --- | --- |
+| `OWNER_EMAIL` | The Google account email of the business owner. Only this account can run the first-time setup. |
+| `GOOGLE_CLIENT_ID` | The OAuth client ID from your Google Cloud project. |
+| `GOOGLE_CLIENT_SECRET` | The OAuth client secret that belongs to the client ID. |
+| `SESSION_KEY` | A random string that signs sign-in sessions. Generate one with `openssl rand -hex 32`. |
+| `TOKEN_KEY` | A random string that encrypts the stored Google Calendar token. Generate one with `openssl rand -hex 32`. |
+
+To deploy from a terminal instead, run `npm run deploy`. It builds the app, applies the database migrations and deploys the Worker.
+
+## Run it locally
+
+You need Node.js 24 or newer.
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+npm run db:migrate:local
+npm run seed -- --fixture demo
+npm run dev
+```
+
+`npm run dev` prints a local URL. Open it to see the app. `GET /api/health` on the same address answers `{"ok":true,"migrations":1}`.
+
+The seed step is optional. It loads Maple & Finch, an invented shop with two locations and six invented people, so the app has something to show.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Runs the Worker and the app locally with live reload. |
+| `npm run build` | Builds the app and the Worker into `dist/`. |
+| `npm run lint` | Checks the code with oxlint. |
+| `npm run typecheck` | Generates the Worker's binding types and type-checks everything. |
+| `npm test` | Runs the Worker tests against a real local D1, then the command checks. |
+| `npm run e2e` | Runs the browser tests at a laptop size and a phone size. It starts its own servers and a fresh database. |
+| `npm run perf -- shell` | Measures the first load and fails when it is over budget. |
+| `npm run db:migrate:local` | Applies new migrations to the local database. |
+| `npm run db:migrate` | Applies new migrations to the deployed database. |
+| `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
+| `npm run fake-google` | Starts the local stand-in for Google sign-in and Calendar. |
+| `npm run deploy` | Builds, migrates the deployed database and deploys. |
+
 ## Status
 
-Planning. No code yet.
+In progress. The scaffold, the database core and the app shell are built.
 
 - [docs/features.md](docs/features.md) lists the first release scope.
 - [docs/architecture.md](docs/architecture.md) explains the design.
-- [docs/plan.md](docs/plan.md) is the build plan, as 12 pull requests.
+- [docs/plan.md](docs/plan.md) is the build plan, and [docs/execution.md](docs/execution.md) says how it is run.
 - [docs/retail-modules.md](docs/retail-modules.md) records the inventory, holds, store credit and cash log modules that come later.
 
 ## Design constraints
