@@ -200,3 +200,31 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 
 - Only shifts on a published week can be offered, because staff never see a draft.
 - A person on two open offers for overlapping shifts can take both. The second approval then shows the manager the double booking before it goes through.
+
+## B6. Google Calendar sync
+
+### Things only you can do
+
+- **Make the Google Cloud project and OAuth client for a real deployment.** [google-setup.md](google-setup.md) is the owner's guide, click by click. It asks for two redirect addresses: `/api/auth/google/callback` for sign-in and `/api/calendar/callback` for the calendar connection. The client must have the Google Calendar API switched on.
+- **Set the consent screen to "In production".** In "Testing", Google cancels the calendar permission after seven days and the card then asks to reconnect every week. Nothing in the app can do this for you.
+- **Expect the "Google hasn't verified this app" screen** when the owner connects. The two calendar scopes are sensitive, so an unverified private app shows it once; the owner clicks Advanced and continues. Verification by Google is not needed for one business's own team. Sign-in for staff asks only for `openid email` and shows no such screen.
+- **Check against a real Google account**, which no test here can reach. With a test business: connect, publish a week, and confirm on a phone that each person gets the share email and sees their shifts at the right local times, including a shift past midnight. Edit, move, reassign and delete a shift, and approve a trade, and watch each reach the calendar within five minutes. Delete one person's calendar in Google Calendar and press Resync. Remove the app at myaccount.google.com/permissions and confirm the card asks to reconnect, then reconnect and see the waiting changes arrive. Disconnect and confirm the app disappears from the account's permissions.
+- **Confirm two Google behaviours the fake only imitates**: that an event deleted by the app and inserted again with the same id answers 409 and comes back with an update (it does in Google's documentation), and which status Google answers for a calendar made by another account (the app treats 403, 404 and 410 alike as "gone" and makes a new one).
+
+### Choices made for you
+
+- **Changes are sent by the five-minute cron only, not from the request that made them.** The brief asked for both. On the free plan, work a request does after answering counts against that request's CPU, and the probe measured the extra send at about 6 ms on top of a save (see the report). A change reaches Google within five minutes. You could ask for the request tail back on a paid plan.
+- **Nothing is queued while Google is not connected,** so the outbox cannot grow. Connecting queues every person and every published shift from four weeks ago onwards (`SYNC_HISTORY_DAYS`). A later change to an older shift still syncs. Switching the module off pauses sending; rows wait, at most one per person and shift.
+- **Resync rebuilds everything:** it sends every event and every share again, which repairs a calendar someone deleted or changed at Google.
+- **The owner's Google account is not shared with itself.** If an owner's email is the connected account, their calendar is simply theirs.
+- **A person who leaves loses their calendar:** the app deletes it at Google. Someone invited again gets a new one.
+- **Calendar names are "Business shifts · Person"**, so the account holding them can tell them apart. Events are titled "Shift at Location", with the location's address, the business name and the shift's note in the description: only what that person already sees in the app.
+- **Connecting asks for `openid email` as well as the two calendar scopes,** only to show which account owns the calendars.
+- **Disconnecting gives the permission back to Google but leaves the calendars,** still shared and no longer updated. The guide says how to delete them. Deleting dozens of calendars in one request would not fit the free plan's limits.
+- **No unpublish exists in the app yet.** When one is added, it queues the week's shifts with `queueWeekIfChanged` after its write, and their events go away by themselves.
+- **An email cannot be changed in the app yet.** The sync handles a changed address (it unshares the old one and shares the new one), and a future edit route needs only `queuePersonIfChanged`.
+
+### Known limits
+
+- **A run that crashes just after Google makes a calendar, before the app stores its id, leaves one empty, unshared calendar** in the account. Google gives no way to choose a calendar's id, so this cannot be made idempotent; it needs a crash at that exact moment.
+- **The local CPU figures are noisy.** On this machine `/api/health` alone measured between 2 and 11 ms during the runs. The paired measurement of the outbox row is within noise of zero; the absolute save figures sit near the 8 ms line in both states.

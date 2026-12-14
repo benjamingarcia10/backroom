@@ -92,7 +92,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Write a CSV value with `csvCell` from `src/worker/schedule/hoursCsv.ts`. It quotes what needs quoting and stops a value from starting a spreadsheet formula.
 - A future clock in and clock out replaces scheduled times with actual ones inside `hoursReport`. Its callers and the page need not change.
 - The client's hours query sits under the `['schedule']` key, so every schedule change refetches it. In browser tests, `e2e/support/hours.ts` has `PERIOD`, `NEXT_PERIOD`, `openHours`, `personTotal`, `showShifts` and `minutesIn`.
-- A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status, because every refusal is JSON.
+- A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status or a redirect with a `Location`, because every refusal is JSON.
 
 ## Conflicts
 
@@ -215,8 +215,8 @@ Read this before adding to the app. Each convention names the one place to add a
 
 ## Extend the fake Google server
 
-- Add state to `State` and one entry to `routes` in `scripts/fake-google.ts`. It listens on port 5199 unless `BACKROOM_PORT_OFFSET` moves it.
-- Tests read `/_state` and POST `/_reset`.
+- Add state to `State` and one entry to `routes` in `scripts/fake-google-app.ts`. It is written against the web's `Request` and `Response`, so a Worker test runs it in-process with `useFakeGoogle()` from `test/worker/calendar-support.ts`. `scripts/fake-google.ts` puts it behind a node server, which listens on port 5199 unless `BACKROOM_PORT_OFFSET` moves it.
+- Tests read `/_state` and POST `/_reset`. POST `/_fail` with `{ status, method?, path?, times?, forMs?, reason?, retryAfter? }` makes matching Google requests fail, and `/_recover` stops it. `/_revoke` withdraws every grant, `/_expire` ends every access token, `/_delete-calendar` removes a calendar, and `/_configure` sets `declinedScopes` or `refusedAddresses`.
 - The Worker reaches it through the `GOOGLE_API_BASE` variable, which replaces every Google host. It is empty in `wrangler.jsonc`, so a deployment uses the real Google. The Worker honours it only for `127.0.0.1` or `localhost` and logs an error for any other host, because sign-in trusts whatever that host answers. `npm run dev` starts the fake when `.dev.vars` points at it.
 - Its sign-in page lists the demo people and takes any other email. No sign-in shortcut exists in the Worker.
 
@@ -251,6 +251,17 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4334, 4336), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
+
+## Google Calendar sync
+
+- `src/worker/calendar/outbox.ts` owns the sync. A change that may alter someone's calendar adds an outbox statement to its own batch: `commit` in `shifts.ts` adds `queueShiftIfChanged` or `queueWeekIfChanged` after each audit record, and the people routes add `queuePersonIfChanged`. A new path that changes a shift goes through `shifts.ts` and needs nothing more. A new path that changes a person's email, name or state adds `queuePersonIfChanged` straight after its write.
+- Each statement is `INSERT ... WHERE changes() > 0`, so it reads the statement just before it. Keep it straight after the write or its audit record, and do not put a statement that relies on `changes()` straight after it. Whether the week is published is read inside the statement, never from a value read before the batch.
+- A row is one person or shift, `(kind, subject_id)`, and says only "look again". Another change bumps `generation`. `drainOutbox(env, { now, calls })` makes Google match the schedule as it is when it runs, so a row sent twice or by two runs ends the same. It is the cron job `send calendar changes to Google`, with at most `RUN_CALLS` (40) Google calls a run. Nothing sends from a request, which keeps every save inside the free plan's CPU.
+- Nothing is queued while no account is connected. Connecting and Resync queue everyone with `queueEverything`. The module switched off pauses sending; the rows wait, one per subject at most.
+- Only a person's own row makes or deletes their calendar. A shift that finds its calendar gone queues the person and waits.
+- The event id is `eventIdFor(shiftId)`, the id's bytes in hex. `calendar_event` records where an event may exist before it is sent, so a crash leaves nothing unknown.
+- Tokens are sealed with `seal` and `unseal` from `src/worker/calendar/crypto.ts`. Never log one, put one in an audit record or send one to the browser.
+- In Worker tests, `useFakeGoogle()` replaces `fetch`, `connectDirectly(fake)` connects without the browser and `settle()` runs the outbox until it is empty. In browser tests, the fake runs beside the app; see `e2e/b6-calendar.spec.ts` for connecting through its consent page.
