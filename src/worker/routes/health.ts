@@ -1,7 +1,8 @@
 import type { HealthResponse } from '../../shared/api.ts'
 import { router } from '../app.ts'
+import { allow } from '../auth/guard.ts'
 
-export const health = router().get('/', async (c) => {
+export const health = router().get('/', allow({ public: true }), async (c) => {
   const body: HealthResponse = { ok: true, migrations: await appliedMigrations(c.env.DB) }
   return c.json(body)
 })

@@ -1,19 +1,25 @@
-import { applyD1Migrations } from 'cloudflare:test'
-import { env, exports } from 'cloudflare:workers'
+import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { call, cookieFor, migrate } from './support.ts'
 
 describe('GET /api/bootstrap', () => {
-  it('returns no business before setup and the stored one after', async () => {
-    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
-
-    const empty = await exports.default.fetch('https://backroom.test/api/bootstrap')
-    expect(await empty.json()).toEqual({ business: null, viewer: null })
+  it('returns no business before setup and the stored one after, without module ids it does not know', async () => {
+    await migrate()
+    expect(await (await call('/api/bootstrap')).json()).toEqual({
+      setup: false,
+      businessName: null,
+      viewer: null,
+      business: null,
+    })
 
     await env.DB.prepare(
       `INSERT INTO business (id, name, time_zone, modules) VALUES (1, 'Test Shop', 'UTC', '["schedule","not_a_module"]')`,
     ).run()
-    const filled = await exports.default.fetch('https://backroom.test/api/bootstrap')
+    const filled = await call('/api/bootstrap', { cookie: await cookieFor('staff') })
     expect(await filled.json()).toMatchObject({
+      setup: true,
+      businessName: 'Test Shop',
+      viewer: { role: 'staff' },
       business: { name: 'Test Shop', timeZone: 'UTC', weekStart: 1, modules: ['schedule'] },
     })
   })

@@ -1,0 +1,38 @@
+import { refuse, router } from './app.ts'
+import { guard } from './auth/guard.ts'
+import { auth } from './routes/auth.ts'
+import { bootstrap } from './routes/bootstrap.ts'
+import { health } from './routes/health.ts'
+import { people } from './routes/people.ts'
+import { settings } from './routes/settings.ts'
+import { setup } from './routes/setup.ts'
+import { workplace } from './routes/workplace.ts'
+
+/**
+ * Every API route is mounted here, one line each. The guard runs first and
+ * holds each route to the access it declared with `allow(...)`.
+ */
+export const api = router()
+  .basePath('/api')
+  .use('*', guard)
+  .route('/health', health)
+  .route('/bootstrap', bootstrap)
+  .route('/auth', auth)
+  .route('/setup', setup)
+  .route('/workplace', workplace)
+  .route('/settings', settings)
+  .route('/people', people)
+
+api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
+
+api.onError((error, c) => {
+  console.error(
+    JSON.stringify({
+      message: 'request failed',
+      method: c.req.method,
+      path: c.req.path,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
+  return refuse(c, 500, 'internal', 'Something went wrong. Try again.')
+})

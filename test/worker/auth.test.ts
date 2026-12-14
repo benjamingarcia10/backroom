@@ -1,0 +1,224 @@
+import { env } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { DEFAULT_MODULES } from '../../src/shared/modules.ts'
+import { addPerson, auditActions, call, errorCode, migrate, signIn, SESSION_COOKIE } from './support.ts'
+
+const OWNER = 'owner@example.com'
+
+const setupBody = {
+  ownerName: 'Rowan Vale',
+  business: { name: 'Test Shop', timeZone: 'America/Chicago', weekStart: 1, payPeriod: 'monthly', payPeriodAnchor: null },
+  locations: [{ name: 'Main Street', address: '', pastMidnight: false, hours: [{ weekday: 1, opens: 540, closes: 1020 }] }],
+  shiftTemplates: [{ name: 'Morning', locationId: null, starts: 540, ends: 780 }],
+  modules: DEFAULT_MODULES,
+}
+
+async function count(table: string): Promise<number> {
+  const row = await env.DB.prepare(`SELECT count(*) AS total FROM ${table}`).first<{ total: number }>()
+  return row?.total ?? 0
+}
+
+beforeAll(migrate)
+
+describe('before setup', () => {
+  it('refuses an account that is not OWNER_EMAIL and writes nothing', async () => {
+    const attempt = await signIn('stranger@example.com')
+    expect(attempt.response.status).toBe(302)
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=not_owner')
+    expect(attempt.cookie).toBeNull()
+    expect(await count('person')).toBe(0)
+    expect(await count('session')).toBe(0)
+  })
+
+  it('tells a signed-out visitor nothing but that setup has not run', async () => {
+    expect(await (await call('/api/bootstrap')).json()).toEqual({ setup: false, businessName: null, viewer: null, business: null })
+  })
+
+  it('signs the owner in, with a cookie a script cannot read and another site cannot send', async () => {
+    const attempt = await signIn(OWNER)
+    expect(attempt.response.headers.get('location')).toBe('/')
+    expect(attempt.tokenUrl).toBe('https://oauth2.googleapis.com/token')
+    const header = attempt.response.headers.getSetCookie().find((value) => value.startsWith(SESSION_COOKIE))
+    expect(header).toMatch(/HttpOnly/i)
+    expect(header).toMatch(/Secure/i)
+    expect(header).toMatch(/SameSite=Lax/i)
+    expect(header).toMatch(/Path=\//i)
+
+    const bootstrap = await (await call('/api/bootstrap', { cookie: attempt.cookie ?? '' })).json()
+    expect(bootstrap).toMatchObject({ setup: false, viewer: { email: OWNER, role: 'owner' }, business: null })
+  })
+
+  it('keeps every other route shut until the wizard has run', async () => {
+    const { cookie } = await signIn(OWNER)
+    for (const path of ['/api/people', '/api/settings', '/api/workplace']) {
+      const response = await call(path, { cookie: cookie ?? '' })
+      expect(response.status, path).toBe(409)
+      expect(await errorCode(response), path).toBe('setup_required')
+    }
+  })
+
+  it('rejects a wizard answer with a message for each wrong field', async () => {
+    const { cookie } = await signIn(OWNER)
+    const response = await call('/api/setup', {
+      method: 'POST',
+      cookie: cookie ?? '',
+      body: {
+        ...setupBody,
+        business: { ...setupBody.business, name: '  ', timeZone: 'Mars/Olympus', payPeriod: 'biweekly' },
+        locations: [{ name: '', hours: [{ weekday: 1, opens: 1020, closes: 540 }] }],
+      },
+    })
+    expect(response.status).toBe(400)
+    const body: { error: { fields: Record<string, string> } } = await response.json()
+    expect(Object.keys(body.error.fields).toSorted()).toEqual([
+      'business.name',
+      'business.payPeriodAnchor',
+      'business.timeZone',
+      'locations.0.hours.0.closes',
+      'locations.0.name',
+    ])
+    expect(await count('business')).toBe(0)
+  })
+
+  it('lets the owner finish setup once', async () => {
+    const { cookie } = await signIn(OWNER)
+    const first = await call('/api/setup', { method: 'POST', cookie: cookie ?? '', body: setupBody })
+    expect(first.status).toBe(201)
+
+    const bootstrap = await (await call('/api/bootstrap', { cookie: cookie ?? '' })).json()
+    expect(bootstrap).toMatchObject({
+      setup: true,
+      businessName: 'Test Shop',
+      viewer: { displayName: 'Rowan Vale', role: 'owner' },
+      business: { timeZone: 'America/Chicago', payPeriod: 'monthly', payPeriodAnchor: null, modules: DEFAULT_MODULES },
+    })
+    const workplace = await (await call('/api/workplace', { cookie: cookie ?? '' })).json()
+    expect(workplace).toMatchObject({
+      locations: [{ name: 'Main Street', address: null, hours: [{ weekday: 1, opens: 540, closes: 1020 }] }],
+      shiftTemplates: [{ name: 'Morning', starts: 540, ends: 780 }],
+    })
+    expect(await auditActions()).toContain('business.set_up')
+
+    const second = await call('/api/setup', { method: 'POST', cookie: cookie ?? '', body: setupBody })
+    expect(second.status).toBe(409)
+    expect(await errorCode(second)).toBe('already_set_up')
+    expect(await count('location')).toBe(1)
+  })
+})
+
+describe('after setup', () => {
+  it('shows a signed-out visitor the business name and nothing else', async () => {
+    expect(await (await call('/api/bootstrap')).json()).toEqual({
+      setup: true,
+      businessName: 'Test Shop',
+      viewer: null,
+      business: null,
+    })
+    for (const path of ['/api/people', '/api/settings', '/api/workplace']) {
+      const response = await call(path)
+      expect(response.status, path).toBe(401)
+      expect(await response.json(), path).toEqual({ error: { code: 'signed_out', message: 'Sign in to continue.' } })
+    }
+  })
+
+  it('refuses an email nobody invited, sets no cookie and writes no row', async () => {
+    const people = await count('person')
+    const attempt = await signIn('stranger@example.com')
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=not_invited')
+    expect(attempt.response.headers.getSetCookie().some((value) => value.startsWith(SESSION_COOKIE))).toBe(false)
+    expect(await count('person')).toBe(people)
+  })
+
+  it('no longer treats OWNER_EMAIL as special once people exist', async () => {
+    await env.DB.prepare("UPDATE person SET state = 'removed' WHERE email = ?").bind(OWNER).run()
+    expect((await signIn(OWNER)).response.headers.get('location')).toBe('/sign-in?error=not_invited')
+    await env.DB.prepare("UPDATE person SET state = 'active' WHERE email = ?").bind(OWNER).run()
+  })
+
+  it('makes an invited person active on their first sign-in, whatever case Google reports', async () => {
+    const id = await addPerson('newhire@example.com', 'staff', 'invited')
+    const attempt = await signIn('NewHire@Example.com')
+    expect(attempt.cookie).not.toBeNull()
+    const row = await env.DB.prepare('SELECT state FROM person WHERE id = ?').bind(id).first<{ state: string }>()
+    expect(row?.state).toBe('active')
+    expect(await auditActions()).toContain('person.joined')
+  })
+
+  it('refuses a removed person', async () => {
+    await addPerson('gone@example.com', 'staff', 'removed')
+    expect((await signIn('gone@example.com')).response.headers.get('location')).toBe('/sign-in?error=not_invited')
+  })
+
+  it('ends a session at its expiry time', async () => {
+    const { cookie } = await signIn(OWNER)
+    expect((await call('/api/people', { cookie: cookie ?? '' })).status).toBe(200)
+
+    await env.DB.prepare("UPDATE session SET expires_at = '2020-01-01T00:00:00.000Z'").run()
+    const expired = await call('/api/people', { cookie: cookie ?? '' })
+    expect(expired.status).toBe(401)
+    expect((await (await call('/api/bootstrap', { cookie: cookie ?? '' })).json()) as object).toMatchObject({ viewer: null })
+  })
+
+  it('gives a session in its second half a fresh thirty days', async () => {
+    const { cookie } = await signIn(OWNER)
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    await env.DB.prepare('UPDATE session SET expires_at = ? WHERE expires_at > ?').bind(soon, new Date().toISOString()).run()
+
+    const response = await call('/api/people', { cookie: cookie ?? '' })
+    expect(response.status).toBe(200)
+    expect(response.headers.getSetCookie().some((value) => value.startsWith(SESSION_COOKIE))).toBe(true)
+    const row = await env.DB.prepare('SELECT max(expires_at) AS latest FROM session').first<{ latest: string }>()
+    expect(new Date(row?.latest ?? 0).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000)
+  })
+
+  it('signs out by deleting the session, so the old cookie stops working', async () => {
+    const { cookie } = await signIn(OWNER)
+    const out = await call('/api/auth/sign-out', { method: 'POST', cookie: cookie ?? '' })
+    expect(out.status).toBe(200)
+    expect((await call('/api/people', { cookie: cookie ?? '' })).status).toBe(401)
+  })
+})
+
+describe('a sign-in that does not add up', () => {
+  it.each([
+    ['a state that is not the one this browser started with', { tamperState: true }, 'expired'],
+    ['a token minted for another sign-in attempt', { claims: { nonce: 'someone-elses' } }, 'google'],
+    ['a token minted for another app', { claims: { aud: 'another-client' } }, 'google'],
+    ['a token from another issuer', { claims: { iss: 'https://accounts.example.com' } }, 'google'],
+    ['a token that has expired', { claims: { exp: 1 } }, 'google'],
+    ['an email Google has not verified', { claims: { email_verified: false } }, 'google'],
+  ] as const)('is refused: %s', async (_name, options, error) => {
+    const attempt = await signIn(OWNER, options)
+    expect(attempt.response.headers.get('location')).toBe(`/sign-in?error=${error}`)
+    expect(attempt.cookie).toBeNull()
+  })
+
+  it('is refused when the browser brings no pending sign-in at all', async () => {
+    const response = await call('/api/auth/google/callback?code=x&state=y')
+    expect(response.headers.get('location')).toBe('/sign-in?error=expired')
+  })
+
+  it('returns only to a path on this site', async () => {
+    expect((await signIn(OWNER, { returnTo: '/schedule?week=2026-12-14' })).response.headers.get('location')).toBe(
+      '/schedule?week=2026-12-14',
+    )
+    for (const elsewhere of ['//evil.example', 'https://evil.example', '/\\evil.example']) {
+      expect((await signIn(OWNER, { returnTo: elsewhere })).response.headers.get('location'), elsewhere).toBe('/')
+    }
+  })
+})
+
+describe('requests from another site', () => {
+  it('cannot change anything, even with a valid session cookie', async () => {
+    const { cookie } = await signIn(OWNER)
+    const body = { displayName: 'Injected', email: 'injected@example.com', role: 'owner' }
+
+    for (const origin of [null, 'https://evil.example', 'http://backroom.test']) {
+      const response = await call('/api/people', { method: 'POST', cookie: cookie ?? '', body, origin })
+      expect(response.status, String(origin)).toBe(403)
+      expect(await errorCode(response), String(origin)).toBe('cross_site')
+    }
+    const people: { people: Array<{ email: string }> } = await (await call('/api/people', { cookie: cookie ?? '' })).json()
+    expect(people.people.map((row) => row.email)).not.toContain('injected@example.com')
+  })
+})

@@ -1,0 +1,172 @@
+/**
+ * The shape of every request body. The Worker parses a body with these at the
+ * route, and a form checks itself with the same schema before it sends, so a
+ * person sees the same message whichever side catches the mistake. Each
+ * message says what to do, because it is shown under the field as written.
+ */
+import { z } from 'zod'
+import { PAY_PERIODS, ROLES } from './domain.ts'
+import { MODULES } from './modules.ts'
+import { payPeriodNeedsAnchor } from './payPeriod.ts'
+import { isIsoDate, isValidTimeZone } from './time.ts'
+
+const minutes = z.number().int().min(0).max(1439)
+const weekday = z.number().int().min(0).max(6)
+const isoDate = (message: string) => z.string().refine(isIsoDate, message)
+
+const text = (empty: string, max = 80) =>
+  z
+    .string()
+    .trim()
+    .min(1, empty)
+    .max(max, `Keep this under ${max} characters.`)
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Keep this under ${max} characters.`)
+    .nullish()
+    .transform((value) => value || null)
+
+const idOrEverywhere = z
+  .string()
+  .nullish()
+  .transform((value) => value || null)
+
+export const businessSchema = z
+  .object({
+    name: text('Enter the name of your business.'),
+    timeZone: z.string().refine(isValidTimeZone, 'Choose a time zone from the list.'),
+    weekStart: weekday,
+    payPeriod: z.enum(PAY_PERIODS),
+    payPeriodAnchor: isoDate('Choose the first day of a pay period.').nullish().transform((value) => value ?? null),
+  })
+  .superRefine((value, context) => {
+    if (payPeriodNeedsAnchor(value.payPeriod) && !value.payPeriodAnchor) {
+      context.addIssue({ code: 'custom', path: ['payPeriodAnchor'], message: 'Choose the first day of a pay period.' })
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    payPeriodAnchor: payPeriodNeedsAnchor(value.payPeriod) ? value.payPeriodAnchor : null,
+  }))
+
+export const locationSchema = z
+  .object({
+    name: text('Give this location a name.'),
+    address: optionalText(200),
+    /** Lets a closing time sit below the opening time, for a place that closes after midnight. */
+    pastMidnight: z.boolean().default(false),
+    /** One entry per open weekday. A weekday with no entry is closed. */
+    hours: z.array(z.object({ weekday, opens: minutes, closes: minutes })).max(7),
+  })
+  .superRefine((value, context) => {
+    const seen = new Set<number>()
+    value.hours.forEach((day, index) => {
+      if (seen.has(day.weekday)) {
+        context.addIssue({ code: 'custom', path: ['hours', index, 'opens'], message: 'This weekday is listed twice.' })
+      }
+      seen.add(day.weekday)
+      if (day.closes === day.opens) {
+        context.addIssue({
+          code: 'custom',
+          path: ['hours', index, 'closes'],
+          message: 'Closing time must differ from opening time.',
+        })
+      } else if (day.closes < day.opens && !value.pastMidnight) {
+        context.addIssue({
+          code: 'custom',
+          path: ['hours', index, 'closes'],
+          message: 'Closing time must be after opening time. Turn on "Open past midnight" if this is right.',
+        })
+      }
+    })
+  })
+
+export const shiftTemplateSchema = z
+  .object({
+    name: text('Give this shift a name.', 40),
+    locationId: idOrEverywhere,
+    starts: minutes,
+    ends: minutes,
+  })
+  .superRefine((value, context) => {
+    if (value.starts === value.ends) {
+      context.addIssue({ code: 'custom', path: ['ends'], message: 'End time must differ from start time.' })
+    }
+  })
+
+export const specialDaySchema = z
+  .object({
+    date: isoDate('Choose a date.'),
+    label: text('Say what the day is, such as "Holiday hours".', 60),
+    locationId: idOrEverywhere,
+    closed: z.boolean(),
+    opens: minutes.nullish().transform((value) => value ?? null),
+    closes: minutes.nullish().transform((value) => value ?? null),
+  })
+  .superRefine((value, context) => {
+    if (value.closed) return
+    if (value.opens === null) context.addIssue({ code: 'custom', path: ['opens'], message: 'Enter an opening time.' })
+    if (value.closes === null) context.addIssue({ code: 'custom', path: ['closes'], message: 'Enter a closing time.' })
+    if (value.opens !== null && value.opens === value.closes) {
+      context.addIssue({ code: 'custom', path: ['closes'], message: 'Closing time must differ from opening time.' })
+    }
+  })
+  .transform((value) => (value.closed ? { ...value, opens: null, closes: null } : value))
+
+export const modulesSchema = z.object({ modules: z.array(z.enum(MODULES)) })
+
+export const setupSchema = z.object({
+  ownerName: text('Enter your name.'),
+  business: businessSchema,
+  locations: z.array(locationSchema).min(1, 'Add at least one location.').max(20),
+  shiftTemplates: z.array(shiftTemplateSchema).max(20),
+  modules: z.array(z.enum(MODULES)),
+})
+
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'Enter their email address.')
+  .max(254, 'That email address is too long.')
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a full email address, such as name@example.com.')
+
+export const inviteSchema = z.object({
+  displayName: text('Enter their name.'),
+  email,
+  role: z.enum(ROLES),
+})
+
+export const personUpdateSchema = z
+  .object({
+    displayName: text('Enter their name.').optional(),
+    role: z.enum(ROLES).optional(),
+  })
+  .refine((value) => value.displayName !== undefined || value.role !== undefined, 'Nothing to change.')
+
+export type BusinessInput = z.infer<typeof businessSchema>
+export type LocationInput = z.infer<typeof locationSchema>
+export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
+export type SpecialDayInput = z.infer<typeof specialDaySchema>
+export type SetupInput = z.infer<typeof setupSchema>
+export type InviteInput = z.infer<typeof inviteSchema>
+export type PersonUpdateInput = z.infer<typeof personUpdateSchema>
+
+/** What a form holds before it is parsed: the same fields, with optional ones still optional. */
+export type BusinessDraft = z.input<typeof businessSchema>
+export type LocationDraft = z.input<typeof locationSchema>
+export type ShiftTemplateDraft = z.input<typeof shiftTemplateSchema>
+export type SpecialDayDraft = z.input<typeof specialDaySchema>
+export type SetupDraft = z.input<typeof setupSchema>
+
+export type FieldErrors = Record<string, string>
+
+/** Zod issues as one message per field, keyed by the dotted path, such as `locations.0.hours.2.closes`. */
+export function fieldErrors(error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> }): FieldErrors {
+  const fields: FieldErrors = {}
+  for (const issue of error.issues) fields[issue.path.join('.')] ??= issue.message
+  return fields
+}

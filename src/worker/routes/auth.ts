@@ -1,0 +1,121 @@
+import { eq } from 'drizzle-orm'
+import type { Context } from 'hono'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { z } from 'zod'
+import { router, type AppEnv } from '../app.ts'
+import { audit } from '../audit.ts'
+import { base64Url, fromBase64Url } from '../auth/encoding.ts'
+import { beginSignIn, completeSignIn } from '../auth/google.ts'
+import { allow } from '../auth/guard.ts'
+import { createSession, endSession } from '../auth/session.ts'
+import { database } from '../db/client.ts'
+import { business, person } from '../db/schema.ts'
+import { nextPersonState } from '../people/state.ts'
+
+const PENDING_COOKIE = 'backroom_signin'
+const PENDING_SECONDS = 600
+
+const pendingSchema = z.object({
+  state: z.string(),
+  verifier: z.string(),
+  nonce: z.string(),
+  returnTo: z.string(),
+})
+
+/** Why a sign-in ended on the sign-in page. The page turns each into a sentence. */
+export type SignInError = 'cancelled' | 'expired' | 'google' | 'not_owner' | 'not_invited'
+
+function callbackUrl(c: Context): string {
+  return `${new URL(c.req.url).origin}/api/auth/google/callback`
+}
+
+/** Only a path on this site, so the sign-in link cannot be used to send someone elsewhere. */
+function safeReturnPath(value: string | undefined): string {
+  return value && /^\/(?![/\\])/.test(value) ? value : '/'
+}
+
+function pendingCookieOptions(c: Context) {
+  return {
+    path: '/api/auth',
+    httpOnly: true,
+    secure: new URL(c.req.url).protocol === 'https:',
+    // Lax, because the browser arrives at the callback from Google's site.
+    sameSite: 'Lax',
+  } as const
+}
+
+function backToSignIn(c: Context, error: SignInError) {
+  return c.redirect(`/sign-in?error=${error}`, 302)
+}
+
+function nameFromEmail(email: string): string {
+  const local = email.split('@')[0] ?? email
+  return local.charAt(0).toUpperCase() + local.slice(1)
+}
+
+async function personFor(c: Context<AppEnv>, email: string): Promise<{ personId: string } | { error: SignInError }> {
+  const db = database(c.env)
+  const [businesses, people] = await db.batch([
+    db.select({ id: business.id }).from(business),
+    db.select().from(person).where(eq(person.email, email)),
+  ])
+  const existing = people[0]
+
+  if (businesses.length === 0) {
+    // Before setup the deployment belongs to nobody, and only the named owner may claim it.
+    if (email !== c.env.OWNER_EMAIL.trim().toLowerCase()) return { error: 'not_owner' }
+    if (existing) return { personId: existing.id }
+    const id = crypto.randomUUID()
+    await db.insert(person).values({ id, email, displayName: nameFromEmail(email), role: 'owner', state: 'active' })
+    return { personId: id }
+  }
+
+  const next = existing && nextPersonState(existing.state, 'sign_in')
+  if (!existing || !next) return { error: 'not_invited' }
+  if (next !== existing.state) {
+    await db.batch([
+      db.update(person).set({ state: next, updatedAt: new Date().toISOString() }).where(eq(person.id, existing.id)),
+      audit(db, { personId: existing.id }, { action: 'person.joined', entity: 'person', entityId: existing.id }),
+    ])
+  }
+  return { personId: existing.id }
+}
+
+export const auth = router()
+  .get('/google/start', allow({ public: true }), async (c) => {
+    const { url, pending } = await beginSignIn(c.env, callbackUrl(c))
+    const value = base64Url(
+      new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnPath(c.req.query('return')) })),
+    )
+    setCookie(c, PENDING_COOKIE, value, { ...pendingCookieOptions(c), maxAge: PENDING_SECONDS })
+    return c.redirect(url, 302)
+  })
+  .get('/google/callback', allow({ public: true }), async (c) => {
+    const cookie = getCookie(c, PENDING_COOKIE)
+    deleteCookie(c, PENDING_COOKIE, pendingCookieOptions(c))
+
+    let pending: z.infer<typeof pendingSchema>
+    try {
+      pending = pendingSchema.parse(JSON.parse(fromBase64Url(cookie ?? '')))
+    } catch {
+      return backToSignIn(c, 'expired')
+    }
+    if (c.req.query('error')) return backToSignIn(c, 'cancelled')
+    const code = c.req.query('code')
+    if (!code || c.req.query('state') !== pending.state) return backToSignIn(c, 'expired')
+
+    const result = await completeSignIn(c.env, { code, redirectUri: callbackUrl(c), pending })
+    if (!result.ok) {
+      console.error(JSON.stringify({ message: 'google sign-in failed', reason: result.reason }))
+      return backToSignIn(c, 'google')
+    }
+
+    const found = await personFor(c, result.email)
+    if ('error' in found) return backToSignIn(c, found.error)
+    await createSession(c, found.personId)
+    return c.redirect(pending.returnTo, 302)
+  })
+  .post('/sign-out', allow({ public: true }), async (c) => {
+    await endSession(c)
+    return c.json({ ok: true })
+  })

@@ -1,22 +1,27 @@
-import type { BootstrapResponse } from '../../shared/api.ts'
-import { isModuleId } from '../../shared/domain.ts'
-import { router } from '../app.ts'
-import { database } from '../db/client.ts'
-import { business } from '../db/schema.ts'
+import type { BootstrapResponse, BusinessSummary } from '../../shared/api.ts'
+import { isModuleId } from '../../shared/modules.ts'
+import { router, type BusinessRow } from '../app.ts'
+import { allow } from '../auth/guard.ts'
+import { readSession } from '../auth/session.ts'
 
-export const bootstrap = router().get('/', async (c) => {
-  const row = await database(c.env).select().from(business).get()
+export function businessSummary(row: BusinessRow): BusinessSummary {
+  return {
+    name: row.name,
+    timeZone: row.timeZone,
+    weekStart: row.weekStart,
+    payPeriod: row.payPeriod,
+    payPeriodAnchor: row.payPeriodAnchor,
+    modules: row.modules.filter(isModuleId),
+  }
+}
+
+export const bootstrap = router().get('/', allow({ public: true }), async (c) => {
+  const { viewer, business } = await readSession(c)
   const body: BootstrapResponse = {
-    business: row
-      ? {
-          name: row.name,
-          timeZone: row.timeZone,
-          weekStart: row.weekStart,
-          payPeriod: row.payPeriod,
-          modules: row.modules.filter(isModuleId),
-        }
-      : null,
-    viewer: null,
+    setup: business !== null,
+    businessName: business?.name ?? null,
+    viewer,
+    business: viewer && business ? businessSummary(business) : null,
   }
   return c.json(body)
 })
