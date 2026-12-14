@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,7 +6,8 @@ import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 import { repoRoot, spawnNode, stopTree, waitForHttp, wrangler } from '../../scripts/lib/run.ts'
 
-const exec = promisify(execFile)
+const run = promisify(exec)
+const runFile = promisify(execFile)
 const PORT = 4337
 
 // CI already runs on a fresh clone, and installing a second copy there would only repeat it.
@@ -21,10 +22,9 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
 
   it('reaches a rendered shell with npm ci, db:migrate:local and dev', async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'backroom-clone-'))
-    await exec('git', ['clone', '--quiet', '--no-hardlinks', repoRoot, folder])
+    await runFile('git', ['clone', '--quiet', '--no-hardlinks', repoRoot, folder])
 
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-    await exec(npm, ['ci', '--no-audit', '--no-fund'], { cwd: folder, shell: process.platform === 'win32' })
+    await run('npm ci --no-audit --no-fund', { cwd: folder })
 
     const migrate = await wrangler(['d1', 'migrations', 'apply', 'DB', '--local'], { cwd: folder })
     expect(migrate.code, migrate.output).toBe(0)
