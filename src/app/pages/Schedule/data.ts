@@ -38,8 +38,9 @@ export function useWeek(locationId: string, weekStart: IsoDate) {
   return useQuery(weekQuery(locationId, weekStart))
 }
 
-export function useMyShifts() {
-  return useQuery({ queryKey: myShiftsKey, queryFn: () => api<MyShiftsResponse>('/schedule/mine') })
+/** The signed-in person's published shifts from today on. Pass false while the schedule module is off. */
+export function useMyShifts(enabled = true) {
+  return useQuery({ queryKey: myShiftsKey, queryFn: () => api<MyShiftsResponse>('/schedule/mine'), enabled })
 }
 
 /** True while any schedule change is on its way to the server. */

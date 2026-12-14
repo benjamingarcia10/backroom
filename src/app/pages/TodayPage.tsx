@@ -1,18 +1,25 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, ListChecks, Megaphone } from 'lucide-react'
-import type { LocationSummary, SpecialDaySummary, WorkplaceResponse } from '../../shared/api.ts'
-import { formatDate, formatDateRange, formatTimeRange, todayIn, weekOf, weekdayOf, type IsoDate } from '../../shared/time.ts'
-import { api } from '../lib/api.ts'
+import type { LocationSummary, MyShift, SpecialDaySummary } from '../../shared/api.ts'
+import { shiftMinutes, specialDayFor } from '../../shared/schedule.ts'
+import {
+  formatDate,
+  formatDateRange,
+  formatDuration,
+  formatTimeRange,
+  todayIn,
+  weekOf,
+  weekdayOf,
+  type IsoDate,
+} from '../../shared/time.ts'
 import { useSession } from '../lib/bootstrap.ts'
 import { Badge, Card, EmptyState, List, ListRow, PageHeader, Skeleton } from '../ui/index.ts'
+import { useMyShifts, useWorkplace } from './Schedule/data.ts'
 import styles from './TodayPage.module.css'
 
 /** Today's hours for one location: a special day wins over the usual hours, and its own entry wins over "every location". */
 function hoursToday(location: LocationSummary, today: IsoDate, specialDays: SpecialDaySummary[]) {
-  const special =
-    specialDays.find((day) => day.date === today && day.locationId === location.id) ??
-    specialDays.find((day) => day.date === today && day.locationId === null)
+  const special = specialDayFor(today, location.id, specialDays)
   if (special) return { label: special.label, opens: special.opens, closes: special.closes }
   const usual = location.hours.find((day) => day.weekday === weekdayOf(today))
   return { label: null, opens: usual?.opens ?? null, closes: usual?.closes ?? null }
@@ -23,7 +30,14 @@ export default function TodayPage() {
   const [now] = useState(() => new Date())
   const today = todayIn(business.timeZone, now)
   const week = weekOf(today, business.weekStart)
-  const workplace = useQuery({ queryKey: ['workplace'], queryFn: () => api<WorkplaceResponse>('/workplace') })
+  const workplace = useWorkplace()
+  const scheduled = business.modules.includes('schedule')
+  const mine = useMyShifts(scheduled)
+  const shifts = mine.data?.shifts ?? []
+  const todays = shifts.filter((shift) => shift.date === today)
+  const next = shifts.find((shift) => shift.date > today)
+  const place = (shift: MyShift) =>
+    (workplace.data?.locations.length ?? 0) > 1 ? workplace.data?.locations.find((location) => location.id === shift.locationId)?.name : undefined
 
   return (
     <>
@@ -39,10 +53,25 @@ export default function TodayPage() {
         }
       />
       <div className={styles.grid}>
-        <Card title="Your shift">
-          <EmptyState icon={<CalendarDays />} title="No shift today">
-            Your shifts appear here once the schedule is published.
-          </EmptyState>
+        <Card title="Your shift" flush={todays.length > 0}>
+          {todays.length > 0 ? (
+            <List label="Your shifts today">
+              {todays.map((shift) => (
+                <ListRow
+                  key={shift.id}
+                  title={formatTimeRange(shift.starts, shift.ends)}
+                  detail={[place(shift), shift.note].filter(Boolean).join(' · ') || undefined}
+                  trailing={formatDuration(shiftMinutes(shift, business.timeZone))}
+                />
+              ))}
+            </List>
+          ) : (
+            <EmptyState icon={<CalendarDays />} title="No shift today">
+              {next
+                ? `Your next shift is ${formatDate(next.date, 'full')}, ${formatTimeRange(next.starts, next.ends)}.`
+                : 'Your shifts appear here once the schedule is published.'}
+            </EmptyState>
+          )}
         </Card>
         <Card title="Tasks">
           <EmptyState icon={<ListChecks />} title="Nothing to do yet">
