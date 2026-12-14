@@ -373,3 +373,9 @@
 .notSaved .retry {
   min-height: 2.75rem;
 }
+
+/* Waiting and saving are not faults, so they use the ordinary text colour, never the danger colour. */
+.notSaved[data-phase='waiting'],
+.notSaved[data-phase='saving'] {
+  color: var(--color-text-muted);
+}

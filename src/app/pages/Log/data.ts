@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import type {
   LogDayResponse,
   LogEntrySaved,
@@ -41,7 +42,8 @@ export function useLogTrend(range: { fieldId: string; from: IsoDate; to: IsoDate
 /** Writes reach the Worker one at a time, so a later answer never lands under an earlier one. */
 const ENTRY_WRITES = { id: 'log-entries' }
 
-const sameSlot = (entry: LogEntryView, input: { fieldId: string; locationId: string }) => entry.fieldId === input.fieldId && entry.locationId === input.locationId
+const sameSlot = (entry: LogEntryView, input: { fieldId: string; locationId: string }) =>
+  entry.fieldId === input.fieldId && entry.locationId === input.locationId
 
 /** Puts an entry, or its absence, into Today's cached log. */
 function placeEntry(log: LogTodayResponse | undefined, input: { fieldId: string; locationId: string }, entry: LogEntryView | null) {
@@ -50,18 +52,34 @@ function placeEntry(log: LogTodayResponse | undefined, input: { fieldId: string;
   return { ...log, entries: entry ? [...others, entry] : others }
 }
 
+/** How a write ended. It is reported for every write, even when a newer one has since been made. */
+export type WriteOutcome = { ok: true; entry: LogEntryView | null } | { ok: false; failure: unknown }
+
+export interface LogWrites {
+  saved?: (input: LogEntryInput, outcome: WriteOutcome) => void
+  stamped?: (input: LogStampInput, outcome: WriteOutcome) => void
+}
+
 /**
  * Saves and taps on Today. A tap on a times field shows at once and is taken
  * back if the Worker refuses it. A saved value replaces the cached one.
  */
-export function useLogEntryChanges() {
+export function useLogEntryChanges(writes?: LogWrites) {
   const queryClient = useQueryClient()
+  const watching = useRef(writes)
+  useEffect(() => {
+    watching.current = writes
+  })
   const settle = () => void queryClient.invalidateQueries({ queryKey: [LOG, 'day'] })
 
   const save = useMutation({
     scope: ENTRY_WRITES,
     mutationFn: (input: LogEntryInput) => api<LogEntrySaved>('/log/entries', { method: 'PUT', body: input }),
-    onSuccess: ({ entry }, input) => queryClient.setQueryData<LogTodayResponse>(logTodayKey, (log) => placeEntry(log, input, entry)),
+    onSuccess: ({ entry }, input) => {
+      queryClient.setQueryData<LogTodayResponse>(logTodayKey, (log) => placeEntry(log, input, entry))
+      watching.current?.saved?.(input, { ok: true, entry })
+    },
+    onError: (failure, input) => watching.current?.saved?.(input, { ok: false, failure }),
     onSettled: settle,
   })
 
@@ -85,8 +103,14 @@ export function useLogEntryChanges() {
       queryClient.setQueryData<LogTodayResponse>(logTodayKey, (log) => placeEntry(log, input, shown))
       return { before }
     },
-    onError: (_error, _input, context) => queryClient.setQueryData(logTodayKey, context?.before),
-    onSuccess: ({ entry }, input) => queryClient.setQueryData<LogTodayResponse>(logTodayKey, (log) => placeEntry(log, input, entry)),
+    onError: (failure, input, context) => {
+      queryClient.setQueryData(logTodayKey, context?.before)
+      watching.current?.stamped?.(input, { ok: false, failure })
+    },
+    onSuccess: ({ entry }, input) => {
+      queryClient.setQueryData<LogTodayResponse>(logTodayKey, (log) => placeEntry(log, input, entry))
+      watching.current?.stamped?.(input, { ok: true, entry })
+    },
     onSettled: settle,
   })
 
@@ -100,11 +124,13 @@ export function useLogFieldChanges() {
   return {
     add: useMutation({ mutationFn: (input: LogFieldInput) => api<LogFieldSaved>('/log/fields', { method: 'POST', body: input }), onSuccess }),
     update: useMutation({
-      mutationFn: ({ id, input }: { id: string; input: LogFieldUpdateInput }) => api<LogFieldSaved>(`/log/fields/${id}`, { method: 'PUT', body: input }),
+      mutationFn: ({ id, input }: { id: string; input: LogFieldUpdateInput }) =>
+        api<LogFieldSaved>(`/log/fields/${id}`, { method: 'PUT', body: input }),
       onSuccess,
     }),
     archive: useMutation({
-      mutationFn: ({ id, archived }: { id: string; archived: boolean }) => api<LogFieldSaved>(`/log/fields/${id}/archived`, { method: 'PUT', body: { archived } }),
+      mutationFn: ({ id, archived }: { id: string; archived: boolean }) =>
+        api<LogFieldSaved>(`/log/fields/${id}/archived`, { method: 'PUT', body: { archived } }),
       onSuccess,
     }),
     reorder: useMutation({
