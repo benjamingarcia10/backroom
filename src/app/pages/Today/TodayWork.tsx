@@ -1,7 +1,8 @@
-import { ClipboardList, Eye, ListChecks, Plus } from 'lucide-react'
+import { ClipboardList, Eye, ListChecks, Moon, Plus } from 'lucide-react'
 import { Link } from 'react-router'
 import type { DayResponse, TaskView } from '../../../shared/api.ts'
-import { roleAtLeast } from '../../../shared/domain.ts'
+import { roleAtLeast, WORK_GRACE_MINUTES } from '../../../shared/domain.ts'
+import { formatDuration } from '../../../shared/time.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import { useSheet } from '../../lib/useSheet.ts'
 import { Button, Card, EmptyState, Skeleton, useToast } from '../../ui/index.ts'
@@ -62,6 +63,14 @@ export function TodayWork() {
 
   return (
     <>
+      {data.date !== data.today && (
+        <aside className={styles.notice} data-testid="late-shift-notice">
+          <Moon aria-hidden="true" />
+          <p>
+            <strong>Your shift from yesterday is still open.</strong> These are yesterday’s checklists and tasks. You can tick them off until {formatDuration(WORK_GRACE_MINUTES)} after your shift ends.
+          </p>
+        </aside>
+      )}
       {readOnly && (
         <aside className={styles.notice} data-testid="read-only-notice">
           <Eye aria-hidden="true" />

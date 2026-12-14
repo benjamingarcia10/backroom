@@ -12,7 +12,7 @@ import { actingPerson } from '../auth/acting.ts'
 import { allow } from '../auth/guard.ts'
 import { database } from '../db/client.ts'
 import { addTemplate, loadTemplates, removeTemplate, tickItem, updateTemplate } from '../tasks/checklist.ts'
-import { loadDay } from '../tasks/day.ts'
+import { loadDay, loadToday } from '../tasks/day.ts'
 import type { Refusal } from '../tasks/outcome.ts'
 import { addRecurring, addTask, loadRecurring, removeRecurring, removeTask, setTaskDone } from '../tasks/recurring.ts'
 import { body } from '../validate.ts'
@@ -25,8 +25,7 @@ const refusal = (c: Context, { status, code, message, fields }: Refusal) => refu
 
 export const tasks = router()
   .get('/today', staff, async (c) => {
-    const { timeZone } = c.var.business
-    return c.json(await loadDay(database(c.env), { date: todayIn(timeZone), viewer: c.var.viewer, timeZone, prepare: true }))
+    return c.json(await loadToday(database(c.env), c.var.viewer, c.var.business.timeZone))
   })
   .get('/day', manager, async (c) => {
     const date = c.req.query('date')
@@ -36,8 +35,8 @@ export const tasks = router()
   })
 
   .put('/checklist-items/:id', staff, body(doneSchema), async (c) => {
-    const today = todayIn(c.var.business.timeZone)
-    const outcome = await tickItem(database(c.env), actingPerson(c), today, c.req.param('id'), c.req.valid('json').done)
+    const clock = { now: new Date(), timeZone: c.var.business.timeZone }
+    const outcome = await tickItem(database(c.env), actingPerson(c), clock, c.req.param('id'), c.req.valid('json').done)
     if (!outcome.ok) return refusal(c, outcome.refusal)
     const response: ChecklistItemTicked = { item: outcome.value }
     return c.json(response)
@@ -80,8 +79,8 @@ export const tasks = router()
     return c.json(response, 201)
   })
   .put('/:id', staff, body(doneSchema), async (c) => {
-    const today = todayIn(c.var.business.timeZone)
-    const outcome = await setTaskDone(database(c.env), actingPerson(c), today, c.req.param('id'), c.req.valid('json').done)
+    const clock = { now: new Date(), timeZone: c.var.business.timeZone }
+    const outcome = await setTaskDone(database(c.env), actingPerson(c), clock, c.req.param('id'), c.req.valid('json').done)
     if (!outcome.ok) return refusal(c, outcome.refusal)
     const response: TaskSaved = { task: outcome.value }
     return c.json(response)

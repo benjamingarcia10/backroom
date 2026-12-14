@@ -1,8 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { Viewer } from '../../shared/api.ts'
-import { roleAtLeast } from '../../shared/domain.ts'
-import { mayWorkOn } from '../../shared/tasks.ts'
-import type { IsoDate } from '../../shared/time.ts'
+import { mayWorkOn, roleAtLeast, WORK_GRACE_MINUTES } from '../../shared/domain.ts'
+import { formatDuration, todayIn, type IsoDate } from '../../shared/time.ts'
 import type { Database } from '../db/client.ts'
 import { scheduleWeek, shift } from '../db/schema.ts'
 
@@ -25,25 +24,29 @@ export const refused = (status: Refusal['status'], code: string, message: string
 export const NOT_ON_SHIFT = refused(
   403,
   'not_on_shift',
-  'Only people on shift here today can tick this off. A manager can tick it for any day.',
+  `Only people on shift here that day can tick this off, until ${formatDuration(WORK_GRACE_MINUTES)} after their shift ends. A manager can tick it for any day.`,
 )
 
-/** Whether the actor has a published shift at the location on the date. */
-export async function scheduledAt(db: Database, personId: string, locationId: string, date: IsoDate): Promise<boolean> {
-  const row = await db
-    .select({ id: shift.id })
+/** The moment a request is handled, and the business time zone that gives it a date. */
+export interface Clock {
+  now: Date
+  timeZone: string
+}
+
+/** The actor's published shifts at the location on the date. */
+function shiftsAt(db: Database, personId: string, locationId: string, date: IsoDate) {
+  return db
+    .select({ date: shift.date, starts: shift.starts, ends: shift.ends })
     .from(shift)
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
     .where(and(eq(shift.personId, personId), eq(shift.date, date), eq(scheduleWeek.locationId, locationId), eq(scheduleWeek.state, 'published')))
-    .limit(1)
-    .get()
-  return Boolean(row)
+    .all()
 }
 
 /** Applies the one rule for who may tick or complete something at a place on a day. */
-export async function mayWork(db: Database, actor: Viewer, place: { locationId: string; date: IsoDate }, today: IsoDate): Promise<boolean> {
+export async function mayWork(db: Database, actor: Viewer, place: { locationId: string; date: IsoDate }, clock: Clock): Promise<boolean> {
   // The shift lookup is skipped where its answer cannot change the outcome.
-  const scheduledThere =
-    !roleAtLeast(actor.role, 'manager') && place.date === today && (await scheduledAt(db, actor.personId, place.locationId, place.date))
-  return mayWorkOn({ role: actor.role, scheduledThere }, place.date, today)
+  const lookUp = !roleAtLeast(actor.role, 'manager') && place.date <= todayIn(clock.timeZone, clock.now)
+  const shiftsThere = lookUp ? await shiftsAt(db, actor.personId, place.locationId, place.date) : []
+  return mayWorkOn({ role: actor.role, shiftsThere }, place.date, clock.now, clock.timeZone)
 }

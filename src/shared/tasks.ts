@@ -1,5 +1,4 @@
-import { roleAtLeast, type Role } from './domain.ts'
-import type { IsoDate, Weekday } from './time.ts'
+import type { Weekday } from './time.ts'
 
 /**
  * Weekdays as the database stores them: a bit set where bit 0 is Sunday, so
@@ -20,17 +19,6 @@ export function weekdaysOf(mask: WeekdayMask): Weekday[] {
 
 export function fallsOn(mask: WeekdayMask, weekday: Weekday): boolean {
   return ((mask >> weekday) & 1) === 1
-}
-
-/**
- * Who may tick a checklist item or complete a task at a location on a date.
- * A manager or an owner always may, on any day. Anyone else may on the day
- * itself and only where they have a published shift that day. Everyone else
- * sees the day read-only.
- */
-export function mayWorkOn(actor: { role: Role; scheduledThere: boolean }, date: IsoDate, today: IsoDate): boolean {
-  if (roleAtLeast(actor.role, 'manager')) return true
-  return actor.scheduledThere && date === today
 }
 
 export interface Progress {

@@ -14,7 +14,7 @@ import { weekdayOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged } from '../audit.ts'
 import type { Database } from '../db/client.ts'
 import { checklistItem, checklistRun, checklistRunItem, checklistTemplate, location, person } from '../db/schema.ts'
-import { done, mayWork, NOT_ON_SHIFT, refused, type Outcome } from './outcome.ts'
+import { done, mayWork, NOT_ON_SHIFT, refused, type Clock, type Outcome } from './outcome.ts'
 
 type Statement = BatchItem<'sqlite'>
 
@@ -151,7 +151,7 @@ export function runItemView(row: { item: typeof checklistRunItem.$inferSelect; n
  * changes nothing and records nothing, so a retried request is safe. A tick
  * keeps the first person who ticked; an untick clears whoever it was.
  */
-export async function tickItem(db: Database, actor: Viewer, today: IsoDate, id: string, ticked: boolean): Promise<Outcome<ChecklistRunItemView>> {
+export async function tickItem(db: Database, actor: Viewer, clock: Clock, id: string, ticked: boolean): Promise<Outcome<ChecklistRunItemView>> {
   const found = await db
     .select({ doneBy: checklistRunItem.doneBy, doneAt: checklistRunItem.doneAt, label: checklistRunItem.label, locationId: checklistRun.locationId, date: checklistRun.date })
     .from(checklistRunItem)
@@ -159,7 +159,7 @@ export async function tickItem(db: Database, actor: Viewer, today: IsoDate, id: 
     .where(eq(checklistRunItem.id, id))
     .get()
   if (!found) return refused(404, 'not_found', 'That checklist item no longer exists. Reload to see the latest.')
-  if (!(await mayWork(db, actor, found, today))) return NOT_ON_SHIFT
+  if (!(await mayWork(db, actor, found, clock))) return NOT_ON_SHIFT
 
   const entry = { entity: 'checklist_run_item', entityId: id }
   const change: [Statement, Statement] = ticked

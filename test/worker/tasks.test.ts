@@ -120,7 +120,7 @@ describe('a task', () => {
 
   it('moves with its shift to another day while open, and a done one keeps its day', async () => {
     await shift('shift-moving', staffId, '2031-06-09')
-    const open = ((await (await post({ title: 'Count the till', locationId: MAIN, date: '2031-06-09', shiftId: 'shift-moving' })).json()) as TaskSaved).task
+    await post({ title: 'Count the till', locationId: MAIN, date: '2031-06-09', shiftId: 'shift-moving' })
     const finished = ((await (await post({ title: 'Sweep up', locationId: MAIN, date: '2031-06-09', shiftId: 'shift-moving' })).json()) as TaskSaved).task
     expect((await done(finished.id, true, manager)).status).toBe(200)
 

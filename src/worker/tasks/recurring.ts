@@ -16,7 +16,7 @@ import { weekdayOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged } from '../audit.ts'
 import type { Database } from '../db/client.ts'
 import { location, person, recurringTask, scheduleWeek, shift, task } from '../db/schema.ts'
-import { done, mayWork, NOT_ON_SHIFT, refused, type Outcome } from './outcome.ts'
+import { done, mayWork, NOT_ON_SHIFT, refused, type Clock, type Outcome } from './outcome.ts'
 
 type Statement = BatchItem<'sqlite'>
 
@@ -138,10 +138,10 @@ export async function removeTask(db: Database, actor: Viewer, id: string): Promi
 }
 
 /** Completes or reopens a task. Sending the state it is already in changes and records nothing. */
-export async function setTaskDone(db: Database, actor: Viewer, today: IsoDate, id: string, completed: boolean): Promise<Outcome<TaskView>> {
+export async function setTaskDone(db: Database, actor: Viewer, clock: Clock, id: string, completed: boolean): Promise<Outcome<TaskView>> {
   const found = await db.select().from(task).where(and(eq(task.id, id), isNull(task.removedAt))).get()
   if (!found) return GONE
-  if (!(await mayWork(db, actor, found, today))) return NOT_ON_SHIFT
+  if (!(await mayWork(db, actor, found, clock))) return NOT_ON_SHIFT
 
   const detail = { title: found.title, date: found.date }
   await db.batch(

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { ChecklistItemTicked, ChecklistTemplatesResponse, DayResponse } from '../../src/shared/api.ts'
-import { addDays, todayIn, zonedInstant } from '../../src/shared/time.ts'
+import { addDays, todayIn, zonedInstant, zonedParts } from '../../src/shared/time.ts'
 import { runCronJobs } from '../../src/worker/cron.ts'
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
@@ -275,6 +275,67 @@ describe('ticking an item', () => {
     } finally {
       await seedBusiness()
     }
+  })
+})
+
+describe('a closing checklist after midnight', () => {
+  const LATE = 'loc-late'
+  const today = todayIn(ZONE)
+  const yesterday = addDays(today, -1)
+  let itemId = ''
+
+  async function staffWithShift(email: string, starts: number, ends: number) {
+    await addPerson(email, 'staff')
+    const { signIn } = await import('./support.ts')
+    const weekId = `${LATE}_${yesterday}`
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES (?, ?, ?, 'published', '2031-01-01T00:00:00Z') ON CONFLICT DO NOTHING",
+      ).bind(weekId, LATE, yesterday),
+      env.DB.prepare('INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES (?, ?, ?, ?, ?, ?)').bind(
+        `shift-${email}`,
+        weekId,
+        `per-${email}`,
+        yesterday,
+        starts,
+        ends,
+      ),
+    ])
+    return (await signIn(email)).cookie ?? undefined
+  }
+
+  const tick = (cookie: string | undefined) => send('PUT', `/api/tasks/checklist-items/${itemId}`, { done: true }, cookie)
+  const todayFor = async (cookie: string | undefined): Promise<DayResponse> => (await call('/api/tasks/today', { cookie })).json()
+
+  beforeAll(async () => {
+    await env.DB.prepare("INSERT INTO location (id, name, position) VALUES ('loc-late', 'Late Street', 2)").run()
+    await template({ name: 'Closing late', locationId: LATE, items: [{ label: 'Lock the back door' }] })
+    await cronAt(yesterday)
+    itemId = runsAt(await day(yesterday), LATE).find((run) => run.name === 'Closing late')?.items[0]?.id ?? ''
+    expect(itemId).not.toBe('')
+  })
+
+  it('can be ticked by staff whose overnight shift that day has not ended, and Today shows that day', async () => {
+    const nowMinutes = zonedParts(new Date(), ZONE).minutes
+    const cookie = await staffWithShift('night@example.com', 23 * 60 + 59, nowMinutes)
+
+    const read = await todayFor(cookie)
+    expect(read.date).toBe(yesterday)
+    expect(read.today).toBe(today)
+    const place = read.locations.find((entry) => entry.id === LATE)
+    expect(place?.canWork).toBe(true)
+    expect(place?.runs.map((run) => run.name)).toContain('Closing late')
+
+    expect((await tick(cookie)).status).toBe(200)
+  })
+
+  it('is refused to staff whose shift that day ended more than two hours ago', async () => {
+    const cookie = await staffWithShift('early@example.com', 9 * 60, 17 * 60)
+    const read = await todayFor(cookie)
+    expect(read.date).toBe(today)
+    const response = await tick(cookie)
+    expect(response.status).toBe(403)
+    expect(await errorCode(response)).toBe('not_on_shift')
   })
 })
 
