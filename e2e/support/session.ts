@@ -32,8 +32,11 @@ export async function signInAsEmail(page: Page, email: string, options: { return
   await page.goto(`/api/auth/google/start${query}`)
   await page.waitForURL(`${FAKE_GOOGLE_URL}/**`)
   await page.getByRole('textbox', { name: 'Another email' }).fill(email)
+  // The app's first request after it loads. Waiting for it leaves nothing in flight for the test to trip over.
+  const settled = page.waitForResponse('**/api/bootstrap')
   await page.getByRole('button', { name: 'Use this email' }).click()
   await page.waitForURL((url) => url.origin === APP_URL)
+  await settled
 }
 
 /** Signs in as the demo fixture's owner, manager or first staff member. */
