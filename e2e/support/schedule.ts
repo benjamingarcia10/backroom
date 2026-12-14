@@ -60,7 +60,8 @@ export async function startShift(page: Page, isMobile: boolean, person: PersonKe
     await gridCell(page, person, date).getByRole('button', { name: /^Add a shift for/ }).click()
   }
   const editor = page.getByRole('dialog', { name: 'Add a shift' })
-  if (isMobile) await editor.getByLabel('Person').selectOption({ label: PEOPLE[person].name })
+  // By id, because the option's text also says when the person is away that day.
+  if (isMobile) await editor.getByLabel('Person').selectOption(PEOPLE[person].id)
   await expect(editor.getByLabel('Person')).toHaveValue(PEOPLE[person].id)
   return editor
 }

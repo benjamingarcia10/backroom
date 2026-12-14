@@ -36,7 +36,8 @@ export function MyRequests({ today }: { today: IsoDate }) {
 
   return (
     <div className={styles.stack}>
-      <Card flush title="Your requests" description="A manager answers each one. Approved days are kept free on the schedule." actions={ask}>
+      <div className={styles.ask}>{ask}</div>
+      <Card flush title="Your requests" description="A manager answers each one. Approved days are kept free on the schedule.">
         {query.isPending ? (
           <div className={styles.loading} aria-busy="true" data-testid="requests-loading">
             <Skeleton height="3.5rem" />

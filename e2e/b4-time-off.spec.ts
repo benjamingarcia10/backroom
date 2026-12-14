@@ -206,7 +206,7 @@ test.describe('time off, loading and failing', () => {
     await expect(page.getByText('Nothing to answer')).toBeVisible()
 
     fail = true
-    await page.getByRole('radio', { name: 'My requests' }).check({ force: true })
+    await page.getByText('My requests', { exact: true }).click()
     await expect(page.getByText('Your requests could not load')).toBeVisible({ timeout: 15_000 })
     fail = false
     await page.getByRole('button', { name: 'Try again' }).click()

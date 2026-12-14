@@ -79,7 +79,7 @@ test.describe('time off and conflicts review screenshots', () => {
       await sql("UPDATE time_off SET created_at = '2026-02-01T00:00:00.000Z' WHERE id = 'shot-b'")
       await openTimeOff(page, 'mine')
       await expect(page.getByTestId('request')).toHaveCount(3)
-      await page.screenshot({ path: shot('timeoff-phone'), fullPage: true })
+      await page.screenshot({ path: shot('timeoff-phone') })
 
       await page.getByRole('button', { name: 'Request time off' }).click()
       const form = page.getByRole('dialog', { name: 'Request time off' })
@@ -96,7 +96,7 @@ test.describe('time off and conflicts review screenshots', () => {
       )
       await openTimeOff(page, 'availability')
       await expect(page.getByRole('form', { name: 'Your availability' })).toBeVisible()
-      await page.screenshot({ path: shot('availability-phone'), fullPage: true })
+      await page.screenshot({ path: shot('availability-phone') })
     })
   })
 })

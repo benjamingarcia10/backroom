@@ -140,7 +140,9 @@ export function ShiftEditor(props: ShiftEditorProps) {
     sheet.hide()
   }
 
-  const existing = editing ? week.conflicts.filter((entry) => entry.shiftId === editing.id) : []
+  // What is already wrong with the shift as stored. Once the form moves it, the Worker's answer to the save is what counts.
+  const asStored = editing && form.personId === editing.personId && form.date === editing.date && starts === editing.starts && ends === editing.ends
+  const existing = asStored ? week.conflicts.filter((entry) => entry.shiftId === editing.id) : []
 
   const length =
     starts !== null && ends !== null && starts !== ends && form.date
