@@ -1,4 +1,5 @@
 import { deleteExpiredSessions } from './auth/session.ts'
+import { endTradesOnTick } from './schedule/trade.ts'
 import { prepareToday } from './tasks/day.ts'
 
 export interface CronJob {
@@ -14,6 +15,7 @@ export interface CronJob {
 const jobs: CronJob[] = [
   { name: 'delete expired sessions', run: deleteExpiredSessions },
   { name: "prepare today's checklists and recurring tasks", run: prepareToday },
+  { name: 'end trades whose shift has started or changed', run: endTradesOnTick },
 ]
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {

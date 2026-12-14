@@ -350,3 +350,19 @@ export function fieldErrors(error: { issues: ReadonlyArray<{ path: PropertyKey[]
   for (const issue of error.issues) fields[issue.path.join('.')] ??= issue.message
   return fields
 }
+
+/** Offers one of your shifts to a named coworker, or to anyone free to work it when `toPersonId` is left out. */
+export const tradeOfferSchema = z.object({
+  shiftId: z.string({ error: 'Choose a shift.' }).min(1, 'Choose a shift.'),
+  toPersonId: idOrEverywhere,
+  note: optionalText(200),
+})
+
+/** A manager's answer to a trade. `override` approves it even though the taker has a conflict. */
+export const tradeDecisionSchema = z.object({
+  note: optionalText(200),
+  override: z.boolean().optional().default(false),
+})
+
+export type TradeOfferInput = z.infer<typeof tradeOfferSchema>
+export type TradeDecisionInput = z.infer<typeof tradeDecisionSchema>

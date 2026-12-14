@@ -1,5 +1,5 @@
 import type { ApprovedTimeOff, AvailabilityRule, Conflict } from './conflicts.ts'
-import type { AvailabilityKind, PayPeriod, PersonState, Role, TimeOffState, WeekState } from './domain.ts'
+import type { AvailabilityKind, PayPeriod, PersonState, Role, TimeOffState, TradeAction, TradeState, WeekState } from './domain.ts'
 import type { ModuleId } from './modules.ts'
 import type { DateRange, IsoDate, Minutes } from './time.ts'
 
@@ -453,4 +453,64 @@ export interface RecurringTaskView {
 
 export interface RecurringTasksResponse {
   recurring: RecurringTaskView[]
+}
+
+export interface TradePerson {
+  id: string
+  displayName: string
+}
+
+/** The shift a trade is about, as it is now. */
+export interface TradeShift {
+  id: string
+  date: IsoDate
+  starts: Minutes
+  ends: Minutes
+  note: string | null
+  locationId: string
+  locationName: string
+}
+
+export interface TradeView {
+  id: string
+  state: TradeState
+  shift: TradeShift
+  /** The person giving the shift away. */
+  from: TradePerson
+  /** The coworker it was offered to, or null when it was offered to anyone. */
+  to: TradePerson | null
+  /** Who accepted it. */
+  taker: TradePerson | null
+  note: string | null
+  decidedByName: string | null
+  decisionNote: string | null
+  updatedAt: string
+  /** What the signed-in person may do to it now. */
+  actions: TradeAction[]
+  /**
+   * What stands in the way of the person who would take the shift: the
+   * signed-in person for an offer they could take, the taker for a manager
+   * deciding. Empty otherwise.
+   */
+  conflicts: Conflict[]
+}
+
+export interface TradesResponse {
+  today: IsoDate
+  /** Offers the signed-in person can take, soonest shift first. An offer to anyone shows only to people free to work it. */
+  available: TradeView[]
+  /** Trades the signed-in person is part of: the open ones, then those closed in the last two weeks. */
+  mine: TradeView[]
+  /** For managers, accepted trades waiting for an answer, soonest shift first. Empty for staff. */
+  waiting: TradeView[]
+}
+
+export interface TradeSaved {
+  id: string
+  state: TradeState
+}
+
+/** Coworkers free to work a shift, who can be offered it by name. */
+export interface TradeCoworkersResponse {
+  coworkers: TradePerson[]
 }

@@ -251,6 +251,6 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.

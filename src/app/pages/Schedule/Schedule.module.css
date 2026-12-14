@@ -722,3 +722,9 @@
   flex: none;
   margin-block-start: 0.2em;
 }
+
+.shiftTrailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
