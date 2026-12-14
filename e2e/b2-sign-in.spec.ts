@@ -93,7 +93,7 @@ test.describe('signed in', () => {
 
 for (const [role, sections] of [
   ['staff', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook']],
-  ['manager', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook', 'People']],
+  ['manager', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook', 'People', 'Shift log']],
 ] as const) {
   test.describe(`as ${role}`, () => {
     test.use({ viewer: null })

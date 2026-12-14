@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import type { ModuleId, PayPeriod, PersonState, Role, TimeOffState, TradeState, WeekState } from '../../shared/domain.ts'
+import type { LogFieldKind, LogValue } from '../../shared/log.ts'
 
 const utcNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`
 
@@ -353,5 +354,42 @@ export const trade = sqliteTable(
     index('trade_state_idx').on(table.state, table.updatedAt),
     index('trade_from_idx').on(table.fromPersonId),
     index('trade_taker_idx').on(table.takerId),
+  ],
+)
+
+export const logField = sqliteTable('log_field', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  kind: text('kind').$type<LogFieldKind>().notNull(),
+  required: integer('required', { mode: 'boolean' }).notNull().default(false),
+  min: real('min'),
+  max: real('max'),
+  position: integer('position').notNull().default(0),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().default(utcNow),
+  updatedAt: text('updated_at').notNull().default(utcNow),
+})
+
+export const logEntry = sqliteTable(
+  'log_entry',
+  {
+    id: text('id').primaryKey(),
+    fieldId: text('field_id')
+      .notNull()
+      .references(() => logField.id),
+    date: text('date').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id),
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    value: text('value', { mode: 'json' }).$type<LogValue>().notNull(),
+    updatedBy: text('updated_by').references(() => person.id, { onDelete: 'set null' }),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [
+    uniqueIndex('log_entry_key_idx').on(table.fieldId, table.date, table.personId, table.locationId),
+    index('log_entry_date_idx').on(table.date),
   ],
 )

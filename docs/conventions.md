@@ -251,6 +251,20 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4333, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
+
+## Shift log
+
+- A business defines its own fields in `log_field`. No field name lives in code; the demo's fields are in `scripts/fixtures/demo.ts`.
+- The kinds are one registry, `LOG_KINDS` in `src/shared/log.ts`: number, text, yes or no, and times. Each kind names its label, whether it takes a lowest and highest value, and the Zod schema its values pass. `parseLogValue(field, raw)` is the one check, used by the Worker on every save and by the page before it sends. Add a kind there and nowhere else.
+- Every write to `log_field` goes through `src/worker/log/fields.ts`, and every write to `log_entry` through `src/worker/log/entries.ts`.
+- A field's kind is fixed when it is added: the update schema has no kind. A field is archived, never deleted. So every entry keeps a field that can read it, and shows under the field's current name. A narrower range or a new required flag applies to writes from then on and leaves recorded values as they were.
+- An entry is one person's value for one field on the day they worked at one location, keyed by `log_entry_key_idx` (field, date, person, location). A value is JSON; times are UTC instants, sorted and unique.
+- Who may write is `mayWorkOn` through `mayWork` in `src/worker/tasks/outcome.ts`, the same rule as ticking a checklist, plus `canEditLogOf` in `src/shared/domain.ts`: your own log, or anyone's for a manager. Writes read `actingPerson(c)`.
+- `GET /api/log/today` only reads. It shows the day `workingDate` in `src/shared/domain.ts` picks, the same day the tasks card shows.
+- A save (`PUT /api/log/entries`) sends the whole value and writes nothing when it is unchanged. It refuses a times field: times change one moment at a time, so a list read earlier can never undo a later change. A tap is `POST /api/log/stamps` with the moment, and taking one off is `DELETE /api/log/stamps` with the moment. Each statement merges the change into the stored list, so changes that arrive together all land, a retried one lands once, and taking off a moment that is not there writes nothing. Taking off the last moment clears the entry, or is refused on a required field.
+- On Today, what the person asked for and the Worker has not accepted is kept in `src/app/pages/Log/entrySync.ts`: per entry, an ordered list of operations (set a value, add a moment, take one off), sent one at a time. An operation leaves the list only when the Worker accepts or refuses it, so a field shows as saved only when its list is empty. The list lives as long as the page: leaving Today keeps it, a reload loses it.
+- A number field's trend is `GET /api/log/trend`: daily totals over at most 366 days, read through `log_entry_key_idx`.
+- On the client, `src/app/pages/Log/data.ts` has the queries and changes. Today's card is `ShiftLog` in `src/app/pages/Today/ShiftLog.tsx`; the manager's day view adds `DayLog`; the field editor is `LogFieldsCard` in `src/app/pages/Settings/LogFields.tsx`, shown in Settings and on the Shift log page at `/log/fields`.

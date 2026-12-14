@@ -1,4 +1,5 @@
 import type { ModuleId, PayPeriod, PersonState, Role, WeekState } from '../../src/shared/domain.ts'
+import type { LogFieldKind, LogValue } from '../../src/shared/log.ts'
 
 /**
  * A fixture is a whole invented business. Every person, address and record
@@ -67,4 +68,8 @@ export interface Fixture {
    * day at that location, when the schedule gives them one.
    */
   tasks?: Array<{ id: string; locationId: string; title: string; offset: number; personId?: string }>
+  /** The business's own shift log fields, in order. */
+  logFields?: Array<{ id: string; label: string; kind: LogFieldKind; required?: boolean; min?: number; max?: number }>
+  /** Shift log values, placed relative to the day the fixture is seeded: `offset` -1 is yesterday. */
+  logEntries?: Array<{ id: string; fieldId: string; personId: string; locationId: string; offset: number; value: LogValue }>
 }

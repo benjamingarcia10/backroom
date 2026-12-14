@@ -44,6 +44,8 @@ describe('migrations', () => {
         'recurring_task',
         'task',
         'trade',
+        'log_field',
+        'log_entry',
       ]),
     )
   })

@@ -7,6 +7,7 @@ import { build, freshState, startPreview } from '../lib/local-server.ts'
 import { descendantCpuMs } from '../lib/process-cpu.ts'
 import { stopTree } from '../lib/run.ts'
 import { signIn } from '../lib/sign-in.ts'
+import { tenLogFields } from './log.ts'
 import { median, type Measurement, type Probe } from './types.ts'
 
 const PORT = PERF_TODAY_PORT
@@ -71,6 +72,16 @@ export const today: Probe = {
         floors.push(await cpuOf(floor))
       }
 
+      await tenLogFields(app, cookie)
+      const readLog = async () => {
+        const response = await fetch(`${app}/api/log/today`, { headers: { cookie } })
+        const body = (await response.json()) as { fields?: unknown[]; entries?: unknown[] }
+        if (!response.ok || body.fields?.length !== 10 || body.entries?.length !== 10) throw new Error(`The log answered ${response.status} without ten filled-in fields`)
+      }
+      for (let index = 0; index < WARM_UP; index++) await readLog()
+      const logCpu: number[] = []
+      for (let batch = 0; batch < BATCHES; batch++) logCpu.push(await cpuOf(readLog))
+
       const [name = '', value = ''] = cookie.split('=')
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 })
       await context.addCookies([{ name, value, url: app }])
@@ -102,6 +113,13 @@ export const today: Probe = {
           unit: 'ms',
           budget: CPU_BUDGET_MS,
           detail: `an upper bound on billed CPU time. Batches: ${cpu.map((ms) => ms.toFixed(1)).join(', ')}. For scale, /api/health took a median of ${median(floors).toFixed(1)} ms in the same run (batches: ${floors.map((ms) => ms.toFixed(1)).join(', ')}), so that much of the figure is the local runtime's own cost per request.`,
+        },
+        {
+          label: `Shift log on Today with ten filled-in fields, median runtime CPU per request over ${BATCHES} batches of ${REQUESTS_PER_BATCH}`,
+          value: median(logCpu),
+          unit: 'ms',
+          budget: CPU_BUDGET_MS,
+          detail: `GET /api/log/today. Batches: ${logCpu.map((ms) => ms.toFixed(1)).join(', ')}.`,
         },
         {
           label: `tap to visible tick, slowest of ${ticks.length} items`,
