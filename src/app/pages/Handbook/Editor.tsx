@@ -56,6 +56,11 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
   /** The newer version someone else saved, once a save of ours has been refused because of it. */
   const [conflict, setConflict] = useState<HandbookPageResponse | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const notice = useRef<HTMLDivElement>(null)
+  // The save may have been pressed at the foot of a long page, so the notice comes into view once.
+  useEffect(() => {
+    if (conflict) notice.current?.scrollIntoView({ block: 'nearest' })
+  }, [conflict])
   // Set just before the editor navigates away by itself, after a save or a delete.
   const leaving = useRef(false)
   const dirty = form.title !== base.title || form.body !== base.body
@@ -142,12 +147,7 @@ function EditorForm({ page }: { page: HandbookPageResponse | null }) {
         }
       />
       {conflict && (
-        <div
-          role="alert"
-          className={styles.conflict}
-          // The save may have been pressed at the foot of a long page, so the notice comes into view.
-          ref={(element) => element?.scrollIntoView({ block: 'nearest' })}
-        >
+        <div role="alert" className={styles.conflict} ref={notice}>
           <p>
             <strong>{conflict.updatedBy ?? 'Someone else'} saved this page while you were editing.</strong> Your text is still
             here and nothing of yours was lost. Save yours over theirs, or start again from their version.
