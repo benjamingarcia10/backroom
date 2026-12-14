@@ -53,8 +53,18 @@
 
 .summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+  margin: 0;
+
+  & dd {
+    margin: 0;
+  }
+}
+
+/* The total is the number people come for, so it gets the most room. */
+.stat:first-child {
+  grid-column: 1 / -1;
 }
 
 .stat {
@@ -78,6 +88,7 @@
 
 .statValue {
   font-size: var(--text-2xl);
+  white-space: nowrap;
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-title);
   line-height: var(--leading-tight);
@@ -394,6 +405,14 @@
 }
 
 @media (min-width: 900px) {
+  .summary {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+
+  .stat:first-child {
+    grid-column: auto;
+  }
+
   .rangeLong {
     display: inline;
   }

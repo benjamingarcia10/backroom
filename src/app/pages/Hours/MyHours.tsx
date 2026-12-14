@@ -35,7 +35,7 @@ export function MyHours({ report, locations, isCurrent }: MyHoursProps) {
     <>
       <dl className={styles.summary}>
         <div className={styles.stat}>
-          <dt>{isCurrent ? 'Scheduled this period' : 'Scheduled'}</dt>
+          <dt>Total hours</dt>
           <dd className={styles.statValue} data-testid={`hours-total-${mine.personId}`}>
             {formatHours(mine.minutes)}
           </dd>
