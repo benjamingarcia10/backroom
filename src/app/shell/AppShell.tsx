@@ -119,11 +119,9 @@ function Tab({ to, label, icon: Icon, current, badge }: TabProps) {
       className={cx(styles.tab, current && styles.tabCurrent)}
       aria-current={current ? 'page' : undefined}
     >
-      <span className={styles.tabIcon}>
-        <Icon aria-hidden="true" />
-        {badge}
-      </span>
+      <Icon aria-hidden="true" />
       <span className={styles.tabLabel}>{label}</span>
+      {badge}
     </Link>
   )
 }

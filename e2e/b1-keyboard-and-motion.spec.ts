@@ -24,7 +24,8 @@ async function tabOnce(page: Page): Promise<Focused> {
 }
 
 test('gives every control a visible focus ring, in reading order', async ({ page }, testInfo) => {
-  await page.goto('/')
+  // On a phone the page comes before the tab bar, so this starts on a page with no controls of its own.
+  await page.goto(isPhone(testInfo.project.name) ? '/hours' : '/')
   await shellReady(page)
 
   const expected = isPhone(testInfo.project.name)
@@ -34,7 +35,8 @@ test('gives every control a visible focus ring, in reading order', async ({ page
   const visited: string[] = []
   for (const name of expected) {
     const focused = await tabOnce(page)
-    visited.push(focused.name)
+    // A navigation entry with an unread count reads its label first, then the count.
+    visited.push(focused.name.startsWith(name) ? name : focused.name)
     expect(focused.ringStyle, `${name} has a focus ring`).toBe('solid')
     expect(focused.ringWidth, `${name} has a focus ring at least 2px wide`).toBeGreaterThanOrEqual(2)
     expect(focused.inView, `${name} is on screen while focused`).toBe(true)
