@@ -1,6 +1,6 @@
 import type { PayPeriod, PersonState, Role, WeekState } from './domain.ts'
 import type { ModuleId } from './modules.ts'
-import type { IsoDate, Minutes } from './time.ts'
+import type { DateRange, IsoDate, Minutes } from './time.ts'
 
 export interface HealthResponse {
   ok: true
@@ -157,6 +157,42 @@ export interface WeekCopied {
   copied: number
   /** Shifts left out: the day is a closure, the person has left, or they already work then. */
   skipped: number
+}
+
+export interface HoursShift extends MyShift {
+  /** What `shiftMinutes` says the shift is worth. */
+  minutes: number
+}
+
+export interface PersonHours {
+  personId: string
+  displayName: string
+  /** The sum of `minutes` over `shifts`. */
+  minutes: number
+  /** In date order. */
+  shifts: HoursShift[]
+}
+
+/** A draft week inside the period that has shifts. None of them count until the week is published. */
+export interface DraftWeek {
+  locationId: string
+  weekStart: IsoDate
+  shifts: number
+}
+
+/**
+ * Hours from published shifts in one pay period. A shift counts in the
+ * period of the day it starts on. Staff get their own row only.
+ */
+export interface HoursReport {
+  period: DateRange
+  /** Null for every location. */
+  locationId: string | null
+  /** By name. Only people with a published shift in the period. */
+  people: PersonHours[]
+  minutes: number
+  /** Always empty for staff, who never see a draft. */
+  draftWeeks: DraftWeek[]
 }
 
 export interface ApiError {

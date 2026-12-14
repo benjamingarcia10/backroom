@@ -29,6 +29,11 @@ export function canManage(actor: Role, target: Role): boolean {
   return assignableRoles(actor).includes(target)
 }
 
+/** Staff see their own hours. Managers and owners see everyone's. */
+export function canSeeHoursOf(viewer: { role: Role; personId: string }, personId: string): boolean {
+  return viewer.personId === personId || roleAtLeast(viewer.role, 'manager')
+}
+
 /** A week of one location's schedule. Staff see a week only once it is published. */
 export const WEEK_STATES = ['draft', 'published'] as const
 export type WeekState = (typeof WEEK_STATES)[number]

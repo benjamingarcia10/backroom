@@ -97,6 +97,8 @@ export interface PublishedShiftsQuery {
   to?: IsoDate
   /** One person's shifts only. */
   personId?: string
+  /** One location's shifts only. */
+  locationId?: string
   limit?: number
 }
 
@@ -115,6 +117,7 @@ export async function publishedShifts(db: Database, query: PublishedShiftsQuery)
         eq(scheduleWeek.state, 'published'),
         between(shift.date, query.from, query.to ?? '9999-12-31'),
         query.personId ? eq(shift.personId, query.personId) : undefined,
+        query.locationId ? eq(scheduleWeek.locationId, query.locationId) : undefined,
       ),
     )
     .orderBy(asc(shift.date), asc(shift.starts))

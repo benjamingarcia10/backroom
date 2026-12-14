@@ -151,7 +151,9 @@ export async function cookieFor(actor: Actor): Promise<string | undefined> {
   return cookie
 }
 
+/** The refusal's code. Undefined for a body that is not a refusal, such as a CSV file. */
 export async function errorCode(response: Response): Promise<string | undefined> {
+  if (!response.headers.get('content-type')?.includes('application/json')) return undefined
   const body: { error?: { code?: string } } = await response.clone().json()
   return body.error?.code
 }
