@@ -103,7 +103,7 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - Add state to `State` and one entry to `routes` in `scripts/fake-google.ts`. It listens on port 5199 unless `BACKROOM_PORT_OFFSET` moves it.
 - Tests read `/_state` and POST `/_reset`.
-- The Worker reaches it through the `GOOGLE_API_BASE` variable, which replaces every Google host. It is empty in `wrangler.jsonc`, so a deployment uses the real Google. `npm run dev` starts the fake when `.dev.vars` points at it.
+- The Worker reaches it through the `GOOGLE_API_BASE` variable, which replaces every Google host. It is empty in `wrangler.jsonc`, so a deployment uses the real Google. The Worker honours it only for `127.0.0.1` or `localhost` and logs an error for any other host, because sign-in trusts whatever that host answers. `npm run dev` starts the fake when `.dev.vars` points at it.
 - Its sign-in page lists the demo people and takes any other email. No sign-in shortcut exists in the Worker.
 
 ## Add tests

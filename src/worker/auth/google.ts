@@ -4,9 +4,24 @@ import { fromBase64Url, randomToken, sha256 } from './encoding.ts'
 const GOOGLE_ACCOUNTS = 'https://accounts.google.com'
 const GOOGLE_OAUTH = 'https://oauth2.googleapis.com'
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
+
+/**
+ * The fake Google server for local development and tests, or '' for the real Google.
+ * Sign-in trusts whatever this host answers, so only an address on this machine is
+ * honoured. A deployed Worker cannot reach one, which keeps the override inert there.
+ */
+function fakeGoogleBase(env: Env): string {
+  const value: string = env.GOOGLE_API_BASE
+  if (!value) return ''
+  const url = URL.parse(value)
+  if (url && LOOPBACK_HOSTS.has(url.hostname)) return value.replace(/\/+$/, '')
+  console.error(JSON.stringify({ message: 'GOOGLE_API_BASE ignored: it must be a loopback address', value }))
+  return ''
+}
+
 function endpoints(env: Env) {
-  // Set only for local development and tests, where the fake Google server answers for every Google host.
-  const fake = env.GOOGLE_API_BASE.replace(/\/+$/, '')
+  const fake = fakeGoogleBase(env)
   return {
     authorize: `${fake || GOOGLE_ACCOUNTS}/o/oauth2/v2/auth`,
     token: `${fake || GOOGLE_OAUTH}/token`,
