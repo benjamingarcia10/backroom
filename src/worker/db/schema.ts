@@ -1,0 +1,83 @@
+import { sql } from 'drizzle-orm'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { ModuleId, PayPeriod, PersonState, Role } from '../../shared/domain.ts'
+
+const utcNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`
+
+export const business = sqliteTable('business', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  timeZone: text('time_zone').notNull(),
+  weekStart: integer('week_start').notNull().default(1),
+  payPeriod: text('pay_period').$type<PayPeriod>().notNull().default('biweekly'),
+  payPeriodAnchor: text('pay_period_anchor'),
+  modules: text('modules', { mode: 'json' }).$type<ModuleId[]>().notNull().default([]),
+  createdAt: text('created_at').notNull().default(utcNow),
+  updatedAt: text('updated_at').notNull().default(utcNow),
+})
+
+export const location = sqliteTable('location', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  address: text('address'),
+  position: integer('position').notNull().default(0),
+  archivedAt: text('archived_at'),
+  createdAt: text('created_at').notNull().default(utcNow),
+})
+
+export const locationHours = sqliteTable(
+  'location_hours',
+  {
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    weekday: integer('weekday').notNull(),
+    opens: integer('opens').notNull(),
+    closes: integer('closes').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.locationId, table.weekday] })],
+)
+
+export const person = sqliteTable('person', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  role: text('role').$type<Role>().notNull(),
+  state: text('state').$type<PersonState>().notNull().default('invited'),
+  pinHash: text('pin_hash'),
+  createdAt: text('created_at').notNull().default(utcNow),
+  updatedAt: text('updated_at').notNull().default(utcNow),
+})
+
+export const session = sqliteTable(
+  'session',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id, { onDelete: 'cascade' }),
+    createdAt: text('created_at').notNull().default(utcNow),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (table) => [
+    index('session_person_idx').on(table.personId),
+    index('session_expires_idx').on(table.expiresAt),
+  ],
+)
+
+export const auditEvent = sqliteTable(
+  'audit_event',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    at: text('at').notNull().default(utcNow),
+    actorPersonId: text('actor_person_id').references(() => person.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id'),
+    detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>(),
+  },
+  (table) => [
+    index('audit_event_entity_idx').on(table.entity, table.entityId),
+    index('audit_event_at_idx').on(table.at),
+  ],
+)
