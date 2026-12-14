@@ -202,8 +202,15 @@ describe('a sign-in that does not add up', () => {
     expect((await signIn(OWNER, { returnTo: '/schedule?week=2026-12-14' })).response.headers.get('location')).toBe(
       '/schedule?week=2026-12-14',
     )
-    for (const elsewhere of ['//evil.example', 'https://evil.example', '/\\evil.example']) {
-      expect((await signIn(OWNER, { returnTo: elsewhere })).response.headers.get('location'), elsewhere).toBe('/')
+    const elsewhere = ['//evil.example', 'https://evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example']
+    for (const value of [...elsewhere, ' //evil.example']) {
+      expect((await signIn(OWNER, { returnTo: value })).response.headers.get('location'), value).toBe('/')
+    }
+  })
+
+  it('returns only to a path on this site when the link percent-encodes a tab or newline', async () => {
+    for (const query of ['?return=/%09/evil.example', '?return=/%0A/evil.example', '?return=/%0D%0A/evil.example']) {
+      expect((await signIn(OWNER, { query })).response.headers.get('location'), query).toBe('/')
     }
   })
 })

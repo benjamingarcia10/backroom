@@ -30,8 +30,12 @@ function callbackUrl(c: Context): string {
 }
 
 /** Only a path on this site, so the sign-in link cannot be used to send someone elsewhere. */
-function safeReturnPath(value: string | undefined): string {
-  return value && /^\/(?![/\\])/.test(value) ? value : '/'
+function safeReturnPath(c: Context, value: string | undefined): string {
+  if (!value) return '/'
+  // Parsed the way a browser reads Location, which drops tabs and newlines and turns a backslash into a slash.
+  const origin = new URL(c.req.url).origin
+  const url = URL.parse(value, origin)
+  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : '/'
 }
 
 function pendingCookieOptions(c: Context) {
@@ -85,7 +89,7 @@ export const auth = router()
   .get('/google/start', allow({ public: true }), async (c) => {
     const { url, pending } = await beginSignIn(c.env, callbackUrl(c))
     const value = base64Url(
-      new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnPath(c.req.query('return')) })),
+      new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnPath(c, c.req.query('return')) })),
     )
     setCookie(c, PENDING_COOKIE, value, { ...pendingCookieOptions(c), maxAge: PENDING_SECONDS })
     return c.redirect(url, 302)

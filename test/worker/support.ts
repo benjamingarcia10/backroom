@@ -96,9 +96,9 @@ export interface SignInAttempt {
  */
 export async function signIn(
   email: string,
-  options: { claims?: IdTokenOverrides; tamperState?: boolean; returnTo?: string } = {},
+  options: { claims?: IdTokenOverrides; tamperState?: boolean; returnTo?: string; query?: string } = {},
 ): Promise<SignInAttempt> {
-  const query = options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : ''
+  const query = options.query ?? (options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : '')
   const start = await call(`/api/auth/google/start${query}`)
   const authorize = new URL(start.headers.get('location') ?? '')
   const pending = cookieFrom(start, 'backroom_signin')
