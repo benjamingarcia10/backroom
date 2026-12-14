@@ -25,6 +25,11 @@ export function totalMinutes(shifts: readonly ShiftTimes[], timeZone: string): n
   return total
 }
 
+/** Hours as a decimal with two places, the way payroll enters them. The page and the CSV both show this. */
+export function decimalHours(minutes: number): string {
+  return (minutes / 60).toFixed(2)
+}
+
 function minutesBy<Shift extends ShiftTimes>(shifts: readonly Shift[], timeZone: string, key: (shift: Shift) => string) {
   const totals = new Map<string, number>()
   for (const shift of shifts) totals.set(key(shift), (totals.get(key(shift)) ?? 0) + shiftMinutes(shift, timeZone))

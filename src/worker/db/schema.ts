@@ -188,5 +188,9 @@ export const shift = sqliteTable(
     createdAt: text('created_at').notNull().default(utcNow),
     updatedAt: text('updated_at').notNull().default(utcNow),
   },
-  (table) => [index('shift_week_idx').on(table.weekId), index('shift_person_date_idx').on(table.personId, table.date)],
+  (table) => [
+    index('shift_week_idx').on(table.weekId),
+    index('shift_person_date_idx').on(table.personId, table.date),
+    index('shift_date_idx').on(table.date),
+  ],
 )

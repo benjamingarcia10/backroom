@@ -4,7 +4,7 @@ import { api } from '../../src/worker/api.ts'
 import { declaredRoutes, requireRole, type Access } from '../../src/worker/auth/guard.ts'
 import { ROLES, type Role } from '../../src/shared/domain.ts'
 import { MODULES } from '../../src/shared/modules.ts'
-import { call, cookieFor, errorCode, migrate, seedBusiness, type Actor } from './support.ts'
+import { call, codeOf, cookieFor, errorCode, migrate, seedBusiness, type Actor } from './support.ts'
 
 /**
  * Every route the Worker serves, read from the app itself. A route added in
@@ -52,7 +52,7 @@ describe('every route', () => {
         expect(await errorCode(response)).toBe('forbidden')
       } else {
         expect([401, 403], `allowed, but answered ${response.status}`).not.toContain(response.status)
-        expect(['module_off', 'setup_required']).not.toContain(await errorCode(response))
+        expect(['module_off', 'setup_required']).not.toContain(await codeOf(response))
       }
     })
   })
@@ -86,7 +86,7 @@ describe('before setup', () => {
       for (const route of guarded) {
         const response = await request(route, 'owner')
         if (route.access.beforeSetup) {
-          expect(await errorCode(response), `${route.method} ${route.path}`).not.toBe('setup_required')
+          expect(await codeOf(response), `${route.method} ${route.path}`).not.toBe('setup_required')
         } else {
           expect(response.status, `${route.method} ${route.path}`).toBe(409)
           expect(await errorCode(response), `${route.method} ${route.path}`).toBe('setup_required')
@@ -96,6 +96,18 @@ describe('before setup', () => {
       expect(saved).not.toBeNull()
       await seedBusiness()
     }
+  })
+})
+
+describe('codeOf', () => {
+  it('reads the code of a refusal, and nothing from a file', async () => {
+    expect(await codeOf(Response.json({ error: { code: 'forbidden', message: 'No.' } }, { status: 403 }))).toBe('forbidden')
+    expect(await codeOf(new Response('a,b\r\n', { headers: { 'content-type': 'text/csv' } }))).toBeUndefined()
+  })
+
+  it('fails a refusal that is not JSON, so a text or HTML error cannot pass as a file', async () => {
+    await expect(codeOf(new Response('Server error', { status: 500, headers: { 'content-type': 'text/plain' } }))).rejects.toThrow()
+    await expect(codeOf(new Response('<h1>Not found</h1>', { status: 404, headers: { 'content-type': 'text/html' } }))).rejects.toThrow()
   })
 })
 

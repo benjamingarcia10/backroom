@@ -98,7 +98,7 @@ async function commit(db: Database, actor: Actor, writes: Write[], first: Statem
 }
 
 export interface Refusal {
-  status: 400 | 404 | 409
+  status: 400 | 404 | 409 | 422
   code: string
   message: string
   fields?: Record<string, string>
@@ -106,8 +106,8 @@ export interface Refusal {
 
 export type Outcome<Value> = { ok: true; value: Value } | { ok: false; refusal: Refusal }
 
-const done = <Value>(value: Value): Outcome<Value> => ({ ok: true, value })
-const refused = (status: Refusal['status'], code: string, message: string, field?: string): Outcome<never> => ({
+export const done = <Value>(value: Value): Outcome<Value> => ({ ok: true, value })
+export const refused = (status: Refusal['status'], code: string, message: string, field?: string): Outcome<never> => ({
   ok: false,
   refusal: field ? { status, code, message, fields: { [field]: message } } : { status, code, message },
 })

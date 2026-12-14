@@ -220,3 +220,16 @@ describe('formatTimeRangeShort', () => {
     expect(formatTimeRangeShort(540, 1020, 'de-DE')).toBe('9:00 – 17:00')
   })
 })
+
+describe('elapsedMinutes on steady days', () => {
+  it('agrees with the real instants for every night of a year, in zones that change their clocks', () => {
+    for (const timeZone of ['America/Chicago', 'Europe/London', 'Australia/Lord_Howe', 'America/Santiago', 'Pacific/Kiritimati']) {
+      for (let day = 0; day < 366; day++) {
+        const date = addDays('2031-01-01', day)
+        const range = shiftInstants(date, 22 * 60, 6 * 60, timeZone)
+        const real = Math.round((range.end.getTime() - range.start.getTime()) / 60_000)
+        expect(elapsedMinutes(date, 22 * 60, 6 * 60, timeZone), `${timeZone} ${date}`).toBe(real)
+      }
+    }
+  })
+})

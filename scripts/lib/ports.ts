@@ -25,6 +25,8 @@ export const PERF_AUTH_PORT = 4328 + offset
 export const PERF_WEEK_PORT = 4329 + offset
 /** The app the announcements and handbook perf probe serves. */
 export const PERF_COMMS_PORT = 4330 + offset
+/** The app the hours perf probe serves. */
+export const PERF_HOURS_PORT = 4334 + offset
 /** The app the fresh-clone command check serves. */
 export const FRESH_CLONE_PORT = 4337 + offset
 /** The Vite dev server behind `npm run dev`. */

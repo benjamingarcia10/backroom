@@ -25,7 +25,7 @@ async function tabOnce(page: Page): Promise<Focused> {
 
 test('gives every control a visible focus ring, in reading order', async ({ page }, testInfo) => {
   // On a phone the page comes before the tab bar, so this starts on a page with no controls of its own.
-  await page.goto(isPhone(testInfo.project.name) ? '/hours' : '/')
+  await page.goto(isPhone(testInfo.project.name) ? '/time-off' : '/')
   await shellReady(page)
 
   const expected = isPhone(testInfo.project.name)

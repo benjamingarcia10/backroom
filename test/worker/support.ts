@@ -1,6 +1,6 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import type { Role } from '../../src/shared/domain.ts'
 import { MODULES, type ModuleId } from '../../src/shared/modules.ts'
 
@@ -149,6 +149,17 @@ export async function cookieFor(actor: Actor): Promise<string | undefined> {
   const { cookie } = await signIn(email)
   if (!cookie) throw new Error(`Could not sign in as ${email}`)
   return cookie
+}
+
+/**
+ * The refusal code in any answer, for a check that covers every route. Every
+ * refusal is JSON. A body that is not JSON, such as a CSV file, must be a
+ * success, so a text or HTML error page fails here instead of passing as a file.
+ */
+export async function codeOf(response: Response): Promise<string | undefined> {
+  if (response.headers.get('content-type')?.includes('application/json')) return errorCode(response)
+  expect(response.status, `a body that is not JSON came with status ${response.status}`).toBeLessThan(300)
+  return undefined
 }
 
 export async function errorCode(response: Response): Promise<string | undefined> {
