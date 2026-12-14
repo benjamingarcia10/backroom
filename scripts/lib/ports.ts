@@ -31,6 +31,8 @@ export const PERF_HOURS_PORT = 4334 + offset
 export const PERF_TODAY_PORT = 4331 + offset
 /** The app the trade perf probe serves. */
 export const PERF_TRADE_PORT = 4332 + offset
+/** The app the calendar sync perf probe serves. */
+export const PERF_SYNC_PORT = 4336 + offset
 /** The app the fresh-clone command check serves. */
 export const FRESH_CLONE_PORT = 4337 + offset
 /** The Vite dev server behind `npm run dev`. */

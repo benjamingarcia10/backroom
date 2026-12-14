@@ -36,11 +36,7 @@ export async function outboxCount(): Promise<number> {
   return (await env.DB.prepare('SELECT count(*) AS n FROM sync_outbox').first<{ n: number }>())?.n ?? 0
 }
 
-/**
- * Runs the outbox until a run finds nothing to take and no other run holds a
- * row. A request's own run may be sending rows in the background, so this
- * waits for it to finish too.
- */
+/** Runs the outbox until a run finds nothing to take and no other run holds a row, as the cron would over several ticks. */
 export async function settle(now?: Date): Promise<DrainResult[]> {
   const runs: DrainResult[] = []
   for (let round = 0; round < 30; round += 1) {

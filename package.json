@@ -31,7 +31,7 @@
         "description": "The Google account email of the business owner. Only this account can run the first-time setup."
       },
       "GOOGLE_CLIENT_ID": {
-        "description": "The OAuth client ID from your Google Cloud project. See the README for the Google setup steps."
+        "description": "The OAuth client ID from your Google Cloud project. docs/google-setup.md in the repository walks through every step."
       },
       "GOOGLE_CLIENT_SECRET": {
         "description": "The OAuth client secret that belongs to the client ID above."

@@ -24,8 +24,6 @@ type Statement = BatchItem<'sqlite'>
 
 /** Google calls one cron run may make. The free plan allows 50 subrequests, and a run spends three on D1. */
 export const RUN_CALLS = 40
-/** Google calls a request may make after its answer has gone, for a change to show within seconds. */
-export const TAIL_CALLS = 8
 /** How far back Connect and Resync reach for published shifts. A later change to an older shift still syncs. */
 export const SYNC_HISTORY_DAYS = 28
 /** How long a run holds its rows. Longer than any run lasts, so two runs never send the same row at once. */
@@ -114,15 +112,6 @@ export function queueEverything(db: Database, from: IsoDate, rebuild: boolean): 
     enqueue(db, sql`SELECT 'person' AS kind, id FROM person WHERE state <> 'removed' OR id IN (SELECT person_id FROM calendar_link)`),
     enqueue(db, sql`SELECT 'shift' AS kind, id FROM (${publishedSince(from)}) UNION SELECT 'shift' AS kind, shift_id AS id FROM calendar_event`),
   ]
-}
-
-const QUEUEING_PATHS = /^\/api\/(schedule|trades|people|calendar)(\/|$)/
-
-/** True for a request that may have queued calendar rows: a change to the schedule, a trade, the team, or the connection. */
-export function mayQueueCalendarRows(request: Request): boolean {
-  const path = new URL(request.url).pathname
-  if (path === '/api/calendar/callback') return true
-  return request.method !== 'GET' && request.method !== 'HEAD' && QUEUEING_PATHS.test(path)
 }
 
 export const historyStart = (timeZone: string, now: Date) => addDays(todayIn(timeZone, now), -SYNC_HISTORY_DAYS)
