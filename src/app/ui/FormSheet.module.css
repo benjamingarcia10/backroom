@@ -1,0 +1,21 @@
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* On a laptop the destructive action sits at the far side of the footer from Save. */
+.danger {
+  display: flex;
+  margin-inline-end: auto;
+}
+
+@media (max-width: 899.98px) {
+  .danger {
+    order: -1;
+    margin-block-start: var(--space-2);
+  }
+
+  .danger > * {
+    width: 100%;
+  }
+}

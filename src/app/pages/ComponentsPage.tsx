@@ -7,13 +7,17 @@ import {
   Dialog,
   EmptyState,
   Field,
+  FormSheet,
   IconButton,
   Input,
+  List,
+  ListRow,
   PageHeader,
   SegmentedControl,
   Select,
   Sheet,
   Skeleton,
+  Switch,
   Textarea,
   useToast,
 } from '../ui/index.ts'
@@ -28,6 +32,8 @@ export default function ComponentsPage() {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [view, setView] = useState<View>('week')
   const [name, setName] = useState('')
+  const [formOpen, setFormOpen] = useState(false)
+  const [reminders, setReminders] = useState(true)
 
   return (
     <>
@@ -99,12 +105,26 @@ export default function ComponentsPage() {
             <Badge tone="danger">Declined</Badge>
             <Badge tone="info">Offered</Badge>
           </div>
+          <Switch
+            checked={reminders}
+            onChange={setReminders}
+            label="Shift reminders"
+            description="A switch takes effect as it is flipped."
+          />
+        </Card>
+
+        <Card title="List" flush>
+          <List label="Example list">
+            <ListRow title="A row that opens something" detail="With a second line" trailing={<Badge>Draft</Badge>} onClick={() => setFormOpen(true)} />
+            <ListRow title="A row that only shows something" trailing="9:00 AM – 5:00 PM" />
+          </List>
         </Card>
 
         <Card title="Overlays">
           <div className={styles.row}>
             <Button onClick={() => setDialogOpen(true)}>Open dialog</Button>
             <Button onClick={() => setSheetOpen(true)}>Open sheet</Button>
+            <Button onClick={() => setFormOpen(true)}>Open form sheet</Button>
             <Button onClick={() => toast({ message: 'Schedule published.', tone: 'success' })}>Show toast</Button>
             <Button
               onClick={() =>
@@ -164,6 +184,23 @@ export default function ComponentsPage() {
           <Textarea rows={3} data-autofocus />
         </Field>
       </Sheet>
+
+      <FormSheet
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="Rename the shift"
+        submitLabel="Save name"
+        onSubmit={() => setFormOpen(false)}
+        danger={
+          <Button variant="ghost" onClick={() => setFormOpen(false)}>
+            Remove shift
+          </Button>
+        }
+      >
+        <Field label="Shift name">
+          <Input defaultValue="Opening" autoComplete="off" data-autofocus />
+        </Field>
+      </FormSheet>
     </>
   )
 }
