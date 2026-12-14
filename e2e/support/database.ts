@@ -15,7 +15,7 @@ interface SqlAnswer {
   result?: Array<{ results: { columns: string[]; rows: unknown[][] } }>
 }
 
-async function sql(statement: string): Promise<unknown[][]> {
+export async function sql(statement: string): Promise<unknown[][]> {
   const response = await fetch(SQL_ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -31,10 +31,12 @@ const fixtures = { demo: () => statements(demo), empty: () => [] }
 /**
  * Empties every table, then loads a fixture. `empty` is a deployment nobody
  * has set up. Everyone is signed out afterwards, because sessions are rows too.
- * A spec that changes shared data calls this before it starts and when it is
- * done, so no other spec meets its leftovers.
+ * Inside a test file, prefer `test.use({ startFrom: 'demo' })`, which runs
+ * this before the sign-in.
  */
-export async function resetDatabase(fixture: keyof typeof fixtures): Promise<void> {
+export type FixtureName = keyof typeof fixtures
+
+export async function resetDatabase(fixture: FixtureName): Promise<void> {
   const tables = await sql(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY rowid DESC",
   )

@@ -1,10 +1,11 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { APP_URL } from '../../playwright.config.ts'
 import type { Role } from '../../src/shared/domain.ts'
+import { resetDatabase, type FixtureName } from './database.ts'
 import { signInAs } from './session.ts'
 
 export { expect }
-export { resetDatabase } from './database.ts'
+export { resetDatabase, sql } from './database.ts'
 export { signInAs, signInAsEmail, signOut, DEMO_ACCOUNTS, OWNER_EMAIL, STRANGER_EMAIL } from './session.ts'
 export { APP_URL }
 
@@ -15,6 +16,14 @@ interface Fixtures {
    * and use `null` to start signed out.
    */
   viewer: Role | null
+  /**
+   * Rebuilds the database before each test, ahead of the sign-in. `demo` is
+   * the demo business and `empty` is a deployment nobody has set up. The
+   * default, null, leaves the shared demo data as it is. A file that changes
+   * shared data sets this, and resets once more in `afterAll`.
+   */
+  startFrom: FixtureName | null
+  database: void
   signedIn: void
   /** Console errors a test expects, as patterns. Anything else fails the test. */
   allowedConsoleErrors: RegExp[]
@@ -28,8 +37,17 @@ interface Fixtures {
 export const test = base.extend<Fixtures>({
   allowedConsoleErrors: [[], { option: true }],
   viewer: ['owner', { option: true }],
+  startFrom: [null, { option: true }],
+  database: [
+    async ({ startFrom }, use) => {
+      if (startFrom) await resetDatabase(startFrom)
+      await use()
+    },
+    { auto: true },
+  ],
   signedIn: [
-    async ({ page, viewer }, use) => {
+    // Names the database fixture so that a reset, which signs everyone out, comes first.
+    async ({ page, viewer, database: _database }, use) => {
       if (viewer) await signInAs(page, viewer)
       await use()
     },
