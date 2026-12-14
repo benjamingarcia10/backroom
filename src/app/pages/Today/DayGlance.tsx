@@ -11,10 +11,12 @@ export interface DayGlanceProps {
   title: string
   /** Links to the full day view. */
   link?: boolean
+  /** Spans the whole grid, for a page that leads with it. */
+  wide?: boolean
 }
 
 /** Every checklist and the day's tasks, each as a count and a bar, for a manager. */
-export function DayGlance({ day, title, link = false }: DayGlanceProps) {
+export function DayGlance({ day, title, link = false, wide = false }: DayGlanceProps) {
   const waiting = usePendingTicks()
   const several = day.locations.filter((place) => place.runs.length > 0 || place.tasks.length > 0).length > 1
   const rows = day.locations.flatMap((place) => [
@@ -41,7 +43,7 @@ export function DayGlance({ day, title, link = false }: DayGlanceProps) {
   return (
     <Card
       title={title}
-      className={styles.wide}
+      className={wide ? styles.wide : undefined}
       data-testid="day-glance"
       actions={
         link && (

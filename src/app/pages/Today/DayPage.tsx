@@ -27,14 +27,14 @@ export default function DayPage() {
 
   if (!allowed || !date) return <NotFoundPage />
 
-  const title = date === today ? 'Today' : formatDate(date, 'full')
+  const title = formatDate(date, 'full')
   const step = (offset: number) => `/day/${addDays(date, offset)}`
 
   return (
     <>
       <PageHeader
         title={title}
-        description={date === today ? formatDate(date, 'full') : date < today ? 'A past day, as it was worked.' : 'A day ahead.'}
+        description={date === today ? 'Today’s checklists and tasks, as they are being worked.' : date < today ? 'A past day, as it was worked.' : 'A day ahead. Its checklists are made on the morning itself.'}
         actions={
           <nav className={styles.dayNav} aria-label="Days">
             <Link to={step(-1)} className={styles.dayStep} aria-label={`Previous day, ${formatDate(addDays(date, -1), 'full')}`}>
@@ -100,7 +100,7 @@ function DayBody({ day, recurring }: { day: DayResponse; recurring: RecurringTas
           </EmptyState>
         </Card>
       ) : (
-        <DayGlance day={day} title="At a glance" />
+        <DayGlance day={day} title="At a glance" wide />
       )}
 
       {day.locations.map((place: DayLocation) => (
@@ -124,6 +124,7 @@ function DayBody({ day, recurring }: { day: DayResponse; recurring: RecurringTas
                 timeZone={business.timeZone}
                 onComplete={ticks.completeTask}
                 showPerson
+                wholeDay={day.date === day.today ? 'Any time today' : 'Any time that day'}
                 onRemove={(task) => void remove(task.id)}
               />
             </Card>

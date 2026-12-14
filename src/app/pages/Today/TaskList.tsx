@@ -18,14 +18,16 @@ export interface TaskListProps {
   /** Offers a Remove button on each row, for a manager. */
   onRemove?: (task: TaskView) => void
   place?: (task: TaskView) => string | undefined
+  /** How a task for the whole day reads: "Any time today", or "Any time that day" for another day. */
+  wholeDay?: string
 }
 
-function context(task: TaskView, showPerson: boolean, place: string | undefined) {
+function context(task: TaskView, showPerson: boolean, place: string | undefined, wholeDay: string) {
   const parts = [
     place,
     task.shift
       ? `${showPerson ? `${task.shift.personName}’s shift, ` : 'Your shift, '}${formatTimeRangeShort(task.shift.starts, task.shift.ends)}`
-      : 'Any time today',
+      : wholeDay,
   ].filter(Boolean)
   return (
     <>
@@ -35,7 +37,7 @@ function context(task: TaskView, showPerson: boolean, place: string | undefined)
   )
 }
 
-export function TaskList({ tasks, label, canWork, timeZone, onComplete, showPerson = false, onRemove, place }: TaskListProps) {
+export function TaskList({ tasks, label, canWork, timeZone, onComplete, showPerson = false, onRemove, place, wholeDay = 'Any time today' }: TaskListProps) {
   return (
     <ul className={styles.ticks} aria-label={label}>
       {tasks.map((task) => (
@@ -47,7 +49,7 @@ export function TaskList({ tasks, label, canWork, timeZone, onComplete, showPers
           canWork={canWork(task)}
           timeZone={timeZone}
           onToggle={(done) => onComplete(task.id, done)}
-          context={context(task, showPerson, place?.(task))}
+          context={context(task, showPerson, place?.(task), wholeDay)}
           trailing={
             onRemove && (
               <IconButton label={`Remove task: ${task.title}`} size="sm" onClick={() => onRemove(task)}>

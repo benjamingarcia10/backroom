@@ -41,8 +41,13 @@ export function useRecurring(enabled = true) {
   return useQuery({ queryKey: recurringKey, queryFn: () => api<RecurringTasksResponse>('/tasks/recurring'), enabled })
 }
 
-/** Writes a saved item or task into every cached day that shows it. */
-function store(queryClient: QueryClient, change: { item: ChecklistRunItemView } | { task: TaskView }) {
+/**
+ * Writes a saved item or task into every cached day that shows it. A read of
+ * the day still on its way may have left the server before this save, as one
+ * does on reconnect, so it is cancelled rather than let it land over the save.
+ */
+async function store(queryClient: QueryClient, change: { item: ChecklistRunItemView } | { task: TaskView }) {
+  await queryClient.cancelQueries({ queryKey: [TASKS] })
   queryClient.setQueriesData<DayResponse>({ queryKey: [TASKS] }, (day) => {
     if (!day || !('locations' in day)) return day
     return {
@@ -71,7 +76,7 @@ export function useTicks(onRefused: (error: ApiRequestError) => void) {
       saveTick(itemKey(id), done, {
         send: async (value) => {
           const { item } = await api<ChecklistItemTicked>(`/tasks/checklist-items/${id}`, { method: 'PUT', body: { done: value } })
-          store(queryClient, { item })
+          await store(queryClient, { item })
         },
         onRefused: refused,
       }),
@@ -79,7 +84,7 @@ export function useTicks(onRefused: (error: ApiRequestError) => void) {
       saveTick(taskKey(id), done, {
         send: async (value) => {
           const { task } = await api<TaskSaved>(`/tasks/${id}`, { method: 'PUT', body: { done: value } })
-          store(queryClient, { task })
+          await store(queryClient, { task })
         },
         onRefused: refused,
       }),
