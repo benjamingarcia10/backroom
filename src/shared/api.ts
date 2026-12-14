@@ -93,6 +93,74 @@ export interface PeopleResponse {
   people: PersonSummary[]
 }
 
+export interface AnnouncementSummary {
+  id: string
+  title: string
+  /** Markdown. Render it with `renderMarkdown` from `src/app/lib/markdown.ts`. */
+  body: string
+  pinned: boolean
+  /** The last date staff see the post, or null when it stays until deleted. */
+  expiresOn: IsoDate | null
+  /** An instant, as an ISO string. */
+  postedAt: string
+  /** The author's name, or null once they have left the team. */
+  author: string | null
+  /** Whether the signed-in person has acknowledged it. */
+  read: boolean
+  /** How many active people have read it, out of how many. Null for staff. */
+  readers: { read: number; of: number } | null
+}
+
+export interface AnnouncementsResponse {
+  /** Pinned first, then newest first. */
+  current: AnnouncementSummary[]
+  /** Posts past their last date, newest first. Always empty for staff. */
+  past: AnnouncementSummary[]
+}
+
+export interface UnreadAnnouncement {
+  id: string
+  title: string
+  pinned: boolean
+  postedAt: string
+}
+
+/** What the navigation badge and the Today page show. */
+export interface UnreadAnnouncementsResponse {
+  count: number
+  /** The first few, pinned first. */
+  posts: UnreadAnnouncement[]
+}
+
+export interface ReadersResponse {
+  read: Array<{ personId: string; displayName: string; at: string }>
+  unread: Array<{ personId: string; displayName: string }>
+}
+
+export interface HandbookEntry {
+  id: string
+  title: string
+  updatedAt: string
+  /** A short stretch of the page around the search term. Null outside a search, or when only the title matched. */
+  snippet: string | null
+}
+
+export interface HandbookContentsResponse {
+  /** In handbook order, or for a search, title matches first. */
+  pages: HandbookEntry[]
+}
+
+export interface HandbookPageResponse {
+  id: string
+  title: string
+  /** Markdown. */
+  body: string
+  updatedAt: string
+  /** Counts saves. Send it back with a save, so a save over someone else's newer one is refused. */
+  revision: number
+  updatedBy: string | null
+}
+
 export interface ApiError {
   error: {
     code: string

@@ -28,3 +28,11 @@ export function assignableRoles(actor: Role): Role[] {
 export function canManage(actor: Role, target: Role): boolean {
   return assignableRoles(actor).includes(target)
 }
+
+/**
+ * A post shows until the end of its last day in the business time zone. The
+ * routes apply the same rule in SQL as `expires_on IS NULL OR expires_on >= today`.
+ */
+export function announcementIsLive(expiresOn: string | null, today: string): boolean {
+  return expiresOn === null || expiresOn >= today
+}

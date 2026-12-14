@@ -1,5 +1,6 @@
 import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
+import { announcements } from './routes/announcements.ts'
 import { auth } from './routes/auth.ts'
 import { bootstrap } from './routes/bootstrap.ts'
 import { health } from './routes/health.ts'
@@ -22,6 +23,7 @@ export const api = router()
   .route('/workplace', workplace)
   .route('/settings', settings)
   .route('/people', people)
+  .route('/announcements', announcements)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

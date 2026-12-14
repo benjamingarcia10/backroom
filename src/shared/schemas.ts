@@ -151,6 +151,39 @@ export const personUpdateSchema = z
   })
   .refine((value) => value.displayName !== undefined || value.role !== undefined, 'Nothing to change.')
 
+const markdown = (empty: string | null, max: number, tooLong: string) => {
+  const base = z.string({ error: empty ?? 'Enter some text.' }).max(max, tooLong)
+  return empty ? base.trim().min(1, empty) : base
+}
+
+const announcementBody = markdown('Write the message for the team.', 10_000, 'Keep a post under 10,000 characters.')
+const lastDay = isoDate('Choose a date, or leave it empty to keep the post up.')
+
+export const announcementSchema = z.object({
+  title: text('Give the post a title.', 120),
+  body: announcementBody,
+  pinned: z.boolean().default(false),
+  expiresOn: lastDay.nullish().transform((value) => value ?? null),
+})
+
+export const announcementUpdateSchema = z
+  .object({
+    title: text('Give the post a title.', 120).optional(),
+    body: announcementBody.optional(),
+    pinned: z.boolean().optional(),
+    expiresOn: lastDay.nullable().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), 'Nothing to change.')
+
+export const handbookPageSchema = z.object({
+  title: text('Give the page a title.', 120),
+  body: markdown(null, 100_000, 'Keep a page under 100,000 characters. Split it into two pages.'),
+  /** The page's `revision` when the editor opened it. */
+  expectedRevision: z.number().int().min(0).optional(),
+})
+
+export const handbookOrderSchema = z.object({ ids: z.array(z.string().min(1)).max(1000) })
+
 export type BusinessInput = z.infer<typeof businessSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
@@ -158,6 +191,9 @@ export type SpecialDayInput = z.infer<typeof specialDaySchema>
 export type SetupInput = z.infer<typeof setupSchema>
 export type InviteInput = z.infer<typeof inviteSchema>
 export type PersonUpdateInput = z.infer<typeof personUpdateSchema>
+export type AnnouncementInput = z.infer<typeof announcementSchema>
+export type AnnouncementDraft = z.input<typeof announcementSchema>
+export type HandbookPageInput = z.infer<typeof handbookPageSchema>
 
 /** What a form holds before it is parsed: the same fields, with optional ones still optional. */
 export type BusinessDraft = z.input<typeof businessSchema>
