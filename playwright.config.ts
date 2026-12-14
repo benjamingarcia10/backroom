@@ -1,8 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
+import { E2E_APP_PORT, FAKE_GOOGLE_PORT } from './scripts/lib/ports.ts'
 
-export const APP_PORT = 4317
-export const FAKE_GOOGLE_PORT = 5199
-export const APP_URL = `http://127.0.0.1:${APP_PORT}`
+export const APP_URL = `http://127.0.0.1:${E2E_APP_PORT}`
 export const FAKE_GOOGLE_URL = `http://127.0.0.1:${FAKE_GOOGLE_PORT}`
 
 export default defineConfig({
@@ -46,7 +45,7 @@ export default defineConfig({
     },
     {
       name: 'app',
-      command: `node scripts/e2e-server.ts --port ${APP_PORT}`,
+      command: `node scripts/e2e-server.ts --port ${E2E_APP_PORT}`,
       url: `${APP_URL}/api/health`,
       reuseExistingServer: false,
       timeout: 240_000,

@@ -3,6 +3,7 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { createFakeGoogle } from './scripts/fake-google.ts'
+import { DEV_PORT, INSPECTOR_PORT, PORT_OFFSET } from './scripts/lib/ports.ts'
 
 // BACKROOM_STATE_DIR points the local D1 at another folder, so browser tests
 // and perf runs never touch the developer's own data.
@@ -38,8 +39,15 @@ function fakeGoogleInDev(): Plugin {
   }
 }
 
+// The plugin's own inspector port is 9229. It is moved only when asked, so the default run is unchanged.
+const workerOptions = {
+  ...(stateDir ? { persistState: { path: stateDir } } : {}),
+  ...(PORT_OFFSET ? { inspectorPort: INSPECTOR_PORT } : {}),
+}
+
 export default defineConfig({
-  plugins: [react(), cloudflare(stateDir ? { persistState: { path: stateDir } } : {}), fakeGoogleInDev()],
+  plugins: [react(), cloudflare(workerOptions), fakeGoogleInDev()],
+  server: { port: DEV_PORT },
   build: {
     // The styles rely on light-dark(), @starting-style and nesting. This
     // target is the oldest set of browsers that has all three, so the

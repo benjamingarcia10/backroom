@@ -4,9 +4,10 @@
  * it, so a test run never depends on what an earlier run left behind.
  */
 import { build, freshState, startPreview } from './lib/local-server.ts'
+import { E2E_APP_PORT } from './lib/ports.ts'
 import { flag, stopTree } from './lib/run.ts'
 
-const port = Number(flag('port') ?? 4317)
+const port = Number(flag('port') ?? E2E_APP_PORT)
 const stateDir = flag('state-dir') ?? '.wrangler/e2e'
 
 await freshState(stateDir, 'demo')

@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
+import { FRESH_CLONE_PORT } from '../../scripts/lib/ports.ts'
 import { repoRoot, spawnNode, stopTree, waitForHttp, wrangler } from '../../scripts/lib/run.ts'
 
 const run = promisify(exec)
 const runFile = promisify(execFile)
-const PORT = 4337
+const PORT = FRESH_CLONE_PORT
 
 // CI already runs on a fresh clone, and installing a second copy there would only repeat it.
 describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () => {

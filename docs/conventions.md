@@ -101,7 +101,7 @@ Read this before adding to the app. Each convention names the one place to add a
 
 ## Extend the fake Google server
 
-- Add state to `State` and one entry to `routes` in `scripts/fake-google.ts`. It listens on port 5199.
+- Add state to `State` and one entry to `routes` in `scripts/fake-google.ts`. It listens on port 5199 unless `BACKROOM_PORT_OFFSET` moves it.
 - Tests read `/_state` and POST `/_reset`.
 - The Worker reaches it through the `GOOGLE_API_BASE` variable, which replaces every Google host. It is empty in `wrangler.jsonc`, so a deployment uses the real Google. `npm run dev` starts the fake when `.dev.vars` points at it.
 - Its sign-in page lists the demo people and takes any other email. No sign-in shortcut exists in the Worker.
@@ -113,7 +113,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Browser tests go in `e2e/b<n>-<slug>.spec.ts`. Import `test`, `expect` and `shellReady` from `e2e/support/test.ts`.
 - A browser test fails on any console error unless `allowedConsoleErrors` is set.
 - Both projects, `laptop` and `phone`, run every spec. Skip one with `({ isMobile }) => ...`.
-- The browser test server is the built app on port 4317 with a fresh `.wrangler/e2e` database seeded with the demo fixture. All tests share that database and run with one worker, so each test creates what it needs and does not depend on another test's leftovers.
+- The browser test server is the built app on port 4317 (plus `BACKROOM_PORT_OFFSET`) with a fresh `.wrangler/e2e` database seeded with the demo fixture. All tests share that database and run with one worker, so each test creates what it needs and does not depend on another test's leftovers.
 - Every browser test starts signed in as the demo owner. Change that with `test.use({ viewer: 'staff' })`, or `test.use({ viewer: null })` to start signed out.
 - `signInAs(page, role)` and `signInAsEmail(page, email)` from `e2e/support/test.ts` sign in through the real flow and the fake Google. `signOut(page)` uses the account sheet.
 - A file that changes shared data sets `test.use({ startFrom: 'demo' })`, which rebuilds the database before each test, and calls `resetDatabase('demo')` in `afterAll`. `startFrom: 'empty'` is a deployment nobody has set up.
@@ -132,3 +132,10 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Local state
 
 - `BACKROOM_STATE_DIR` or `--persist-to` points dev, preview, migrate and seed at another local D1.
+
+## Run checks from several worktrees
+
+- Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
+- `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.

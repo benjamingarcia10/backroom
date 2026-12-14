@@ -1,13 +1,14 @@
 import type { AddressInfo } from 'node:net'
 import { createFakeGoogle } from '../fake-google.ts'
 import { demo } from '../fixtures/demo.ts'
+import { PERF_AUTH_PORT } from '../lib/ports.ts'
 import { build, freshState, startPreview } from '../lib/local-server.ts'
 import { descendantCpuMs } from '../lib/process-cpu.ts'
 import { stopTree } from '../lib/run.ts'
 import { cookieOf, finishSignIn, prepareSignIn, SESSION_COOKIE, type PreparedSignIn } from '../lib/sign-in.ts'
 import { median, type Measurement, type Probe } from './types.ts'
 
-const PORT = 4328
+const PORT = PERF_AUTH_PORT
 const STATE_DIR = '.wrangler/perf-auth'
 const WARM_UP = 20
 const REQUESTS = 300

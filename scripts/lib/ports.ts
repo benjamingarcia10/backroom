@@ -1,0 +1,29 @@
+/**
+ * Every fixed local port the repo binds or connects to. Nothing else may hold a port literal.
+ *
+ * BACKROOM_PORT_OFFSET moves all of them together, so checks run from several
+ * worktrees at once do not collide. Give each worktree its own offset.
+ */
+const raw = process.env.BACKROOM_PORT_OFFSET?.trim()
+const offset = raw ? Number(raw) : 0
+
+if (!Number.isInteger(offset) || offset < 0) {
+  throw new Error(`BACKROOM_PORT_OFFSET must be a whole number of 0 or more, not "${raw}".`)
+}
+
+export const PORT_OFFSET = offset
+
+/** The built app that `npm run e2e` serves. */
+export const E2E_APP_PORT = 4317 + offset
+/** The fake Google server beside the browser tests, and the default for `npm run fake-google`. */
+export const FAKE_GOOGLE_PORT = 5199 + offset
+/** The app the shell perf probe serves. */
+export const PERF_SHELL_PORT = 4327 + offset
+/** The app the auth perf probe serves. */
+export const PERF_AUTH_PORT = 4328 + offset
+/** The app the fresh-clone command check serves. */
+export const FRESH_CLONE_PORT = 4337 + offset
+/** The Vite dev server behind `npm run dev`. */
+export const DEV_PORT = 5173 + offset
+/** The Worker inspector that the Cloudflare Vite plugin opens. Its own default is 9229. */
+export const INSPECTOR_PORT = 9229 + offset

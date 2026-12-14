@@ -5,12 +5,13 @@ import type { AddressInfo } from 'node:net'
 import { chromium } from '@playwright/test'
 import { createFakeGoogle } from '../fake-google.ts'
 import { demo } from '../fixtures/demo.ts'
+import { PERF_SHELL_PORT } from '../lib/ports.ts'
 import { build, freshState, startPreview } from '../lib/local-server.ts'
 import { repoRoot, stopTree } from '../lib/run.ts'
 import { signIn } from '../lib/sign-in.ts'
 import { median, type Probe } from './types.ts'
 
-const PORT = 4327
+const PORT = PERF_SHELL_PORT
 const STATE_DIR = '.wrangler/perf'
 const SAMPLES = 10
 

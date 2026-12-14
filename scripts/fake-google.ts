@@ -21,6 +21,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { demo } from './fixtures/demo.ts'
+import { FAKE_GOOGLE_PORT } from './lib/ports.ts'
 import { flag } from './lib/run.ts'
 
 /** An account that exists at Google and was never invited to the business. */
@@ -284,7 +285,7 @@ export function createFakeGoogle() {
 }
 
 if (import.meta.main) {
-  const port = Number(flag('port') ?? process.env.FAKE_GOOGLE_PORT ?? 5199)
+  const port = Number(flag('port') ?? process.env.FAKE_GOOGLE_PORT ?? FAKE_GOOGLE_PORT)
   createFakeGoogle().listen(port, '127.0.0.1', () => {
     console.log(`Fake Google is listening on http://127.0.0.1:${port}`)
   })

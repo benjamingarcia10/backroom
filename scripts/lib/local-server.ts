@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
+import { FAKE_GOOGLE_PORT } from './ports.ts'
 import { binPath, repoRoot, runNode, spawnNode, vite, waitForHttp, wrangler } from './run.ts'
 
 /** Stand-in secrets for local servers that tests and probes start. None of them guards anything real. */
@@ -12,7 +13,7 @@ export const localSecrets = {
   TOKEN_KEY: 'local-token-key',
 } as const
 
-export const DEFAULT_FAKE_GOOGLE = 'http://127.0.0.1:5199'
+export const DEFAULT_FAKE_GOOGLE = `http://127.0.0.1:${FAKE_GOOGLE_PORT}`
 
 function must(step: string, result: { code: number; output: string }) {
   if (result.code !== 0) throw new Error(`${step} failed with exit code ${result.code}\n${result.output}`)
