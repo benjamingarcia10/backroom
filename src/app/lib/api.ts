@@ -3,14 +3,19 @@ import type { ApiError } from '../../shared/api.ts'
 export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
+  /** One message per field of the request body, keyed by its dotted path. */
+  readonly fields: Record<string, string>
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}) {
     super(message)
     this.name = 'ApiRequestError'
     this.status = status
     this.code = code
+    this.fields = fields
   }
 }
+
+export const SIGNED_OUT_EVENT = 'backroom:signed-out'
 
 function isApiError(value: unknown): value is ApiError {
   if (typeof value !== 'object' || value === null || !('error' in value)) return false
@@ -32,7 +37,11 @@ export async function api<T>(path: string, init: Omit<RequestInit, 'body'> & { b
   })
   const payload: unknown = await response.json().catch(() => null)
   if (!response.ok) {
-    if (isApiError(payload)) throw new ApiRequestError(response.status, payload.error.code, payload.error.message)
+    // Any 401 means the session is gone: it expired, or the person was removed.
+    if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+    if (isApiError(payload)) {
+      throw new ApiRequestError(response.status, payload.error.code, payload.error.message, payload.error.fields)
+    }
     throw new ApiRequestError(response.status, 'unknown', 'The server did not answer as expected.')
   }
   return payload as T

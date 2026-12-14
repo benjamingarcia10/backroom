@@ -96,7 +96,7 @@ export const NAV: readonly NavEntry[] = [
     icon: Users,
     path: '/people',
     minRole: 'manager',
-    load: () => import('../pages/PeoplePage.tsx'),
+    load: () => import('../pages/People/PeoplePage.tsx'),
   },
   {
     id: 'settings',
@@ -104,7 +104,7 @@ export const NAV: readonly NavEntry[] = [
     icon: Settings,
     path: '/settings',
     minRole: 'owner',
-    load: () => import('../pages/SettingsPage.tsx'),
+    load: () => import('../pages/Settings/SettingsPage.tsx'),
   },
 ]
 
@@ -113,15 +113,14 @@ export const MORE_PATH = '/more'
 
 export interface NavAudience {
   role: Role
-  /** Null means the business has not chosen yet, so nothing is hidden. */
-  modules: readonly ModuleId[] | null
+  modules: readonly ModuleId[]
 }
 
 export function visibleNav(audience: NavAudience, entries: readonly NavEntry[] = NAV): NavEntry[] {
   return entries.filter(
     (entry) =>
       roleAtLeast(audience.role, entry.minRole) &&
-      (!entry.module || audience.modules === null || audience.modules.includes(entry.module)),
+      (!entry.module || audience.modules.includes(entry.module)),
   )
 }
 

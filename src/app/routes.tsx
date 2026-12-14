@@ -1,9 +1,11 @@
-import type { ComponentType } from 'react'
-import { createBrowserRouter, type RouteObject } from 'react-router'
+import type { ComponentType, ReactNode } from 'react'
+import { createBrowserRouter, Navigate, useLocation, type RouteObject } from 'react-router'
+import { useBootstrap } from './lib/bootstrap.ts'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import { AppShell } from './shell/AppShell.tsx'
 import { MORE_PATH, NAV, type NavEntry } from './shell/nav.ts'
 import { useShell } from './shell/useShell.ts'
+import { Button, EmptyState } from './ui/index.ts'
 
 type PageModule = { default: ComponentType }
 
@@ -20,8 +22,38 @@ function page(title: string, load: () => Promise<PageModule>, guard?: NavEntry):
 /** A section the viewer cannot see, by role or by a switched-off module, reads as a missing page. */
 function Guarded({ entry, Page }: { entry: NavEntry; Page: ComponentType }) {
   const shell = useShell()
-  if (shell.loading) return null
   return shell.entries.includes(entry) ? <Page /> : <NotFoundPage />
+}
+
+type Stage = 'signed_out' | 'setup' | 'app'
+
+const HOME: Record<Stage, string> = { signed_out: '/sign-in', setup: '/setup', app: '/' }
+
+/**
+ * Shows its children only at the stage they belong to. A signed-out person
+ * goes to the sign-in page, the owner of a fresh deployment goes to the
+ * wizard, and everyone else goes to the app.
+ */
+function Gate({ stage, children }: { stage: Stage; children: ReactNode }) {
+  const { data, isPending, isError, refetch } = useBootstrap()
+  const location = useLocation()
+
+  if (isPending) return null
+  if (isError || !data) {
+    return (
+      <EmptyState title="The app could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>
+        Check your connection, then try again.
+      </EmptyState>
+    )
+  }
+
+  const actual: Stage = !data.viewer ? 'signed_out' : data.setup ? 'app' : 'setup'
+  if (actual === stage) return children
+
+  // Signing in returns the person to the page they asked for.
+  const wanted = location.pathname + location.search
+  const returning = actual === 'signed_out' && stage === 'app' && wanted !== '/'
+  return <Navigate to={returning ? `/sign-in?return=${encodeURIComponent(wanted)}` : HOME[actual]} replace />
 }
 
 const sections: RouteObject[] = NAV.map((entry) =>
@@ -30,9 +62,30 @@ const sections: RouteObject[] = NAV.map((entry) =>
     : { path: `${entry.path}/*`, ...page(entry.label, entry.load, entry) },
 )
 
+function gated(stage: Stage, load: () => Promise<PageModule>): Pick<RouteObject, 'lazy'> {
+  return {
+    lazy: async () => {
+      const Page = (await load()).default
+      return {
+        Component: () => (
+          <Gate stage={stage}>
+            <Page />
+          </Gate>
+        ),
+      }
+    },
+  }
+}
+
 export const router = createBrowserRouter([
+  { path: '/sign-in', HydrateFallback: () => null, ...gated('signed_out', () => import('./pages/SignIn/SignInPage.tsx')) },
+  { path: '/setup', HydrateFallback: () => null, ...gated('setup', () => import('./pages/Setup/SetupPage.tsx')) },
   {
-    element: <AppShell />,
+    element: (
+      <Gate stage="app">
+        <AppShell />
+      </Gate>
+    ),
     HydrateFallback: () => null,
     children: [
       ...sections,

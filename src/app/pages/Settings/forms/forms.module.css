@@ -1,0 +1,197 @@
+.stack {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-block-end: var(--space-2);
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.note {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.error {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+.error:empty {
+  display: none;
+}
+
+/* Pay period choices: whole rows a thumb can hit, with the native radio keeping the semantics. */
+
+.choices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.125rem var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color var(--duration-instant) var(--ease-out),
+    background-color var(--duration-instant) var(--ease-out);
+}
+
+.choice input {
+  grid-row: 1 / span 2;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.125rem 0 0;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.choice:active {
+  background: var(--color-surface-pressed);
+}
+
+.choiceLabel {
+  font-weight: var(--weight-medium);
+}
+
+.choiceHint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.choice:has(input:checked) .choiceHint {
+  color: var(--color-on-accent-soft);
+}
+
+/* Opening hours: one row per weekday. */
+
+.hours {
+  container: hours / inline-size;
+  display: grid;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
+}
+
+.day + .day {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.dayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.closed {
+  font-size: var(--text-sm);
+  color: var(--color-text-subtle);
+}
+
+.times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+}
+
+.dash {
+  color: var(--color-text-subtle);
+}
+
+.day .error {
+  grid-column: 1 / -1;
+  padding-block-end: var(--space-2);
+}
+
+@container hours (min-width: 26rem) {
+  .day {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+  }
+
+  .times {
+    max-width: 17rem;
+    padding-block: var(--space-1);
+  }
+
+  .closed {
+    display: none;
+  }
+
+  .closedWide {
+    display: block;
+  }
+}
+
+.closedWide {
+  display: none;
+  font-size: var(--text-sm);
+  color: var(--color-text-subtle);
+}
+
+.hoursActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Module switches */
+
+.modules {
+  display: grid;
+}
+
+.modules li + li {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.modules li {
+  padding-block: var(--space-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .choice:hover:not(:has(input:checked)) {
+    border-color: var(--color-text-subtle);
+  }
+}

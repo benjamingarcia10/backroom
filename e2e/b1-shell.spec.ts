@@ -165,23 +165,27 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('follows the page colour scheme and lets Settings override it', async ({ page }) => {
+test('follows the page colour scheme and lets the account sheet override it', async ({ page }) => {
+  const openAccount = () => page.getByTestId('account-button').filter({ visible: true }).click()
+
   const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/settings')
+  await page.goto('/')
   await shellReady(page)
   const light = await canvas()
   await page.emulateMedia({ colorScheme: 'dark' })
   const dark = await canvas()
   expect(dark).not.toBe(light)
 
+  await openAccount()
   await page.getByText('Light', { exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
   expect(await canvas()).toBe(light)
 
   await page.reload()
   await shellReady(page)
+  await openAccount()
   await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
   expect(await canvas()).toBe(light)
 

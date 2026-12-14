@@ -1,19 +1,20 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Ellipsis } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
+import { ROLE_LABELS } from '../../shared/domain.ts'
 import { cx } from '../lib/cx.ts'
-import { Skeleton } from '../ui/index.ts'
+import { AccountSheet } from './AccountSheet.tsx'
 import { isCurrent, MORE_PATH, type NavEntry } from './nav.ts'
 import { useShell, type Shell } from './useShell.ts'
 import styles from './AppShell.module.css'
 
-const PRODUCT_NAME = 'Backroom'
-
 export function AppShell() {
   const shell = useShell()
   const { pathname } = useLocation()
+  const [accountOpen, setAccountOpen] = useState(false)
   usePageTitle(shell)
   useFocusOnPageChange(pathname)
+  const initial = Array.from(shell.viewer.displayName.trim())[0]?.toUpperCase() ?? '?'
 
   return (
     <div className={styles.shell}>
@@ -35,10 +36,31 @@ export function AppShell() {
             ))}
           </ul>
         </nav>
+        <button type="button" className={styles.account} data-testid="account-button" onClick={() => setAccountOpen(true)} aria-haspopup="dialog">
+          <span className={styles.avatar} aria-hidden="true">
+            {initial}
+          </span>
+          <span className={styles.accountText}>
+            <span className={styles.accountName}>{shell.viewer.displayName}</span>
+            <span className={styles.accountRole}>{ROLE_LABELS[shell.viewer.role]}</span>
+          </span>
+        </button>
       </aside>
 
       <header className={styles.topbar}>
         <BusinessName shell={shell} className={styles.topbarBrand} />
+        <button
+          type="button"
+          className={styles.avatarButton}
+          data-testid="account-button"
+          onClick={() => setAccountOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Account: ${shell.viewer.displayName}`}
+        >
+          <span className={styles.avatar} aria-hidden="true">
+            {initial}
+          </span>
+        </button>
       </header>
 
       <main id="main" className={styles.main} tabIndex={-1}>
@@ -66,6 +88,8 @@ export function AppShell() {
           )}
         </ul>
       </nav>
+
+      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} viewer={shell.viewer} />
     </div>
   )
 }
@@ -85,15 +109,7 @@ function Tab({ to, label, icon: Icon, current }: { to: string; label: string; ic
 }
 
 function BusinessName({ shell, className }: { shell: Shell; className?: string }) {
-  if (shell.loading) {
-    return (
-      <div className={className} aria-busy="true">
-        <Skeleton width="1.75rem" height="1.75rem" />
-        <Skeleton width="7rem" height="1rem" />
-      </div>
-    )
-  }
-  const name = shell.business?.name ?? PRODUCT_NAME
+  const name = shell.business.name
   return (
     <div className={className}>
       <span className={styles.monogram} aria-hidden="true">
@@ -117,7 +133,7 @@ function hasTitle(handle: unknown): handle is TitleHandle {
 function usePageTitle(shell: Shell) {
   const matches = useMatches()
   const page = matches.map((match) => match.handle).findLast(hasTitle)?.title
-  const owner = shell.business?.name ?? PRODUCT_NAME
+  const owner = shell.business.name
   useEffect(() => {
     document.title = page ? `${page} · ${owner}` : owner
   }, [page, owner])

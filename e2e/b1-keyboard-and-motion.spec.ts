@@ -28,8 +28,8 @@ test('gives every control a visible focus ring, in reading order', async ({ page
   await shellReady(page)
 
   const expected = isPhone(testInfo.project.name)
-    ? ['Skip to content', 'Today', 'Schedule', 'Time off', 'Trades', 'More']
-    : ['Skip to content', ...SECTIONS]
+    ? ['Skip to content', 'Account: Rowan Vale', 'Today', 'Schedule', 'Time off', 'Trades', 'More']
+    : ['Skip to content', ...SECTIONS, 'RRowan ValeOwner']
 
   const visited: string[] = []
   for (const name of expected) {

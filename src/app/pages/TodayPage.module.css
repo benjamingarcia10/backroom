@@ -12,3 +12,18 @@
     grid-column: 1 / -1;
   }
 }
+
+.week {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.locations > header {
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.loading {
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+}

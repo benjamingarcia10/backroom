@@ -1,8 +1,21 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { APP_URL } from '../../playwright.config.ts'
+import type { Role } from '../../src/shared/domain.ts'
+import { signInAs } from './session.ts'
 
 export { expect }
+export { resetDatabase } from './database.ts'
+export { signInAs, signInAsEmail, signOut, DEMO_ACCOUNTS, OWNER_EMAIL, STRANGER_EMAIL } from './session.ts'
+export { APP_URL }
 
 interface Fixtures {
+  /**
+   * Who is signed in when the test starts. The default is the demo owner.
+   * Change it for a file or a describe block with `test.use({ viewer: 'staff' })`,
+   * and use `null` to start signed out.
+   */
+  viewer: Role | null
+  signedIn: void
   /** Console errors a test expects, as patterns. Anything else fails the test. */
   allowedConsoleErrors: RegExp[]
   consoleGuard: void
@@ -14,6 +27,14 @@ interface Fixtures {
  */
 export const test = base.extend<Fixtures>({
   allowedConsoleErrors: [[], { option: true }],
+  viewer: ['owner', { option: true }],
+  signedIn: [
+    async ({ page, viewer }, use) => {
+      if (viewer) await signInAs(page, viewer)
+      await use()
+    },
+    { auto: true },
+  ],
   consoleGuard: [
     async ({ page, allowedConsoleErrors }, use) => {
       const problems: string[] = []

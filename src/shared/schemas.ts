@@ -10,7 +10,11 @@ import { MODULES } from './modules.ts'
 import { payPeriodNeedsAnchor } from './payPeriod.ts'
 import { isIsoDate, isValidTimeZone } from './time.ts'
 
-const minutes = z.number().int().min(0).max(1439)
+const minutes = z
+  .number({ error: 'Enter a time.' })
+  .int('Enter a time.')
+  .min(0, 'Enter a time.')
+  .max(1439, 'Enter a time.')
 const weekday = z.number().int().min(0).max(6)
 const isoDate = (message: string) => z.string().refine(isIsoDate, message)
 
