@@ -1,5 +1,5 @@
-import { useState, type KeyboardEvent } from 'react'
-import { Clock, NotebookPen, X } from 'lucide-react'
+import { useRef, useState, type KeyboardEvent } from 'react'
+import { Clock, NotebookPen, TriangleAlert, X } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LogEntryView, LogFieldView, LogPlace } from '../../../shared/api.ts'
 import { roleAtLeast } from '../../../shared/domain.ts'
@@ -7,8 +7,7 @@ import { parseLogValue, readNumberInput, type LogValue } from '../../../shared/l
 import { formatTimeRange } from '../../../shared/time.ts'
 import { ApiRequestError } from '../../lib/api.ts'
 import { useSession } from '../../lib/bootstrap.ts'
-import { failureMessage } from '../../lib/form.ts'
-import { Button, Card, EmptyState, Field, IconButton, Input, SegmentedControl, Textarea, useToast } from '../../ui/index.ts'
+import { Button, Card, EmptyState, Field, IconButton, Input, SegmentedControl, Textarea } from '../../ui/index.ts'
 import { useLogEntryChanges, useLogToday } from '../Log/data.ts'
 import { formatClock, formatLogValue, rangeHint } from '../Log/format.ts'
 import styles from '../Log/Log.module.css'
@@ -83,7 +82,12 @@ function LogCard({ place, fields, entries, date, several }: LogCardProps) {
               </div>
             )
           }
-          const props: FieldControlProps = { field, value: entry?.value ?? null, slot: { fieldId: field.id, locationId: place.locationId, date }, onSaved: setStatus }
+          const props: FieldControlProps = {
+            field,
+            value: entry?.value ?? null,
+            slot: { fieldId: field.id, locationId: place.locationId, date },
+            onSaved: setStatus,
+          }
           return <FieldControl key={field.id} {...props} />
         })}
       </div>
@@ -116,31 +120,77 @@ function FieldControl(props: FieldControlProps) {
 /** The message the Worker gave for the value, or null when the refusal was about something else. */
 const valueMessage = (error: unknown) => (error instanceof ApiRequestError ? (error.fields.value ?? error.fields.at ?? null) : null)
 
+interface Handlers {
+  onSuccess: () => void
+  onError: (failure: unknown) => void
+}
+
+/**
+ * Sends one field's change and keeps what the person must know about it. A change counts as saved only once the
+ * Worker accepted it. A refusal about the value shows its reason beside the field. Any other failure stays on
+ * screen with a way to send the same change again.
+ */
 function useSaver({ field, slot, onSaved }: FieldControlProps) {
   const { save } = useLogEntryChanges()
-  const toast = useToast()
   const [error, setError] = useState<string | undefined>()
+  const [failed, setFailed] = useState(false)
+  const again = useRef<() => void>(() => {})
 
-  function send(raw: unknown) {
+  function attempt(start: (handlers: Handlers) => void, okMessage: string, hooks?: { accepted?: () => void; refused?: () => void }) {
+    again.current = () => {
+      setError(undefined)
+      attempt(start, okMessage, hooks)
+    }
+    start({
+      onSuccess: () => {
+        setFailed(false)
+        hooks?.accepted?.()
+        onSaved(okMessage)
+      },
+      onError: (failure) => {
+        const message = valueMessage(failure)
+        setFailed(!message)
+        if (message) {
+          setError(message)
+          hooks?.refused?.()
+        }
+        // An earlier "Saved" line must not stay up beside a change that was not saved.
+        onSaved('')
+      },
+    })
+  }
+
+  function send(raw: unknown, hooks?: { accepted?: () => void; refused?: () => void }) {
     const parsed = parseLogValue(field, raw)
     if (!parsed.ok) {
       setError(parsed.message)
       return
     }
     setError(undefined)
-    save.mutate(
-      { ...slot, value: parsed.value },
-      {
-        onSuccess: () => onSaved(parsed.value === null ? `Cleared ${field.label}.` : `Saved ${field.label}.`),
-        onError: (failure) => {
-          const message = valueMessage(failure)
-          if (message) setError(message)
-          else toast({ message: failureMessage(failure), tone: 'danger' })
-        },
-      },
-    )
+    const okMessage = parsed.value === null ? `Cleared ${field.label}.` : `Saved ${field.label}.`
+    attempt((handlers) => save.mutate({ ...slot, value: parsed.value }, handlers), okMessage, hooks)
   }
-  return { send, error, setError }
+
+  const retry = () => again.current()
+  const notice = <NotSaved label={field.label} show={failed} onRetry={retry} />
+  return { send, attempt, error, setError, notice }
+}
+
+/** A lasting message beside the field, not a toast: a change that failed to save must not look saved. */
+function NotSaved({ label, show, onRetry }: { label: string; show: boolean; onRetry: () => void }) {
+  return (
+    <output className={styles.notSaved} data-testid="log-not-saved">
+      {show && (
+        <>
+          <TriangleAlert aria-hidden="true" />
+          <span>Not saved. Check your connection, then try again.</span>
+          <Button variant="secondary" className={styles.retry} onClick={onRetry} aria-label={`Try saving ${label} again`}>
+            Try again
+          </Button>
+        </>
+      )}
+    </output>
+  )
 }
 
 const asText = (value: LogValue | null) => (typeof value === 'number' || typeof value === 'string' ? String(value) : '')
@@ -148,15 +198,20 @@ const asText = (value: LogValue | null) => (typeof value === 'number' || typeof 
 /** A number or a note. It saves when the person leaves the field or presses Enter in a number. */
 function TypedField(props: FieldControlProps) {
   const { field, value } = props
-  const { send, error, setError } = useSaver(props)
+  const { send, error, setError, notice } = useSaver(props)
   const [text, setText] = useState(asText(value))
   const [saved, setSaved] = useState(asText(value))
+  // The server's reason applies to this text only; leaving the field again must not send it again.
+  const [refused, setRefused] = useState<string | null>(null)
   const number = field.kind === 'number'
 
   function commit() {
-    if (text.trim() === saved.trim()) return
-    setSaved(text)
-    send(number ? readNumberInput(text) : text)
+    if (text.trim() === saved.trim() || text === refused) return
+    const sent = text
+    send(number ? readNumberInput(text) : text, {
+      accepted: () => setSaved(sent),
+      refused: () => setRefused(sent),
+    })
   }
 
   const shared = {
@@ -164,6 +219,7 @@ function TypedField(props: FieldControlProps) {
     value: text,
     onChange: (event: { target: { value: string } }) => {
       setError(undefined)
+      setRefused(null)
       setText(event.target.value)
     },
     onBlur: commit,
@@ -172,25 +228,28 @@ function TypedField(props: FieldControlProps) {
   }
 
   return (
-    <Field label={field.label} hint={number ? rangeHint(field) : undefined} error={error} required={field.required}>
-      {number ? (
-        <Input
-          {...shared}
-          type="text"
-          inputMode="decimal"
-          enterKeyHint="done"
-          className={styles.numberInput}
-          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              commit()
-            }
-          }}
-        />
-      ) : (
-        <Textarea {...shared} rows={2} maxLength={500} enterKeyHint="done" />
-      )}
-    </Field>
+    <div className={styles.typed} data-testid="log-typed">
+      <Field label={field.label} hint={number ? rangeHint(field) : undefined} error={error} required={field.required}>
+        {number ? (
+          <Input
+            {...shared}
+            type="text"
+            inputMode="decimal"
+            enterKeyHint="done"
+            className={styles.numberInput}
+            onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commit()
+              }
+            }}
+          />
+        ) : (
+          <Textarea {...shared} rows={2} maxLength={500} enterKeyHint="done" />
+        )}
+      </Field>
+      {notice}
+    </div>
   )
 }
 
@@ -198,7 +257,7 @@ type Answer = 'yes' | 'no' | ''
 
 function YesNoField(props: FieldControlProps) {
   const { field, value } = props
-  const { send, error } = useSaver(props)
+  const { send, error, notice } = useSaver(props)
   const answer: Answer = value === true ? 'yes' : value === false ? 'no' : ''
   return (
     <div className={styles.choice}>
@@ -220,33 +279,23 @@ function YesNoField(props: FieldControlProps) {
           {error}
         </p>
       )}
+      {notice}
     </div>
   )
 }
 
 /** A list of moments. One tap adds the time now; each time can be taken off again. */
 function TimesField(props: FieldControlProps) {
-  const { field, value, slot, onSaved } = props
+  const { field, value, slot } = props
   const { business } = useSession()
   const { stamp } = useLogEntryChanges()
-  const { send, error, setError } = useSaver(props)
-  const toast = useToast()
+  const { send, attempt, error, setError, notice } = useSaver(props)
   const times = Array.isArray(value) ? value : []
 
   function tap() {
     setError(undefined)
     const at = new Date().toISOString()
-    stamp.mutate(
-      { ...slot, at },
-      {
-        onSuccess: () => onSaved(`Added ${formatClock(at, business.timeZone)} to ${field.label}.`),
-        onError: (failure) => {
-          const message = valueMessage(failure)
-          if (message) setError(message)
-          else toast({ message: failureMessage(failure), tone: 'danger' })
-        },
-      },
-    )
+    attempt((handlers) => stamp.mutate({ ...slot, at }, handlers), `Added ${formatClock(at, business.timeZone)} to ${field.label}.`)
   }
 
   return (
@@ -288,6 +337,7 @@ function TimesField(props: FieldControlProps) {
           {error}
         </p>
       )}
+      {notice}
     </div>
   )
 }

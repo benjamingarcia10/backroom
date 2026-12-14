@@ -9,6 +9,8 @@ const DELIVERIES = 'log-demo-deliveries'
 const OPENING_STEPS = 6
 
 const shiftLog = (page: Page) => page.getByRole('region', { name: 'Shift log' })
+const customersNotSaved = (page: Page) =>
+  shiftLog(page).getByTestId('log-typed').filter({ has: page.getByRole('textbox', { name: 'Customers served' }) }).getByTestId('log-not-saved')
 const clock = (instant: Date) => formatTime(zonedParts(instant, ZONE).minutes)
 
 async function logged(person: PersonKey, fieldId: string, value: unknown, date = TODAY) {
@@ -270,5 +272,124 @@ test.describe('the shift log for managers', () => {
     await expect(row.getByRole('term').first()).toHaveText('Customers through the door')
     await expect(row.getByRole('definition').first()).toHaveText(value)
     await page.screenshot({ path: testInfo.outputPath('field-renamed.png'), fullPage: true })
+  })
+})
+
+test.describe('a log entry that could not be saved', () => {
+  test.use({
+    startFrom: 'demo',
+    viewer: 'staff',
+    allowedConsoleErrors: [/ERR_FAILED|ERR_INTERNET_DISCONNECTED|Failed to fetch|Failed to load resource/],
+  })
+  test.afterAll(() => resetDatabase('demo'))
+
+  const entries = '**/api/log/entries'
+  const stored = () => sql(`SELECT value FROM log_entry WHERE field_id = '${CUSTOMERS}' AND date = '${TODAY}'`)
+
+  test('a count that failed to send stays marked as not saved, and leaving the field again sends it', async ({ page }, testInfo) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    const count = shiftLog(page).getByRole('textbox', { name: 'Customers served' })
+    const notSaved = customersNotSaved(page)
+
+    await count.fill('10')
+    await count.press('Enter')
+    await expect(shiftLog(page).getByTestId('log-status')).toHaveText('Saved Customers served.')
+
+    await page.route(entries, (route) => route.abort('failed'))
+    await count.fill('42')
+    await count.press('Tab')
+    await expect(notSaved).toContainText('Not saved.')
+    await expect(shiftLog(page).getByTestId('log-status'), 'the earlier Saved line is gone').toHaveText('')
+    await expect(count).toHaveValue('42')
+    const retry = notSaved.getByRole('button', { name: 'Try saving Customers served again' })
+    expect((await retry.boundingBox())?.height, 'the retry control is at least 44 px').toBeGreaterThanOrEqual(44)
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('not-saved.png'), fullPage: true })
+    expect(await stored()).toEqual([['10']])
+
+    // Leaving the field again while the connection is still down does not clear the message.
+    await count.focus()
+    await count.press('Tab')
+    await expect(notSaved).toContainText('Not saved.')
+
+    await page.unroute(entries)
+    await count.focus()
+    await count.press('Tab')
+    await expect(shiftLog(page).getByTestId('log-status')).toHaveText('Saved Customers served.')
+    await expect(notSaved).toHaveText('')
+    expect(await stored()).toEqual([['42']])
+    await page.reload()
+    await expect(shiftLog(page).getByRole('textbox', { name: 'Customers served' })).toHaveValue('42')
+  })
+
+  test('Enter and the Try again button also send a change that failed', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    const count = shiftLog(page).getByRole('textbox', { name: 'Customers served' })
+    const notSaved = customersNotSaved(page)
+
+    await page.route(entries, (route) => route.abort('failed'))
+    await count.fill('7')
+    await count.press('Enter')
+    await expect(notSaved).toContainText('Not saved.')
+    await page.unroute(entries)
+    await count.press('Enter')
+    await expect(notSaved).toHaveText('')
+    expect(await stored()).toEqual([['7']])
+
+    await page.route(entries, (route) => route.abort('failed'))
+    await count.fill('8')
+    await count.press('Enter')
+    await expect(notSaved).toContainText('Not saved.')
+    await page.unroute(entries)
+    await notSaved.getByRole('button', { name: 'Try saving Customers served again' }).click()
+    await expect(notSaved).toHaveText('')
+    await expect(count).toHaveValue('8')
+    expect(await stored()).toEqual([['8']])
+  })
+
+  test('a time stamp that failed to save says so and can be sent again', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    const times = shiftLog(page).getByTestId('log-times')
+    await page.route('**/api/log/stamps', (route) => route.abort('failed'))
+    await times.getByRole('button', { name: 'Add the time now to Deliveries arrived' }).click()
+    await expect(times.getByTestId('log-not-saved')).toContainText('Not saved.')
+    await expect(times.getByRole('listitem')).toHaveCount(0)
+    await page.unroute('**/api/log/stamps')
+    await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+    await expect(times.getByTestId('log-not-saved')).toHaveText('')
+  })
+
+  test('a refusal from the server shows its reason beside the field and is not sent again by leaving the field', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    const count = shiftLog(page).getByRole('textbox', { name: 'Customers served' })
+    let requests = 0
+    await page.route(entries, (route) => {
+      requests += 1
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'invalid', message: 'That value is not allowed.', fields: { value: 'The till says that is too many.' } } }),
+      })
+    })
+    await count.fill('999')
+    await count.press('Tab')
+    await expect(count).toHaveAccessibleDescription(/The till says that is too many\./)
+    await expect(customersNotSaved(page)).toHaveText('')
+    await expect(count).toHaveValue('999')
+    await count.focus()
+    await count.press('Tab')
+    await count.focus()
+    await count.press('Enter')
+    expect(requests, 'the same refused value is sent once').toBe(1)
+    expect(await stored()).toEqual([])
   })
 })
