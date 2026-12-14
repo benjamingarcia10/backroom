@@ -107,22 +107,62 @@ test.describe('building a week', () => {
     await expect.poll(() => sql("SELECT person_id, date, version FROM shift WHERE id = 'shift-drag'")).toEqual([[PEOPLE.priya.id, dayOf(3), 2]])
   })
 
-  test.describe('a move the server refuses', () => {
+  test.describe('a move onto a double booking', () => {
     test.use({ allowedConsoleErrors: [/409/] })
 
-    test('goes back where it was and says why', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'dragging is for a pointer on the laptop grid')
+    test('asks first, stays where it was when declined, and moves with a conflict mark when confirmed', async ({ page, isMobile }) => {
       await seedWeek(WEEK, 'draft', [
         { id: 'shift-a', person: 'teo', date: dayOf(0), starts: 540, ends: 1020 },
         { id: 'shift-b', person: 'teo', date: dayOf(1), starts: 600, ends: 900 },
       ])
-      await openWeek(page)
-      await gridCell(page, 'teo', dayOf(0)).locator('[data-shift-id]').dragTo(gridCell(page, 'teo', dayOf(1)), { steps: 6 })
+      const reason = 'Teo Marsh already works 10:00 AM – 3:00 PM on Tuesday, May 4.'
+      const moved = shift(page, /^Teo Marsh, Monday, May 3, 9:00 AM – 5:00 PM/)
 
-      await expect(toast(page, /Teo Marsh already has a shift at that time/)).toBeVisible()
-      await expect(gridCell(page, 'teo', dayOf(0)).locator('[data-shift-id]')).toHaveCount(1)
-      await expect(gridCell(page, 'teo', dayOf(1)).locator('[data-shift-id]')).toHaveCount(1)
-      expect(await sql("SELECT date, version FROM shift WHERE id = 'shift-a'")).toEqual([[dayOf(0), 1]])
+      if (isMobile) {
+        await openWeek(page, WEEK, dayOf(0))
+        const editor = page.getByRole('dialog', { name: 'Edit shift' })
+        const moveToTuesday = async () => {
+          await moved.click()
+          await editor.getByLabel('Day').selectOption(dayOf(1))
+          await editor.getByRole('button', { name: 'Save changes' }).click()
+          await expect(editor.getByTestId('conflict-notice')).toContainText('This shift has a conflict. Save it anyway?')
+          await expect(editor.getByTestId('conflict-notice')).toContainText(reason)
+        }
+
+        await moveToTuesday()
+        await editor.getByRole('button', { name: 'Cancel' }).click()
+        await expect(editor).toBeHidden()
+        await expect(moved).toBeVisible()
+        expect(await sql("SELECT date, version FROM shift WHERE id = 'shift-a'")).toEqual([[dayOf(0), 1]])
+
+        await moveToTuesday()
+        await editor.getByRole('button', { name: 'Save anyway' }).click()
+        await expect(editor).toBeHidden()
+        await page.getByRole('navigation', { name: 'Days of the week' }).getByRole('button').nth(1).click()
+        await expect(page.locator('[data-conflict]')).toHaveCount(2)
+      } else {
+        await openWeek(page)
+        const ask = page.getByRole('dialog', { name: 'Move this shift anyway?' })
+        const dragToTuesday = async () => {
+          await gridCell(page, 'teo', dayOf(0)).locator('[data-shift-id]').dragTo(gridCell(page, 'teo', dayOf(1)), { steps: 6 })
+          await expect(ask.getByTestId('conflict-notice')).toContainText(reason)
+        }
+
+        await dragToTuesday()
+        await ask.getByRole('button', { name: 'Leave it' }).click()
+        await expect(ask).toBeHidden()
+        await expect(gridCell(page, 'teo', dayOf(0)).locator('[data-shift-id]')).toHaveCount(1)
+        await expect(gridCell(page, 'teo', dayOf(1)).locator('[data-shift-id]')).toHaveCount(1)
+        expect(await sql("SELECT date, version FROM shift WHERE id = 'shift-a'")).toEqual([[dayOf(0), 1]])
+
+        await dragToTuesday()
+        await ask.getByRole('button', { name: 'Save anyway' }).click()
+        await expect(ask).toBeHidden()
+        await expect(gridCell(page, 'teo', dayOf(0)).locator('[data-shift-id]')).toHaveCount(0)
+        await expect(gridCell(page, 'teo', dayOf(1)).locator('[data-conflict]')).toHaveCount(2)
+      }
+      await expect(shift(page, /^Teo Marsh, Tuesday, May 4, 9:00 AM – 5:00 PM/)).toHaveAccessibleName(/Conflict: Teo Marsh already works 10:00 AM – 3:00 PM on Tuesday, May 4\./)
+      await expect.poll(() => sql("SELECT date, version FROM shift WHERE id = 'shift-a'")).toEqual([[dayOf(1), 2]])
     })
   })
 

@@ -45,3 +45,26 @@ export type WeekState = (typeof WEEK_STATES)[number]
 export function announcementIsLive(expiresOn: string | null, today: string): boolean {
   return expiresOn === null || expiresOn >= today
 }
+
+/** How a person is available on one weekday. */
+export const AVAILABILITY_KINDS = ['available', 'unavailable', 'window'] as const
+export type AvailabilityKind = (typeof AVAILABILITY_KINDS)[number]
+
+export const MAX_TIME_OFF_DAYS = 90
+
+export const TIME_OFF_STATES = ['requested', 'approved', 'declined', 'cancelled'] as const
+export type TimeOffState = (typeof TIME_OFF_STATES)[number]
+
+/**
+ * Who may approve or decline a time-off request. A manager decides for staff
+ * and an owner for everyone, so nobody but an owner answers their own request.
+ */
+export function canDecideTimeOff(actor: { personId: string; role: Role }, request: { personId: string; role: Role }): boolean {
+  if (actor.role === 'owner') return true
+  return actor.personId !== request.personId && canManage(actor.role, request.role)
+}
+
+/** A person sets their own availability, and a manager sets anyone's. */
+export function canEditAvailability(actor: { personId: string; role: Role }, personId: string): boolean {
+  return actor.personId === personId || roleAtLeast(actor.role, 'manager')
+}

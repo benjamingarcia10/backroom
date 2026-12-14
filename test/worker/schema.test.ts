@@ -35,6 +35,8 @@ describe('migrations', () => {
         'announcement',
         'announcement_ack',
         'handbook_page',
+        'availability_rule',
+        'time_off',
       ]),
     )
   })

@@ -1,4 +1,5 @@
-import type { PayPeriod, PersonState, Role, WeekState } from './domain.ts'
+import type { ApprovedTimeOff, AvailabilityRule, Conflict } from './conflicts.ts'
+import type { AvailabilityKind, PayPeriod, PersonState, Role, TimeOffState, WeekState } from './domain.ts'
 import type { ModuleId } from './modules.ts'
 import type { DateRange, IsoDate, Minutes } from './time.ts'
 
@@ -132,6 +133,14 @@ export interface ScheduleWeekResponse {
   /** In order of date, start and person name. */
   shifts: ShiftSummary[]
   specialDays: ScheduleSpecialDay[]
+  /**
+   * What a manager needs to see before placing a shift, and what is wrong
+   * with the shifts already placed. All three are empty for staff.
+   */
+  timeOff: ApprovedTimeOff[]
+  availability: AvailabilityRule[]
+  /** Every conflict of every shift in `shifts`, counting shifts at other locations. */
+  conflicts: Conflict[]
 }
 
 export interface MyShift extends ShiftSummary {
@@ -155,8 +164,74 @@ export interface WeekPublished {
 
 export interface WeekCopied {
   copied: number
-  /** Shifts left out: the day is a closure, the person has left, or they already work then. */
+  /** Shifts left out: the day is a closure, or the person has left. */
   skipped: number
+  /** Copied shifts that conflict with time off, availability or another shift. They are marked in the week. */
+  flagged: number
+}
+
+export interface AvailabilityDay {
+  weekday: number
+  kind: AvailabilityKind
+  /** Both null unless `kind` is `window`. */
+  starts: Minutes | null
+  ends: Minutes | null
+}
+
+export interface AvailabilityResponse {
+  personId: string
+  /** Only the weekdays that differ from "available all day". */
+  days: AvailabilityDay[]
+}
+
+/** A shift that a time-off request overlaps. */
+export interface AffectedShift {
+  id: string
+  date: IsoDate
+  starts: Minutes
+  ends: Minutes
+  locationName: string
+  /** False while the shift's week is a draft that staff cannot see yet. */
+  published: boolean
+}
+
+export interface TimeOffSummary {
+  id: string
+  personId: string
+  firstDay: IsoDate
+  lastDay: IsoDate
+  note: string | null
+  state: TimeOffState
+  /** Set once a manager has answered. */
+  decidedByName: string | null
+  decisionNote: string | null
+  createdAt: string
+}
+
+export interface TeamTimeOff extends TimeOffSummary {
+  personName: string
+  /** False when the signed-in manager may not answer this one, such as their own request. */
+  canDecide: boolean
+  /** The person's shifts on the days asked for. */
+  affectedShifts: AffectedShift[]
+}
+
+/** The signed-in person's own requests, newest first. */
+export interface MyTimeOffResponse {
+  today: IsoDate
+  requests: TimeOffSummary[]
+}
+
+/** For managers: requests waiting for an answer, oldest first, then approved time off that has not ended. */
+export interface TeamTimeOffResponse {
+  pending: TeamTimeOff[]
+  upcoming: TeamTimeOff[]
+}
+
+export interface TimeOffSaved {
+  request: TimeOffSummary
+  /** The person's shifts on those days, so the manager who approved knows what to move. */
+  affectedShifts: AffectedShift[]
 }
 
 export interface AnnouncementSummary {
@@ -269,5 +344,7 @@ export interface ApiError {
     message: string
     /** One message per field of the request body, keyed by its dotted path. */
     fields?: Record<string, string>
+    /** Set with code `conflicts`: what stands in the way of the shift. Send the save again with `override: true` to keep it. */
+    conflicts?: Conflict[]
   }
 }

@@ -6,16 +6,17 @@
  * one batch with its audit record. Whatever must follow every schedule
  * change, such as a calendar outbox row, is added in `commit` and nowhere else.
  */
-import { and, between, eq, ne, sql } from 'drizzle-orm'
+import { and, between, eq, ne, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ShiftSummary, Viewer, WeekCopied, WeekPublished } from '../../shared/api.ts'
-import { isClosure, overlapWindow, shiftsOverlap, specialDayFor, type ShiftTimes } from '../../shared/schedule.ts'
+import { isClosure, overlapWindow, specialDayFor, type ShiftTimes } from '../../shared/schedule.ts'
 import type { ShiftInput, ShiftUpdateInput, WeekRefInput } from '../../shared/schemas.ts'
 import { addDays, daysBetween, formatDate, weekStartOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged, type AuditEntry } from '../audit.ts'
 import type { Database } from '../db/client.ts'
 import { location, person, scheduleWeek, shift, specialDay } from '../db/schema.ts'
-import { shiftSummary, specialDaysAt, type ShiftRow } from './read.ts'
+import { conflictReason, findConflicts, type Conflict, type ConflictKind } from './conflicts.ts'
+import { approvedTimeOffBetween, availabilityOf, shiftSummary, specialDaysAt, type ShiftRow } from './read.ts'
 import { isWeekStart, nextWeekState, weekIdOf } from './week.ts'
 
 type Statement = BatchItem<'sqlite'>
@@ -29,11 +30,18 @@ export interface WeekRef {
 
 /** One thing that happened to the schedule. `published` says whether staff, and their calendars, can see it. */
 export type ScheduleChange =
-  | { kind: 'shift_created'; week: WeekRef; published: boolean; shift: ShiftTimes & { id: string; personId: string } }
-  | { kind: 'shift_updated'; week: WeekRef; published: boolean; before: ShiftRow; shift: ShiftTimes & { id: string; personId: string } }
+  | { kind: 'shift_created'; week: WeekRef; published: boolean; shift: ShiftTimes & { id: string; personId: string }; overrode: ConflictKind[] }
+  | {
+      kind: 'shift_updated'
+      week: WeekRef
+      published: boolean
+      before: ShiftRow
+      shift: ShiftTimes & { id: string; personId: string }
+      overrode: ConflictKind[]
+    }
   | { kind: 'shift_removed'; week: WeekRef; published: boolean; before: ShiftRow }
   | { kind: 'week_published'; week: WeekRef }
-  | { kind: 'week_copied'; week: WeekRef; from: IsoDate; copied: number; skipped: number }
+  | { kind: 'week_copied'; week: WeekRef; from: IsoDate; copied: number; skipped: number; flagged: number }
 
 interface Write {
   /** The statements that make the change. The last one decides whether a conditional change happened. */
@@ -46,6 +54,9 @@ interface Write {
   conditional?: boolean
 }
 
+/** The conflicts a manager saved over, kept in the audit record. Nothing is added when there were none. */
+const overridden = (kinds: ConflictKind[]) => (kinds.length > 0 ? { overrode: kinds } : {})
+
 const times = (row: ShiftTimes & { personId: string }) => ({
   personId: row.personId,
   date: row.date,
@@ -56,13 +67,13 @@ const times = (row: ShiftTimes & { personId: string }) => ({
 function auditEntry(change: ScheduleChange): AuditEntry {
   switch (change.kind) {
     case 'shift_created':
-      return { action: 'shift.created', entity: 'shift', entityId: change.shift.id, detail: times(change.shift) }
+      return { action: 'shift.created', entity: 'shift', entityId: change.shift.id, detail: { ...times(change.shift), ...overridden(change.overrode) } }
     case 'shift_updated':
       return {
         action: 'shift.updated',
         entity: 'shift',
         entityId: change.shift.id,
-        detail: { from: times(change.before), to: times(change.shift) },
+        detail: { from: times(change.before), to: times(change.shift), ...overridden(change.overrode) },
       }
     case 'shift_removed':
       return { action: 'shift.removed', entity: 'shift', entityId: change.before.id, detail: times(change.before) }
@@ -78,7 +89,7 @@ function auditEntry(change: ScheduleChange): AuditEntry {
         action: 'schedule_week.copied',
         entity: 'schedule_week',
         entityId: change.week.weekId,
-        detail: { from: change.from, copied: change.copied, skipped: change.skipped },
+        detail: { from: change.from, copied: change.copied, skipped: change.skipped, flagged: change.flagged },
       }
   }
 }
@@ -102,6 +113,8 @@ export interface Refusal {
   code: string
   message: string
   fields?: Record<string, string>
+  /** Set with code `conflicts`. The same save with `override: true` goes through. */
+  conflicts?: Conflict[]
 }
 
 export type Outcome<Value> = { ok: true; value: Value } | { ok: false; refusal: Refusal }
@@ -146,9 +159,28 @@ function closedMessage(label: string, date: IsoDate): string {
   return `${label}: this location is closed on ${formatDate(date, 'full', 'en-US')}. Pick another day.`
 }
 
-function overlapMessage(name: string, date: IsoDate): string {
-  return `${name} already has a shift at that time on ${formatDate(date, 'full', 'en-US')}. Change the times or pick someone else.`
+/**
+ * What the batch of a save reads to check one person's shift: their shifts
+ * around that day at any location, their availability, and their approved
+ * time off around that day.
+ */
+function conflictQueries(db: Database, personId: string, date: IsoDate, exceptId = '') {
+  const window = overlapWindow(date)
+  return [nearbyShifts(db, personId, date, exceptId), availabilityOf(db, [personId]), approvedTimeOffBetween(db, window.from, window.to, [personId])] as const
 }
+
+/**
+ * The refusal for a save that has conflicts and no override, or null to let
+ * it through. A conflict is a warning: the same save with `override: true`
+ * is stored, and the audit record says what was saved over.
+ */
+function unlessOverridden(conflicts: Conflict[], override: boolean, name: string): Outcome<never> | null {
+  if (conflicts.length === 0 || override) return null
+  const message = conflicts.map((conflict) => conflictReason(conflict, name, 'en-US')).join(' ')
+  return { ok: false, refusal: { status: 409, code: 'conflicts', message, conflicts } }
+}
+
+const kindsOf = (conflicts: Conflict[]) => [...new Set(conflicts.map((conflict) => conflict.kind))]
 
 export interface WeekSettings {
   weekStart: number
@@ -160,19 +192,18 @@ export async function createShift(db: Database, actor: Actor, business: WeekSett
     locationId: input.locationId,
     weekStart: weekStartOf(input.date, business.weekStart),
   }
-  const [places, people, days, nearby, weeks] = await db.batch([
+  const [places, people, days, weeks, nearby, rules, timeOff] = await db.batch([
     db.select({ id: location.id, archivedAt: location.archivedAt }).from(location).where(eq(location.id, input.locationId)),
     personOf(db, input.personId),
     specialDaysOn(db, input.locationId, input.date),
-    nearbyShifts(db, input.personId, input.date),
     db.select({ state: scheduleWeek.state }).from(scheduleWeek).where(eq(scheduleWeek.id, week.weekId)),
+    ...conflictQueries(db, input.personId, input.date),
   ])
   if (!places[0] || places[0].archivedAt) return refused(400, 'invalid', 'Choose a location from the list.', 'locationId')
   const who = people[0]
   if (!who || who.state === 'removed') return refused(400, 'invalid', 'Choose someone who is on the team.', 'personId')
   const special = specialDayFor(input.date, input.locationId, days)
   if (special && isClosure(special)) return refused(409, 'closed', closedMessage(special.label, input.date), 'date')
-  if (nearby.some((other) => shiftsOverlap(input, other))) return refused(409, 'overlap', overlapMessage(who.displayName, input.date), 'starts')
 
   const row = {
     id: crypto.randomUUID(),
@@ -183,12 +214,12 @@ export async function createShift(db: Database, actor: Actor, business: WeekSett
     ends: input.ends,
     note: input.note,
   }
-  await commit(
-    db,
-    actor,
-    [{ statements: [db.insert(shift).values(row)], change: { kind: 'shift_created', week, published: weeks[0]?.state === 'published', shift: row } }],
-    [ensureWeek(db, week)],
-  )
+  const conflicts = findConflicts([row], { shifts: nearby, rules, timeOff })
+  const held = unlessOverridden(conflicts, input.override, who.displayName)
+  if (held) return held
+
+  const change: ScheduleChange = { kind: 'shift_created', week, published: weeks[0]?.state === 'published', shift: row, overrode: kindsOf(conflicts) }
+  await commit(db, actor, [{ statements: [db.insert(shift).values(row)], change }], [ensureWeek(db, week)])
   const { weekId: _weekId, ...created } = row
   return done({ ...created, version: 1 })
 }
@@ -214,10 +245,10 @@ export async function updateShift(db: Database, actor: Actor, id: string, input:
   const offset = daysBetween(week.weekStart, input.date)
   if (offset < 0 || offset > 6) return refused(400, 'invalid', 'Pick a day in the same week.', 'date')
 
-  const [people, days, nearby] = await db.batch([
+  const [people, days, nearby, rules, timeOff] = await db.batch([
     personOf(db, input.personId),
     specialDaysOn(db, week.locationId, input.date),
-    nearbyShifts(db, input.personId, input.date, id),
+    ...conflictQueries(db, input.personId, input.date, id),
   ])
   const who = people[0]
   // Someone who has left keeps the shifts they worked, and those stay editable for the hours record.
@@ -228,9 +259,12 @@ export async function updateShift(db: Database, actor: Actor, id: string, input:
   if (special && isClosure(special) && input.date !== before.date) {
     return refused(409, 'closed', closedMessage(special.label, input.date), 'date')
   }
-  if (nearby.some((other) => shiftsOverlap(input, other))) return refused(409, 'overlap', overlapMessage(who.displayName, input.date), 'starts')
 
   const fields = { personId: input.personId, date: input.date, starts: input.starts, ends: input.ends, note: input.note }
+  const conflicts = findConflicts([{ id, ...fields }], { shifts: nearby, rules, timeOff })
+  const held = unlessOverridden(conflicts, input.override, who.displayName)
+  if (held) return held
+
   const [updated] = await commit(db, actor, [
     {
       statements: [
@@ -240,7 +274,7 @@ export async function updateShift(db: Database, actor: Actor, id: string, input:
           .where(and(eq(shift.id, id), eq(shift.version, input.version)))
           .returning(),
       ],
-      change: { kind: 'shift_updated', week, published, before, shift: { id, ...fields } },
+      change: { kind: 'shift_updated', week, published, before, shift: { id, ...fields }, overrode: kindsOf(conflicts) },
       conditional: true,
     },
   ])
@@ -303,37 +337,61 @@ export async function publishWeek(db: Database, actor: Actor, business: WeekSett
   return done({ state: stored?.state ?? next, publishedAt: stored?.publishedAt ?? publishedAt })
 }
 
-// D1 binds at most 100 values in one statement, and a shift row has seven.
-const ROWS_PER_INSERT = 12
+const D1_MAX_BOUND_VALUES = 100
+
+/**
+ * The values a copy binds for each shift, in the order `shift` declares its
+ * first columns. The columns after them take the expressions in `insertCopies`.
+ * Adding a column to `shift` means adding it here or there, and this count
+ * keeps every statement under D1's limit either way.
+ */
+const COPIED_KEYS = ['id', 'weekId', 'personId', 'date', 'starts', 'ends', 'note'] as const satisfies ReadonlyArray<keyof ShiftRow>
+type CopiedRow = Pick<ShiftRow, (typeof COPIED_KEYS)[number]>
+/** The first insert of a copy also binds the week's id twice, in the guard that keeps it to an empty draft week. */
+const GUARD_VALUES = 2
+const ROWS_PER_INSERT = Math.floor((D1_MAX_BOUND_VALUES - GUARD_VALUES) / COPIED_KEYS.length)
+
+function insertCopies(db: Database, rows: CopiedRow[], guard: SQL) {
+  const tuples = rows.map((row) => sql`(${sql.join(COPIED_KEYS.map((key) => sql`${row[key]}`), sql`, `)})`)
+  const now = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+  return db
+    .insert(shift)
+    .select(sql`SELECT copies.*, 1, ${now}, ${now} FROM (VALUES ${sql.join(tuples, sql`, `)}) AS copies WHERE ${guard}`)
+    .returning({ id: shift.id })
+}
+
+const NOT_EMPTY = refused(409, 'not_empty', 'This week already has shifts. Copying only fills an empty week.')
+const ALREADY_PUBLISHED = refused(409, 'published', 'This week is already published. Add shifts to it one at a time.')
 
 /**
  * Copies the week before into an empty draft week, each shift to the same
- * weekday. A shift is left out when its day is now a closure, its person has
- * left the team, or the person already works then at another location.
+ * weekday. A shift is left out when its day is now a closure or its person
+ * has left the team. A shift that now conflicts with time off, availability
+ * or another shift is copied all the same and counted in `flagged`: the week
+ * is a draft, the week view marks each one, and the manager decides.
  */
 export async function copyWeek(db: Database, actor: Actor, business: WeekSettings, input: WeekRefInput): Promise<Outcome<WeekCopied>> {
   const found = await weekOf(db, business, input)
   if (!found.ok) return found
   const { week, row: target } = found.value
-  if (target?.state === 'published') {
-    return refused(409, 'published', 'This week is already published. Add shifts to it one at a time.')
-  }
+  if (target?.state === 'published') return ALREADY_PUBLISHED
   const from = addDays(week.weekStart, -7)
   const weekEnd = addDays(week.weekStart, 6)
-  const [source, existing, people, days, elsewhere] = await db.batch([
+  const around = { from: addDays(week.weekStart, -1), to: addDays(weekEnd, 1) }
+  const [source, existing, people, days, nearby, rules, timeOff] = await db.batch([
     db.select().from(shift).where(eq(shift.weekId, weekIdOf(week.locationId, from))),
     db.select({ id: shift.id }).from(shift).where(eq(shift.weekId, week.weekId)).limit(1),
     db.select({ id: person.id, state: person.state }).from(person),
     specialDaysOn(db, week.locationId, week.weekStart, weekEnd),
-    db.select().from(shift).where(between(shift.date, addDays(week.weekStart, -1), addDays(weekEnd, 1))),
+    db.select().from(shift).where(between(shift.date, around.from, around.to)),
+    availabilityOf(db),
+    approvedTimeOffBetween(db, around.from, around.to),
   ])
-  if (existing.length > 0) {
-    return refused(409, 'not_empty', 'This week already has shifts. Copying only fills an empty week.')
-  }
+  if (existing.length > 0) return NOT_EMPTY
   if (source.length === 0) return refused(409, 'nothing_to_copy', 'Last week has no shifts to copy.')
 
   const onTeam = new Set(people.filter((member) => member.state !== 'removed').map((member) => member.id))
-  const rows = source
+  const rows: CopiedRow[] = source
     .map((original) => ({
       id: crypto.randomUUID(),
       weekId: week.weekId,
@@ -345,18 +403,31 @@ export async function copyWeek(db: Database, actor: Actor, business: WeekSetting
     }))
     .filter((copy) => {
       const special = specialDayFor(copy.date, week.locationId, days)
-      return (
-        onTeam.has(copy.personId) &&
-        !(special && isClosure(special)) &&
-        !elsewhere.some((other) => other.personId === copy.personId && shiftsOverlap(copy, other))
-      )
+      return onTeam.has(copy.personId) && !(special && isClosure(special))
     })
-  const result: WeekCopied = { copied: rows.length, skipped: source.length - rows.length }
+  const conflicts = findConflicts(rows, { shifts: [...nearby, ...rows], rules, timeOff })
+  const result: WeekCopied = {
+    copied: rows.length,
+    skipped: source.length - rows.length,
+    flagged: new Set(conflicts.map((conflict) => conflict.shiftId)).size,
+  }
+  if (rows.length === 0) return done(result)
 
+  // Two managers copying at once, or a copy racing a publish, read the same empty draft above.
+  // The first insert checks again inside the batch, and each later one follows it.
+  const emptyDraft = sql`NOT EXISTS (SELECT 1 FROM shift WHERE week_id = ${week.weekId})
+    AND EXISTS (SELECT 1 FROM schedule_week WHERE id = ${week.weekId} AND state = 'draft')`
   const inserts: Statement[] = []
   for (let index = 0; index < rows.length; index += ROWS_PER_INSERT) {
-    inserts.push(db.insert(shift).values(rows.slice(index, index + ROWS_PER_INSERT)))
+    inserts.push(insertCopies(db, rows.slice(index, index + ROWS_PER_INSERT), index === 0 ? emptyDraft : sql`changes() > 0`))
   }
-  await commit(db, actor, [{ statements: inserts, change: { kind: 'week_copied', week, from, ...result } }], [ensureWeek(db, week)])
-  return done(result)
+  const [inserted] = await commit(
+    db,
+    actor,
+    [{ statements: inserts, change: { kind: 'week_copied', week, from, ...result }, conditional: true }],
+    [ensureWeek(db, week)],
+  )
+  if (inserted?.length) return done(result)
+  const now = await db.select({ state: scheduleWeek.state }).from(scheduleWeek).where(eq(scheduleWeek.id, week.weekId)).get()
+  return now?.state === 'published' ? ALREADY_PUBLISHED : NOT_EMPTY
 }

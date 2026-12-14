@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiError, Viewer } from '../shared/api.ts'
+import type { Conflict } from '../shared/conflicts.ts'
 import type { business } from './db/schema.ts'
 
 export type BusinessRow = typeof business.$inferSelect
@@ -25,7 +26,8 @@ export function refuse(
   code: string,
   message: string,
   fields?: Record<string, string>,
+  conflicts?: Conflict[],
 ) {
-  const body: ApiError = { error: fields ? { code, message, fields } : { code, message } }
+  const body: ApiError = { error: { code, message, ...(fields && { fields }), ...(conflicts && { conflicts }) } }
   return c.json(body, status)
 }

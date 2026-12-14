@@ -6,6 +6,8 @@ interface Focused {
   ringWidth: number
   ringStyle: string
   inView: boolean
+  /** Inside the page's own content, not the shell. */
+  inMain: boolean
 }
 
 async function tabOnce(page: Page): Promise<Focused> {
@@ -19,13 +21,24 @@ async function tabOnce(page: Page): Promise<Focused> {
       ringWidth: Number.parseFloat(style.outlineWidth),
       ringStyle: style.outlineStyle,
       inView: box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth,
+      inMain: element.closest('main') !== null,
     }
   })
 }
 
+/** Tabs to the next control of the shell, passing over whatever controls the page itself has. */
+async function tabToShellControl(page: Page): Promise<Focused> {
+  for (let step = 0; step < 200; step++) {
+    const focused = await tabOnce(page)
+    if (!focused.inMain) return focused
+  }
+  throw new Error('Tabbing never left the page content')
+}
+
 test('gives every control a visible focus ring, in reading order', async ({ page }, testInfo) => {
-  // On a phone the page comes before the tab bar, so this starts on a page with no controls of its own.
-  await page.goto(isPhone(testInfo.project.name) ? '/time-off' : '/')
+  // On a phone the page comes before the tab bar. The page's own controls are passed over,
+  // so the test holds whatever the page shows.
+  await page.goto('/')
   await shellReady(page)
 
   const expected = isPhone(testInfo.project.name)
@@ -34,7 +47,7 @@ test('gives every control a visible focus ring, in reading order', async ({ page
 
   const visited: string[] = []
   for (const name of expected) {
-    const focused = await tabOnce(page)
+    const focused = await tabToShellControl(page)
     // A navigation entry with an unread count reads its label first, then the count.
     visited.push(focused.name.startsWith(name) ? name : focused.name)
     expect(focused.ringStyle, `${name} has a focus ring`).toBe('solid')

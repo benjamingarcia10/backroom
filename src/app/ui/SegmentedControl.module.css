@@ -49,3 +49,10 @@
     color: var(--color-text);
   }
 }
+
+/* Three choices still fit across a phone. */
+@media (max-width: 899.98px) {
+  .label {
+    padding-inline: var(--space-2);
+  }
+}

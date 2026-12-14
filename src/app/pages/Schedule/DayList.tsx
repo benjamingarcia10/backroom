@@ -1,11 +1,11 @@
-import { CalendarX2, Plus, StickyNote, Users } from 'lucide-react'
+import { CalendarX2, Plus, StickyNote, TriangleAlert, Users } from 'lucide-react'
 import type { ScheduleWeekResponse, ShiftSummary } from '../../../shared/api.ts'
 import { isClosure, minutesByPerson, shiftMinutes, totalMinutes } from '../../../shared/schedule.ts'
 import { formatDate, formatDuration, formatTimeRange, weekdayName, weekdayOf, type IsoDate } from '../../../shared/time.ts'
 import { cx } from '../../lib/cx.ts'
 import { Badge, Button, Card, EmptyState, List, ListRow } from '../../ui/index.ts'
 import { isUnsaved } from './data.ts'
-import { formatHours, initialOf, shiftLabel } from './labels.ts'
+import { dayNote, formatHours, initialOf, reasonsByShift, shiftLabel, withReasons } from './labels.ts'
 import styles from './Schedule.module.css'
 
 export interface DayListProps {
@@ -28,6 +28,11 @@ export function DayList({ week, days, day, today, timeZone, canEdit, onSelectDay
   const closed = Boolean(special && isClosure(special))
   const perPerson = minutesByPerson(week.shifts, timeZone)
   const worked = week.people.filter((person) => perPerson.has(person.id))
+  const reasons = reasonsByShift(week)
+  const away = closed ? [] : week.people.flatMap((person) => {
+    const note = dayNote(week, person.id, day)
+    return note ? [{ person, note }] : []
+  })
 
   return (
     <div className={styles.dayView}>
@@ -77,6 +82,7 @@ export function DayList({ week, days, day, today, timeZone, canEdit, onSelectDay
           <List label={`Shifts on ${formatDate(day, 'full')}`}>
             {shifts.map((shift) => {
               const name = names.get(shift.personId) ?? 'Someone'
+              const why = reasons.get(shift.id) ?? []
               return (
                 <ListRow
                   key={shift.id}
@@ -88,7 +94,7 @@ export function DayList({ week, days, day, today, timeZone, canEdit, onSelectDay
                   title={
                     <>
                       <span aria-hidden="true">{name}</span>
-                      <span className="visually-hidden">{shiftLabel(shift, name, timeZone)}</span>
+                      <span className="visually-hidden">{withReasons(shiftLabel(shift, name, timeZone), why)}</span>
                     </>
                   }
                   detail={
@@ -100,6 +106,12 @@ export function DayList({ week, days, day, today, timeZone, canEdit, onSelectDay
                           {shift.note}
                         </>
                       )}
+                      {why.map((reason) => (
+                        <span key={reason} className={styles.rowConflict} data-conflict>
+                          <TriangleAlert className={styles.chipNote} />
+                          {reason}
+                        </span>
+                      ))}
                     </span>
                   }
                   trailing={<span aria-hidden="true">{formatDuration(shiftMinutes(shift, timeZone))}</span>}
@@ -115,6 +127,20 @@ export function DayList({ week, days, day, today, timeZone, canEdit, onSelectDay
         <Button variant="primary" fullWidth icon={<Plus aria-hidden="true" />} onClick={() => onAdd(day)}>
           Add shift
         </Button>
+      )}
+
+      {away.length > 0 && (
+        <Card flush title="Not available" description="Time off and availability for this day.">
+          <List label={`Not available on ${formatDate(day, 'full')}`}>
+            {away.map(({ person, note }) => (
+              <ListRow
+                key={person.id}
+                title={person.displayName}
+                trailing={<Badge tone={note.kind === 'time_off' ? 'warning' : 'neutral'}>{note.text}</Badge>}
+              />
+            ))}
+          </List>
+        </Card>
       )}
 
       {worked.length > 0 && (

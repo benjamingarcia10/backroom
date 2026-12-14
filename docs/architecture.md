@@ -30,8 +30,8 @@ Dates are ISO strings in the business time zone. Times of day are minutes from m
 - `person` has an email, a display name, a role (owner, manager or staff), a state (invited, active or removed) and an optional PIN hash.
 - `schedule_week` belongs to a location and a week start date. Its state is draft or published. Its id is derived from the two, and a week with no row is an empty draft.
 - `shift` belongs to a schedule week and a person. It has a date, a start, an end, a note and a version. The date is the day the shift starts on. The version goes up with every change, and a save that names an old version is refused. Hours are calculated from start and end and are never stored.
-- `availability_rule` gives a person's availability for a weekday.
-- `time_off` has a person, a date range and a state (requested, approved, declined or cancelled).
+- `availability_rule` gives a person's availability for a weekday: unavailable, or available within a time window. A weekday with no row is available all day.
+- `time_off` has a person, a range of whole days, a state (requested, approved, declined or cancelled) and who answered it with what note. Only approved time off conflicts with a shift.
 - `trade` points at a shift. Its state is offered, accepted, approved, declined, cancelled or expired.
 - `task` belongs to a date and optionally to a shift. `recurring_task` creates tasks by weekday.
 - `checklist_run` is one day's copy of a template. `checklist_run_item` records who ticked it and when.

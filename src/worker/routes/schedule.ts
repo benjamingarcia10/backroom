@@ -1,19 +1,19 @@
 import type { Context } from 'hono'
 import type { MyShiftsResponse, ShiftSaved } from '../../shared/api.ts'
 import { roleAtLeast } from '../../shared/domain.ts'
-import { shiftSchema, shiftUpdateSchema, weekRefSchema } from '../../shared/schemas.ts'
+import { shiftSchema, shiftUpdateSchema, shiftVersionSchema, weekRefSchema } from '../../shared/schemas.ts'
 import { isIsoDate, todayIn, weekStartOf } from '../../shared/time.ts'
 import { refuse, router } from '../app.ts'
 import { allow } from '../auth/guard.ts'
 import { database } from '../db/client.ts'
 import { loadWeek, publishedShifts } from '../schedule/read.ts'
 import { copyWeek, createShift, publishWeek, removeShift, updateShift, type Refusal } from '../schedule/shifts.ts'
-import { body } from '../validate.ts'
+import { body, query } from '../validate.ts'
 
 const staff = allow({ role: 'staff', module: 'schedule' })
 const manager = allow({ role: 'manager', module: 'schedule' })
 
-const refusal = (c: Context, { status, code, message, fields }: Refusal) => refuse(c, status, code, message, fields)
+const refusal = (c: Context, { status, code, message, fields, conflicts }: Refusal) => refuse(c, status, code, message, fields, conflicts)
 
 /** Enough for a quarter of a year of shifts for one person, which is more than "my shifts" shows. */
 const MY_SHIFTS_LIMIT = 200
@@ -26,7 +26,7 @@ export const schedule = router()
     const week = await loadWeek(database(c.env), {
       locationId,
       weekStart: weekStartOf(date, c.var.business.weekStart),
-      includeDrafts: roleAtLeast(c.var.viewer.role, 'manager'),
+      manages: roleAtLeast(c.var.viewer.role, 'manager'),
     })
     if (!week) return refuse(c, 404, 'not_found', 'That location no longer exists.')
     return c.json(week)
@@ -54,10 +54,8 @@ export const schedule = router()
     const response: ShiftSaved = { shift: outcome.value }
     return c.json(response)
   })
-  .delete('/shifts/:id', manager, async (c) => {
-    const version = Number(c.req.query('version'))
-    if (!Number.isInteger(version)) return refuse(c, 400, 'invalid', 'Name the version of the shift to remove.')
-    const outcome = await removeShift(database(c.env), c.var.viewer, c.req.param('id'), version)
+  .delete('/shifts/:id', manager, query(shiftVersionSchema), async (c) => {
+    const outcome = await removeShift(database(c.env), c.var.viewer, c.req.param('id'), c.req.valid('query').version)
     return outcome.ok ? c.json({ ok: true }) : refusal(c, outcome.refusal)
   })
 

@@ -122,3 +122,31 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - `npm run perf -- hours` reads CPU time from the local runtime's process clock, as the week probe does, so it is an upper bound that moves with the machine's load. See the B7 report for the runs. Most of the route's own cost was turning each shift's clock times into real instants, about 3.4 ms for 200 shifts. Days with no daylight saving change now skip that step, which brings the arithmetic to about 0.05 ms for 200 shifts, measured in Node.
 - A period with more than 5,000 published shifts at the chosen locations is refused with a message to choose one location, on the page and for the CSV. It is never cut short. A small business works far below it.
 - Clock in and clock out do not exist yet. When they arrive, the report reads actual times in place of scheduled ones in `hoursReport` in `src/worker/schedule/hours.ts`.
+
+## B4. Availability, time off and conflict warnings
+
+### Things only you can do
+
+- **Try the request form and the availability editor on a real phone.** The phone tests run in an emulated 390 by 844 Chromium. They prove that the date fields are native date inputs with 16 px text and a 44 px height, that nothing scrolls sideways, and that a week of availability saves. They cannot show how the phone's own date and time pickers feel. Run `npm run seed`, then `npm run dev -- --host`, open the address on a phone, sign in as `staff1@example.com`, and open Time off.
+- **Tell people about an answer yourself for now.** The app sends no email or push message. A person sees the answer when they open Time off. A manager who cancels approved time off is reminded of this in the confirmation.
+
+### Choices made for you
+
+- **A conflict is a warning, not a wall.** A shift on approved time off, outside a person's availability, or on top of another of their shifts is held back once. The editor lists each reason by name and the button changes to "Save anyway". Dragging or stepping a shift with the keyboard asks the same question in a dialog. This replaces the B3 rule that refused a double booking outright. A closed special day is still refused.
+- **A conflicting shift stays marked.** The week grid shows a warning mark on the shift, and the day list on a phone writes the reason under it, for as long as the conflict lasts. So time off approved after a shift was placed shows up on the schedule. A screen reader hears the reason as part of the shift.
+- **Two overlapping shifts both count toward hours.** Once a manager keeps a double booking, the hours add up both shifts. The mark on each is the reminder.
+- **Copy last week brings conflicting shifts along.** The copied week is a draft, each conflicting shift is marked, and the message says how many. Leaving them out would hide who usually covers that slot. A shift on a closed day or for someone who has left is still left out and counted. The Publish confirmation says how many shifts are in conflict. You could ask for copy to leave conflicting shifts out instead.
+- **Availability is three choices per weekday.** Available, unavailable, or set hours. Set hours may run past midnight, such as 5 PM to 1:30 AM. A shift is checked against the day it starts on and, when it runs past midnight, the next day too.
+- **Time off is whole days.** A request covers a first and a last day, at most 90 days, and cannot lie wholly in the past. A person cannot hold two pending or approved requests for the same day.
+- **Who answers a request.** A manager answers for staff. Only an owner answers a manager's or an owner's request, their own included, so a one-owner business is never stuck. The person who asked can cancel a pending or an approved request. Whoever could have answered can cancel approved time off too.
+- **An answer is final except for a cancel.** A declined request cannot be approved later. The person asks again.
+- **Staff see no one else's time off or availability.** The team view of a published week shows staff the shifts only. Managers and owners see time off, availability and conflicts.
+- **Managers approve from the Time off page.** It opens on Approvals for a manager, with the count in the tab. The count is not yet on the navigation itself, because the navigation has no badge slot. The hook for it exists.
+- **The approval queue shows the shifts a request overlaps**, published and draft, before the manager decides, and the confirmation repeats them after an approval.
+
+### Known limits
+
+- A manager cannot enter time off on someone's behalf. The person asks from their own account.
+- Two managers who save overlapping shifts for one person in the same instant can both get through without a warning. Both shifts are marked the next time anyone opens the week.
+- Changing a note on a shift that is already in conflict asks "Save anyway" again.
+- The time-off and availability pages have no place in the navigation of their own. Both live under Time off.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import type { ScheduleWeekResponse, ShiftSummary, ShiftTemplateSummary } from '../../../shared/api.ts'
+import type { Conflict } from '../../../shared/conflicts.ts'
 import { isClosure, shiftMinutes } from '../../../shared/schedule.ts'
 import { shiftSchema } from '../../../shared/schemas.ts'
 import {
@@ -17,7 +18,9 @@ import { cx } from '../../lib/cx.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import type { SheetState } from '../../lib/useSheet.ts'
 import { Button, Field, FormSheet, Input, Select, useToast } from '../../ui/index.ts'
-import { nextUnsavedId, type ShiftFields, type WeekMutations } from './data.ts'
+import { ConflictNotice } from './ConflictNotice.tsx'
+import { heldConflicts, nextUnsavedId, type ShiftFields, type WeekMutations } from './data.ts'
+import { dayNote, reasonsFor } from './labels.ts'
 import styles from './Schedule.module.css'
 
 export type EditorTarget = { mode: 'add'; personId?: string; date: IsoDate } | { mode: 'edit'; shift: ShiftSummary }
@@ -66,7 +69,9 @@ export function ShiftEditor(props: ShiftEditorProps) {
   const target = sheet.target
   const editing = target?.mode === 'edit' ? target.shift : null
   const [form, setForm] = useState(() => formFor(target, props))
-  const [conflict, setConflict] = useState<string | null>(null)
+  const [stale, setStale] = useState<string | null>(null)
+  // The conflicts the last save came back with. While they are on screen, the next save keeps the shift anyway.
+  const [held, setHeld] = useState<Conflict[] | null>(null)
   const [busy, setBusy] = useState(false)
   const errors = useFormErrors()
   const toast = useToast()
@@ -76,13 +81,20 @@ export function ShiftEditor(props: ShiftEditorProps) {
   const closedDays = new Map(week.specialDays.filter(isClosure).map((day) => [day.date, day.label]))
   const set = (change: Partial<Form>) => {
     for (const path of Object.keys(change)) errors.clear(path)
+    // A changed shift may conflict with something else, so the manager is asked again.
+    if (!('note' in change)) setHeld(null)
     setForm((current) => ({ ...current, ...change }))
   }
 
   function failed(error: unknown) {
     setBusy(false)
     if (error instanceof ApiRequestError && error.code === 'stale') {
-      setConflict(error.message)
+      setStale(error.message)
+      return
+    }
+    const conflicts = heldConflicts(error)
+    if (conflicts) {
+      setHeld(conflicts)
       return
     }
     if (!errors.showServerErrors(error)) toast({ message: failureMessage(error), tone: 'danger' })
@@ -98,12 +110,13 @@ export function ShiftEditor(props: ShiftEditorProps) {
       note: form.note,
     })
     if (!parsed) return
-    const { locationId: _locationId, ...fields } = parsed
+    const { locationId: _locationId, override: _override, ...fields } = parsed
+    const override = held !== null
     setBusy(true)
     // The promise settles whatever happens to this sheet meanwhile, so a refusal is never dropped.
     const saved = editing
-      ? mutations.update.mutateAsync({ id: editing.id, version: editing.version, fields })
-      : mutations.create.mutateAsync({ fields, unsavedId: nextUnsavedId() })
+      ? mutations.update.mutateAsync({ id: editing.id, version: editing.version, fields, override })
+      : mutations.create.mutateAsync({ fields, unsavedId: nextUnsavedId(), override })
     saved.then(sheet.hide, failed)
   }
 
@@ -112,7 +125,8 @@ export function ShiftEditor(props: ShiftEditorProps) {
     const { id, version, ...fields } = editing
     const restore = () =>
       mutations.create
-        .mutateAsync({ fields: fields satisfies ShiftFields, unsavedId: nextUnsavedId() })
+        // It was on the schedule a moment ago, conflicts and all, so putting it back asks nothing.
+        .mutateAsync({ fields: fields satisfies ShiftFields, unsavedId: nextUnsavedId(), override: true })
         .catch((error: unknown) => toast({ message: failureMessage(error), tone: 'danger' }))
     mutations.remove.mutateAsync({ id, version }).then(
       () => toast({ message: 'Shift removed.', action: { label: 'Undo', onAction: () => void restore() } }),
@@ -126,6 +140,10 @@ export function ShiftEditor(props: ShiftEditorProps) {
     sheet.hide()
   }
 
+  // What is already wrong with the shift as stored. Once the form moves it, the Worker's answer to the save is what counts.
+  const asStored = editing && form.personId === editing.personId && form.date === editing.date && starts === editing.starts && ends === editing.ends
+  const existing = asStored ? week.conflicts.filter((entry) => entry.shiftId === editing.id) : []
+
   const length =
     starts !== null && ends !== null && starts !== ends && form.date
       ? `${formatDuration(shiftMinutes({ date: form.date, starts, ends }, timeZone))}${endsNextDay(starts, ends) ? ', ends the next day' : ''}`
@@ -136,7 +154,7 @@ export function ShiftEditor(props: ShiftEditorProps) {
       open={sheet.open}
       onClose={sheet.hide}
       title={editing ? 'Edit shift' : 'Add a shift'}
-      submitLabel={editing ? 'Save changes' : 'Add shift'}
+      submitLabel={held ? 'Save anyway' : editing ? 'Save changes' : 'Add shift'}
       busy={busy}
       onSubmit={save}
       danger={
@@ -148,14 +166,19 @@ export function ShiftEditor(props: ShiftEditorProps) {
       }
     >
       <div ref={errors.ref} className={styles.editor}>
-        {conflict && (
+        {stale && (
           <div className={styles.conflict} role="alert">
             <TriangleAlert aria-hidden="true" />
-            <p>{conflict}</p>
+            <p>{stale}</p>
             <Button size="sm" onClick={() => void reload()}>
               Reload
             </Button>
           </div>
+        )}
+        {held ? (
+          <ConflictNotice announce title="This shift has a conflict. Save it anyway?" reasons={reasonsFor(held, week)} />
+        ) : (
+          existing.length > 0 && <ConflictNotice title="This shift has a conflict" reasons={reasonsFor(existing, week)} />
         )}
 
         {templates.length > 0 && (
@@ -186,11 +209,15 @@ export function ShiftEditor(props: ShiftEditorProps) {
             <option value="" disabled>
               Choose a person
             </option>
-            {week.people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.displayName}
-              </option>
-            ))}
+            {week.people.map((person) => {
+              const note = form.date ? dayNote(week, person.id, form.date) : null
+              return (
+                <option key={person.id} value={person.id}>
+                  {person.displayName}
+                  {note ? ` (${note.text.toLowerCase()})` : ''}
+                </option>
+              )
+            })}
           </Select>
         </Field>
 

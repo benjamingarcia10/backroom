@@ -15,6 +15,11 @@ const STATE_DIR = '.wrangler/perf-week'
 /** A Monday, which is where the demo business starts its week. */
 const WEEK = '2032-05-03'
 const SHIFTS = 40
+const PEOPLE = 10
+const TIME_OFF = 20
+/** Each person works the first four days and is away on the fourth and the sixth, so one shift each is on a day off. */
+const WORK_DAYS = SHIFTS / PEOPLE
+const DAYS_OFF = [3, 5]
 const WARM_UP = 20
 const BATCHES = 10
 const REQUESTS_PER_BATCH = 100
@@ -23,7 +28,9 @@ const CPU_BUDGET_MS = 8
 const RENDER_BUDGET_MS = 300
 
 /**
- * A published week of 40 shifts, against the built Worker.
+ * A published week of 40 shifts for 10 people, with 20 approved days off, a
+ * weekly availability rule per person and 10 shifts in conflict, against the
+ * built Worker. The week route reads all of it and checks every shift.
  *
  * The CPU figure is read the way the auth probe reads it: the runtime
  * process's own CPU clock around a batch of identical requests, divided by
@@ -63,17 +70,41 @@ export const week: Probe = {
         })
         if (!response.ok) throw new Error(`${path} answered ${response.status}: ${await response.text()}`)
       }
-      const slots = demo.people.flatMap((person) => Array.from({ length: 7 }, (_, day) => ({ personId: person.id, date: addDays(WEEK, day) })))
-      for (const slot of slots.slice(0, SHIFTS)) {
-        await send('/api/schedule/shifts', { locationId: location, ...slot, starts: 540, ends: 1020 })
+      const database = async (statement: string) => {
+        const response = await fetch(`${app}/cdn-cgi/local/explorer/api/d1/database/DB/raw`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sql: statement }),
+        })
+        if (!response.ok) throw new Error(`Seeding answered ${response.status}: ${await response.text()}`)
+      }
+      const extra = Array.from({ length: PEOPLE - demo.people.length }, (_, index) => `per-perf-${index + 1}`)
+      const people = [...demo.people.map((person) => person.id), ...extra]
+      if (extra.length > 0) {
+        await database(
+          `INSERT INTO person (id, email, display_name, role, state) VALUES ${extra.map((id) => `('${id}', '${id}@example.com', 'Probe ${id.slice(-1)}', 'staff', 'active')`).join(', ')}`,
+        )
+      }
+      await database(
+        `INSERT INTO time_off (id, person_id, first_day, last_day, state) VALUES ${people
+          .flatMap((id) => DAYS_OFF.map((day) => `('off-${id}-${day}', '${id}', '${addDays(WEEK, day)}', '${addDays(WEEK, day)}', 'approved')`))
+          .join(', ')}`,
+      )
+      // The seventh day of the week, which starts on a Monday, is a Sunday.
+      await database(`INSERT INTO availability_rule (person_id, weekday, kind) VALUES ${people.map((id) => `('${id}', 0, 'unavailable')`).join(', ')}`)
+      for (const personId of people) {
+        for (let day = 0; day < WORK_DAYS; day++) {
+          await send('/api/schedule/shifts', { locationId: location, personId, date: addDays(WEEK, day), starts: 540, ends: 1020, override: true })
+        }
       }
       await send('/api/schedule/weeks/publish', { locationId: location, weekStart: WEEK })
 
       const read = async () => {
         const response = await fetch(weekUrl, { headers: { cookie } })
-        const body = (await response.json()) as { shifts?: unknown[]; state?: string }
-        if (body.shifts?.length !== SHIFTS || body.state !== 'published') {
-          throw new Error(`The week answered ${response.status} with ${body.shifts?.length} shifts, ${body.state}`)
+        const body = (await response.json()) as { shifts?: unknown[]; state?: string; timeOff?: unknown[]; conflicts?: unknown[]; people?: unknown[] }
+        const sizes = [body.shifts?.length, body.people?.length, body.timeOff?.length, body.conflicts?.length]
+        if (body.state !== 'published' || sizes.join() !== [SHIFTS, PEOPLE, TIME_OFF, PEOPLE].join()) {
+          throw new Error(`The week answered ${response.status}, ${body.state}, with shifts, people, time off and conflicts of ${sizes.join(', ')}`)
         }
       }
       const floor = async () => {
@@ -123,7 +154,7 @@ export const week: Probe = {
 
       const measurements: Measurement[] = [
         {
-          label: `week API with ${SHIFTS} shifts, median runtime CPU per request over ${BATCHES} batches of ${REQUESTS_PER_BATCH}`,
+          label: `week API with conflict checks for ${SHIFTS} shifts, ${PEOPLE} people and ${TIME_OFF} time-off rows, median runtime CPU per request over ${BATCHES} batches of ${REQUESTS_PER_BATCH}`,
           value: median(cpu),
           unit: 'ms',
           budget: CPU_BUDGET_MS,

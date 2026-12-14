@@ -2,6 +2,7 @@ import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
 import { announcements } from './routes/announcements.ts'
 import { auth } from './routes/auth.ts'
+import { availability } from './routes/availability.ts'
 import { bootstrap } from './routes/bootstrap.ts'
 import { handbook } from './routes/handbook.ts'
 import { health } from './routes/health.ts'
@@ -10,6 +11,7 @@ import { people } from './routes/people.ts'
 import { schedule } from './routes/schedule.ts'
 import { settings } from './routes/settings.ts'
 import { setup } from './routes/setup.ts'
+import { timeoff } from './routes/timeoff.ts'
 import { workplace } from './routes/workplace.ts'
 
 /**
@@ -30,6 +32,8 @@ export const api = router()
   .route('/announcements', announcements)
   .route('/handbook', handbook)
   .route('/hours', hours)
+  .route('/timeoff', timeoff)
+  .route('/availability', availability)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

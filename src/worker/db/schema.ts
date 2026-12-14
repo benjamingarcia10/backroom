@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import type { ModuleId, PayPeriod, PersonState, Role, WeekState } from '../../shared/domain.ts'
+import type { ModuleId, PayPeriod, PersonState, Role, TimeOffState, WeekState } from '../../shared/domain.ts'
 
 const utcNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`
 
@@ -193,4 +193,39 @@ export const shift = sqliteTable(
     index('shift_person_date_idx').on(table.personId, table.date),
     index('shift_date_idx').on(table.date),
   ],
+)
+
+export const availabilityRule = sqliteTable(
+  'availability_rule',
+  {
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id, { onDelete: 'cascade' }),
+    weekday: integer('weekday').notNull(),
+    kind: text('kind').$type<'unavailable' | 'window'>().notNull(),
+    starts: integer('starts'),
+    ends: integer('ends'),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [primaryKey({ columns: [table.personId, table.weekday] })],
+)
+
+export const timeOff = sqliteTable(
+  'time_off',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id, { onDelete: 'cascade' }),
+    firstDay: text('first_day').notNull(),
+    lastDay: text('last_day').notNull(),
+    note: text('note'),
+    state: text('state').$type<TimeOffState>().notNull().default('requested'),
+    decidedBy: text('decided_by').references(() => person.id, { onDelete: 'set null' }),
+    decidedAt: text('decided_at'),
+    decisionNote: text('decision_note'),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [index('time_off_person_idx').on(table.personId, table.firstDay), index('time_off_state_idx').on(table.state, table.lastDay)],
 )

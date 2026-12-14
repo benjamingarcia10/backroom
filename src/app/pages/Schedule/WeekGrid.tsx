@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { Plus, StickyNote } from 'lucide-react'
+import { Plus, StickyNote, TriangleAlert } from 'lucide-react'
 import type { ScheduleSpecialDay, ScheduleWeekResponse, ShiftSummary } from '../../../shared/api.ts'
 import { isClosure, minutesByDay, minutesByPerson, shiftMinutes, totalMinutes } from '../../../shared/schedule.ts'
 import {
@@ -12,7 +12,7 @@ import {
 } from '../../../shared/time.ts'
 import { cx } from '../../lib/cx.ts'
 import { isUnsaved } from './data.ts'
-import { formatHours, initialOf, shiftLabel, specialDayText, type CellRef } from './labels.ts'
+import { dayNote, formatHours, initialOf, reasonsByShift, shiftLabel, specialDayText, withReasons, type CellRef } from './labels.ts'
 import styles from './Schedule.module.css'
 
 export interface WeekGridProps {
@@ -61,6 +61,7 @@ export function WeekGrid({ week, days, today, timeZone, locationName, canEdit, o
     }
   }, [week.shifts, timeZone])
 
+  const reasons = useMemo(() => reasonsByShift(week), [week])
   const special = new Map(week.specialDays.map((day) => [day.date, day]))
   const closed = (date: IsoDate) => {
     const day = special.get(date)
@@ -124,20 +125,24 @@ export function WeekGrid({ week, days, today, timeZone, locationName, canEdit, o
               {days.map((date) => {
                 const shifts = cells.get(cellKey(person.id, date)) ?? []
                 const isClosed = closed(date)
+                const note = isClosed ? null : dayNote(week, person.id, date)
                 return (
                   <td
                     key={date}
-                    className={cx(styles.cell, date === today && styles.todayColumn, isClosed && styles.closedCell)}
+                    className={cx(styles.cell, date === today && styles.todayColumn, isClosed && styles.closedCell, note?.kind === 'time_off' && styles.awayCell)}
                     data-person={person.id}
                     data-date={date}
                     data-closed={isClosed || undefined}
+                    data-away={note?.kind}
                   >
                     <div className={styles.cellStack}>
+                      {note && <span className={cx(styles.cellNote, note.kind === 'time_off' && styles.cellNoteAway)}>{note.text}</span>}
                       {shifts.map((shift) => (
                         <ShiftChip
                           key={shift.id}
                           shift={shift}
                           label={shiftLabel(shift, person.displayName, timeZone)}
+                          reasons={reasons.get(shift.id) ?? NO_REASONS}
                           timeZone={timeZone}
                           draft={draft}
                           canEdit={canEdit}
@@ -213,9 +218,13 @@ function DayHeader({ date, today, special }: { date: IsoDate; today: IsoDate; sp
   )
 }
 
+const NO_REASONS: readonly string[] = []
+
 interface ShiftChipProps {
   shift: ShiftSummary
   label: string
+  /** Why the shift is in conflict. Empty for most shifts. */
+  reasons: readonly string[]
   timeZone: string
   draft: boolean
   canEdit: boolean
@@ -234,7 +243,7 @@ function dropCellAt(x: number, y: number): HTMLElement | null {
   return cell && !cell.dataset.closed ? cell : null
 }
 
-function ShiftChip({ shift, label, timeZone, draft, canEdit, landingRef, onOpen, onMove, onKeyMove }: ShiftChipProps) {
+function ShiftChip({ shift, label, reasons, timeZone, draft, canEdit, landingRef, onOpen, onMove, onKeyMove }: ShiftChipProps) {
   const ref = useRef<HTMLButtonElement>(null)
   const drag = useRef<{ x: number; y: number; active: boolean; over: HTMLElement | null } | null>(null)
   const dragged = useRef(false)
@@ -325,6 +334,7 @@ function ShiftChip({ shift, label, timeZone, draft, canEdit, landingRef, onOpen,
       <span className={styles.chipMeta}>
         {formatDuration(shiftMinutes(shift, timeZone))}
         {shift.note && <StickyNote className={styles.chipNote} aria-hidden="true" />}
+        {reasons.length > 0 && <TriangleAlert className={styles.chipWarning} aria-hidden="true" />}
       </span>
     </>
   )
@@ -344,8 +354,10 @@ function ShiftChip({ shift, label, timeZone, draft, canEdit, landingRef, onOpen,
     <button
       ref={ref}
       type="button"
-      className={cx(styles.chip, styles.chipEditable, draft && styles.chipDraft)}
-      aria-label={label}
+      className={cx(styles.chip, styles.chipEditable, draft && styles.chipDraft, reasons.length > 0 && styles.chipConflict)}
+      aria-label={withReasons(label, reasons)}
+      title={reasons.length > 0 ? reasons.join(' ') : undefined}
+      data-conflict={reasons.length > 0 || undefined}
       aria-keyshortcuts={movable ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown' : undefined}
       data-shift-id={shift.id}
       data-saving={isUnsaved(shift) || undefined}

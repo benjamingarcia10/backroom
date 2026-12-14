@@ -19,6 +19,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Put the request body's schema in `src/shared/schemas.ts` and parse it at the route with `body(schema)` from `src/worker/validate.ts`. Read it with `c.req.valid('json')`. Write each message for the person who typed the value, because the form shows it under the field.
 - Parse a query string the same way, with `query(schema)` from `src/worker/validate.ts`, and read it with `c.req.valid('query')`. Never read a raw query value and fall back to a default when it is malformed.
 - Refuse with `refuse(c, status, code, message, fields?)` from `src/worker/app.ts`. Every error body has that one shape.
+- The roles test tries every route as every role with `none` in place of each `:id`, and expects an allowed role never to get 401 or 403. So a route that takes an id looks the record up first and answers 404 before it decides whether this person may touch it.
 
 ## Declare a route's role and module
 
@@ -66,7 +67,8 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - Every write to `shift` and `schedule_week` goes through `src/worker/schedule/shifts.ts`: `createShift`, `updateShift`, `removeShift`, `publishWeek` and `copyWeek`. A route or a later feature never writes either table itself. A trade reassigns a shift by calling `updateShift` with the shift's current version.
 - Each of those describes what it did as a `ScheduleChange` and hands it to `commit` in the same file, which stores it with its audit record in one batch. Whatever must follow every schedule change, such as a calendar outbox row, is added in `commit` and nowhere else. A change carries `published`, which says whether staff can see it.
-- Each returns an `Outcome`: the value, or a `Refusal` with a status, a code and a message. The route passes a refusal to `refuse`. The codes are `stale`, `closed`, `overlap`, `published`, `not_empty` and `nothing_to_copy`. Add a new conflict check, such as approved time off, beside the closure and overlap checks in `createShift` and `updateShift`.
+- Each returns an `Outcome`: the value, or a `Refusal` with a status, a code and a message. The route passes a refusal to `refuse`. The codes are `stale`, `closed`, `conflicts`, `published`, `not_empty` and `nothing_to_copy`. A closed special day is the only hard refusal about where a shift sits. Everything else is a conflict, described in the next section.
+- `copyWeek` writes its rows with `insertCopies`, which binds the values in `COPIED_KEYS` and derives its chunk size from their count, because D1 binds at most 100 values in one statement. A new column on `shift` goes in `COPIED_KEYS` or in the expressions of `insertCopies`. Its first insert checks inside the batch that the week is still an empty draft, and each later insert and the audit record follow with `changes() > 0`.
 - A shift has a `version`. An edit sends back the version it read, and a save that names an old one answers 409 `stale`. A statement that names the version or state it expects may change nothing, so follow it with `auditIfChanged` from `src/worker/audit.ts`, or set `conditional: true` on the write in `commit`. Any statement placed after it can guard itself the same way, with `WHERE changes() > 0`.
 - Read the schedule with `src/worker/schedule/read.ts`. `loadWeek` answers one location's week in one round trip. `publishedShifts({ from, to, personId })` answers the shifts staff can see, at every location, and is the source for hours.
 - Hours are never stored. `shiftMinutes(shift, timeZone)` in `src/shared/schedule.ts` is the one function for the minutes a shift is worth, with `minutesByPerson`, `minutesByDay` and `totalMinutes` beside it. Worker code imports them from `src/worker/schedule/hours.ts`. The same file in `src/shared` has `shiftsOverlap`, `specialDayFor` and `isClosure`.
@@ -91,6 +93,27 @@ Read this before adding to the app. Each convention names the one place to add a
 - A future clock in and clock out replaces scheduled times with actual ones inside `hoursReport`. Its callers and the page need not change.
 - The client's hours query sits under the `['schedule']` key, so every schedule change refetches it. In browser tests, `e2e/support/hours.ts` has `PERIOD`, `NEXT_PERIOD`, `openHours`, `personTotal`, `showShifts` and `minutesIn`.
 - A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status, because every refusal is JSON.
+
+## Conflicts
+
+- A conflict is a warning a manager may save over. There are three kinds: `double_booking`, `time_off` and `availability`. The type is `Conflict` in `src/shared/conflicts.ts`.
+- Ask for conflicts with `findConflicts(subjects, { shifts, rules, timeOff })`. It is pure. Worker code imports it from `src/worker/schedule/conflicts.ts`, and a page imports the same function from `src/shared/conflicts.ts`. `conflictReason(conflict, personName)` is the sentence to show.
+- Read what it needs with `availabilityOf(db, personIds?)` and `approvedTimeOffBetween(db, from, to, personIds?)` in `src/worker/schedule/read.ts`. Only approved time off counts.
+- `createShift` and `updateShift` refuse a shift that has conflicts with 409, code `conflicts`, and the list in `error.conflicts`. The same request with `override: true` in its body is stored, and the audit record lists the kinds in `overrode`. A trade that reassigns a shift goes through `updateShift`, so it gets the same check. Decide there whether the approving manager's yes counts as the override.
+- `copyWeek` copies a conflicting shift and counts it in `flagged`. It never asks.
+- `loadWeek` answers `timeOff`, `availability` and `conflicts` for a manager and three empty lists for staff. `conflicts` covers every shift of the week, counting shifts at other locations and on the day either side.
+- On the client, `heldConflicts(error)` in `Schedule/data.ts` returns the conflicts of a refused save, or null. `create` and `update` take `override`. Show reasons with `<ConflictNotice>` and `reasonsFor(conflicts, week)`. `reasonsByShift(week)` and `withReasons(label, reasons)` in `labels.ts` mark a shift on screen, and `dayNote(week, personId, date)` says in a few words why a day is blocked for a person.
+
+## Time off and availability
+
+- `time_off.state` changes only in `src/worker/schedule/timeoff.ts`. `nextTimeOffState(state, event)` is the state machine, with the events `approve`, `decline` and `cancel`. `requestTimeOff` and `decideTimeOff` are the only writes. Both name the state they expect inside the statement, so two answers at once cannot both land.
+- Who may answer is `canDecideTimeOff(actor, request)` in `src/shared/domain.ts`: a manager for staff, an owner for anyone. The person who asked may cancel, and so may whoever could have answered.
+- Time off is whole days, `first_day` to `last_day` inclusive. `shiftMeetsTimeOff(shift, timeOff)` says whether a shift touches them, counting a shift that runs past midnight.
+- `availability_rule` has at most one row per person and weekday, of kind `unavailable` or `window`. A weekday with no row is available all day. A window whose end is at or below its start runs past midnight. `PUT /api/availability/:personId` replaces the person's whole week. `canEditAvailability` says who may.
+- The routes are `/api/timeoff` and `/api/availability`, both behind the `time_off` module.
+- On the client, `usePendingTimeOffCount(manages)` in `src/app/pages/TimeOff/data.ts` is the number of requests waiting. `NavEntry` has no badge field yet. When it gets one, the Time off entry reads this hook.
+- The Time off page holds three views behind `?view=`: `approvals`, `mine` and `availability`. The availability editor lives in `src/app/pages/Availability/`.
+- In browser tests, `seedTimeOff` and `openTimeOff` are in `e2e/support/schedule.ts`.
 
 ## Add a page
 

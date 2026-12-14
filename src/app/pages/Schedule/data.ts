@@ -10,7 +10,8 @@ import type {
   WorkplaceResponse,
 } from '../../../shared/api.ts'
 import { addDays, type IsoDate, type Minutes } from '../../../shared/time.ts'
-import { api } from '../../lib/api.ts'
+import type { Conflict } from '../../../shared/conflicts.ts'
+import { api, ApiRequestError } from '../../lib/api.ts'
 
 const SCHEDULE = 'schedule'
 const mutationKey = [SCHEDULE] as const
@@ -57,6 +58,18 @@ export interface ShiftFields {
 }
 
 /** A shift shown before the server has stored it. It cannot be edited until it has a real id. */
+/**
+ * The conflicts a refused save came back with, or null when it was refused
+ * for another reason. Show them, and send the save again with `override: true`
+ * once the manager has chosen to keep the shift.
+ */
+export function heldConflicts(error: unknown): Conflict[] | null {
+  return error instanceof ApiRequestError && error.code === 'conflicts' ? error.conflicts : null
+}
+
+const involves = (conflict: Conflict, shiftId: string) =>
+  conflict.shiftId === shiftId || (conflict.kind === 'double_booking' && conflict.other.id === shiftId)
+
 export function isUnsaved(shift: Pick<ShiftSummary, 'id'>): boolean {
   return shift.id.startsWith('unsaved-')
 }
@@ -95,13 +108,22 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
   const scope = { id: key.join('|') }
 
   const read = () => queryClient.getQueryData<ScheduleWeekResponse>(key)
-  const write = (change: (shifts: ShiftSummary[]) => ShiftSummary[]) =>
-    queryClient.setQueryData<ScheduleWeekResponse>(key, (week) => week && { ...week, shifts: inOrder(change(week.shifts), week) })
+  // A changed shift loses its marks until the server has checked it again, so a moved shift never shows the reason it left behind.
+  const write = (change: (shifts: ShiftSummary[]) => ShiftSummary[], changedId?: string) =>
+    queryClient.setQueryData<ScheduleWeekResponse>(
+      key,
+      (week) =>
+        week && {
+          ...week,
+          shifts: inOrder(change(week.shifts), week),
+          conflicts: changedId ? week.conflicts.filter((conflict) => !involves(conflict, changedId)) : week.conflicts,
+        },
+    )
 
-  async function begin(change: (shifts: ShiftSummary[]) => ShiftSummary[]) {
+  async function begin(change: (shifts: ShiftSummary[]) => ShiftSummary[], changedId?: string) {
     await queryClient.cancelQueries({ queryKey: key })
     const previous = read()
-    write(change)
+    write(change, changedId)
     return { previous }
   }
   const undo = (_error: unknown, _variables: unknown, context: { previous: ScheduleWeekResponse | undefined } | undefined) => {
@@ -116,8 +138,8 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
   const create = useMutation({
     mutationKey,
     scope,
-    mutationFn: ({ fields }: { fields: ShiftFields; unsavedId: string }) =>
-      api<ShiftSaved>('/schedule/shifts', { method: 'POST', body: { locationId, ...fields } }),
+    mutationFn: ({ fields, override }: { fields: ShiftFields; unsavedId: string; override?: boolean }) =>
+      api<ShiftSaved>('/schedule/shifts', { method: 'POST', body: { locationId, ...fields, override } }),
     onMutate: ({ fields, unsavedId }) => begin((shifts) => [...shifts, { id: unsavedId, version: 0, ...fields }]),
     onSuccess: ({ shift }, { unsavedId }) => write((shifts) => shifts.map((existing) => (existing.id === unsavedId ? shift : existing))),
     onError: undo,
@@ -127,13 +149,13 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
   const update = useMutation({
     mutationKey,
     scope,
-    mutationFn: async ({ id, version, fields }: { id: string; version: number; fields: ShiftFields }) => {
+    mutationFn: async ({ id, version, fields, override }: { id: string; version: number; fields: ShiftFields; override?: boolean }) => {
       const sent = versionToSend(id, version)
-      const saved = await api<ShiftSaved>(`/schedule/shifts/${id}`, { method: 'PUT', body: { version: sent, ...fields } })
+      const saved = await api<ShiftSaved>(`/schedule/shifts/${id}`, { method: 'PUT', body: { version: sent, ...fields, override } })
       ownChanges.set(`${id}:${sent}`, saved.shift.version)
       return saved
     },
-    onMutate: ({ id, fields }) => begin((shifts) => shifts.map((shift) => (shift.id === id ? { ...shift, ...fields } : shift))),
+    onMutate: ({ id, fields }) => begin((shifts) => shifts.map((shift) => (shift.id === id ? { ...shift, ...fields } : shift)), id),
     onSuccess: ({ shift }) => write((shifts) => shifts.map((existing) => (existing.id === shift.id ? shift : existing))),
     onError: undo,
     onSettled: settle,
@@ -144,7 +166,7 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
     scope,
     mutationFn: ({ id, version }: { id: string; version: number }) =>
       api(`/schedule/shifts/${id}?version=${versionToSend(id, version)}`, { method: 'DELETE' }),
-    onMutate: ({ id }) => begin((shifts) => shifts.filter((shift) => shift.id !== id)),
+    onMutate: ({ id }) => begin((shifts) => shifts.filter((shift) => shift.id !== id), id),
     onError: undo,
     onSettled: settle,
   })
