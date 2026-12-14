@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDays, ListChecks, Megaphone } from 'lucide-react'
+import { CalendarDays, ListChecks } from 'lucide-react'
 import type { LocationSummary, SpecialDaySummary, WorkplaceResponse } from '../../shared/api.ts'
 import { formatDate, formatDateRange, formatTimeRange, todayIn, weekOf, weekdayOf, type IsoDate } from '../../shared/time.ts'
 import { api } from '../lib/api.ts'
 import { useSession } from '../lib/bootstrap.ts'
 import { Badge, Card, EmptyState, List, ListRow, PageHeader, Skeleton } from '../ui/index.ts'
+import { UnreadCard } from './Announcements/UnreadCard.tsx'
 import styles from './TodayPage.module.css'
 
 /** Today's hours for one location: a special day wins over the usual hours, and its own entry wins over "every location". */
@@ -76,11 +77,7 @@ export default function TodayPage() {
             </div>
           )}
         </Card>
-        <Card title="Announcements">
-          <EmptyState icon={<Megaphone />} title="Nothing new">
-            Unread announcements will show up here.
-          </EmptyState>
-        </Card>
+        {business.modules.includes('announcements') && <UnreadCard />}
       </div>
     </>
   )

@@ -1,12 +1,12 @@
 import {
   createContext,
+  type ComponentPropsWithRef,
   useContext,
   useId,
   useMemo,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
 } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cx } from '../lib/cx.ts'
@@ -71,7 +71,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return <input className={cx(styles.control, className)} {...useFieldProps()} {...rest} />
 }
 
-export function Textarea({ className, rows = 4, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea({ className, rows = 4, ...rest }: ComponentPropsWithRef<'textarea'>) {
   return <textarea className={cx(styles.control, styles.textarea, className)} rows={rows} {...useFieldProps()} {...rest} />
 }
 

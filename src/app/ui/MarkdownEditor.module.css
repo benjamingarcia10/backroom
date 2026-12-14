@@ -1,0 +1,99 @@
+.editor {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  container: editor / inline-size;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.panes {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.textarea {
+  min-height: 12rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.preview {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.previewLabel {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle);
+}
+
+.empty {
+  color: var(--color-text-subtle);
+}
+
+/* One pane at a time: the segmented control chooses which. */
+.editor[data-mode='write'] .preview,
+.editor[data-mode='preview'] .write {
+  display: none;
+}
+
+@container editor (min-width: 52rem) {
+  .split .panes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .split .bar > fieldset {
+    display: none;
+  }
+
+  .split[data-mode] .write,
+  .split[data-mode] .preview {
+    display: grid;
+  }
+
+  .split .tools {
+    margin-inline-start: auto;
+  }
+
+  .split .textarea {
+    min-height: 28rem;
+  }
+
+  .split .preview {
+    max-height: 32rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (pointer: coarse) {
+  .textarea {
+    font-size: 1rem;
+  }
+}

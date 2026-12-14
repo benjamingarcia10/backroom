@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { roleAtLeast, type ModuleId, type Role } from '../../shared/domain.ts'
+import { unreadAnnouncements } from '../lib/unread.ts'
 
 export interface NavEntry {
   id: string
@@ -25,6 +26,21 @@ export interface NavEntry {
   module?: ModuleId
   /** Loads the page's code on first visit. The module's default export is the page component. */
   load: () => Promise<{ default: ComponentType }>
+  /** A count shown beside the entry, such as unread posts. */
+  badge?: NavBadge
+}
+
+/**
+ * Where a navigation count comes from. It is a TanStack Query, fetched only
+ * while the entry is visible and refreshed every minute and when the window
+ * regains focus. A page that changes the count invalidates the same key, so
+ * the badge updates at once. Keep the query small: every page loads it.
+ */
+export interface NavBadge {
+  queryKey: readonly unknown[]
+  queryFn: () => Promise<{ count: number }>
+  /** What a screen reader hears after the label, such as "3 unread". */
+  describe: (count: number) => string
 }
 
 /**
@@ -79,7 +95,8 @@ export const NAV: readonly NavEntry[] = [
     path: '/announcements',
     minRole: 'staff',
     module: 'announcements',
-    load: () => import('../pages/AnnouncementsPage.tsx'),
+    load: () => import('../pages/Announcements/AnnouncementsPage.tsx'),
+    badge: { ...unreadAnnouncements, describe: (count) => `${count} unread` },
   },
   {
     id: 'handbook',
@@ -88,7 +105,7 @@ export const NAV: readonly NavEntry[] = [
     path: '/handbook',
     minRole: 'staff',
     module: 'handbook',
-    load: () => import('../pages/HandbookPage.tsx'),
+    load: () => import('../pages/Handbook/HandbookPage.tsx'),
   },
   {
     id: 'people',
