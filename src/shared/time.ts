@@ -176,12 +176,31 @@ export function shiftInstants(date: IsoDate, start: Minutes, end: Minutes, timeZ
   return { start: zonedInstant(date, start, timeZone), end: zonedInstant(endDate, end, timeZone) }
 }
 
+const steadyDays = new Map<string, boolean>()
+
+/**
+ * True when the clocks keep one offset from the day before `date` to three
+ * days after it, a span that holds any shift starting on `date` in any zone.
+ * Most days are steady, and knowing it saves the hours report several clock
+ * lookups per shift. No zone changes its offset twice within four days.
+ */
+function steadyAround(date: IsoDate, timeZone: string): boolean {
+  const key = `${timeZone}|${date}`
+  let steady = steadyDays.get(key)
+  if (steady === undefined) {
+    steady = offsetMs(utcMs(addDays(date, -1)), timeZone) === offsetMs(utcMs(addDays(date, 3)), timeZone)
+    steadyDays.set(key, steady)
+  }
+  return steady
+}
+
 /**
  * Minutes that really pass during a shift. It differs from `spanMinutes` only
  * for a shift that crosses a daylight saving change, which is an hour shorter
  * or longer than its clock times suggest.
  */
 export function elapsedMinutes(date: IsoDate, start: Minutes, end: Minutes, timeZone: string): number {
+  if (steadyAround(date, timeZone)) return spanMinutes(start, end)
   const range = shiftInstants(date, start, end, timeZone)
   return Math.round((range.end.getTime() - range.start.getTime()) / MS_PER_MINUTE)
 }
