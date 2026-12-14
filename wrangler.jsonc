@@ -23,6 +23,11 @@
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
+  "vars": {
+    // Empty means the real Google. Local development and tests point it at
+    // the fake Google server through .dev.vars or the environment.
+    "GOOGLE_API_BASE": ""
+  },
   "secrets": {
     "required": ["OWNER_EMAIL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SESSION_KEY", "TOKEN_KEY"]
   },

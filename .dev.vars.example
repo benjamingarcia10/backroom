@@ -7,6 +7,9 @@ OWNER_EMAIL=owner@example.com
 GOOGLE_CLIENT_ID=local-client-id
 GOOGLE_CLIENT_SECRET=local-client-secret
 
+# Sends sign-in to the fake Google server that `npm run dev` starts. Leave it out to use the real Google.
+GOOGLE_API_BASE=http://127.0.0.1:5199
+
 # Random strings. Generate each with: openssl rand -hex 32
 SESSION_KEY=local-session-key-change-me
 TOKEN_KEY=local-token-key-change-me

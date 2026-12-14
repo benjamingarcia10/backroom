@@ -12,6 +12,8 @@ export const localSecrets = {
   TOKEN_KEY: 'local-token-key',
 } as const
 
+export const DEFAULT_FAKE_GOOGLE = 'http://127.0.0.1:5199'
+
 function must(step: string, result: { code: number; output: string }) {
   if (result.code !== 0) throw new Error(`${step} failed with exit code ${result.code}\n${result.output}`)
 }
@@ -34,9 +36,20 @@ export async function build(): Promise<void> {
 }
 
 /** Serves the built app on a fixed port, the way a deployed Worker would. Resolves once it answers. */
-export async function startPreview(options: { port: number; stateDir: string }): Promise<ChildProcess> {
+export async function startPreview(options: {
+  port: number
+  stateDir: string
+  /** Where the fake Google server listens. */
+  googleBase?: string
+}): Promise<ChildProcess> {
   const child = spawnNode(binPath('vite'), ['preview', '--port', String(options.port), '--strictPort', '--host', '127.0.0.1'], {
-    env: { ...localSecrets, BACKROOM_STATE_DIR: path.resolve(repoRoot, options.stateDir) },
+    env: {
+      ...localSecrets,
+      GOOGLE_API_BASE: options.googleBase ?? DEFAULT_FAKE_GOOGLE,
+      BACKROOM_STATE_DIR: path.resolve(repoRoot, options.stateDir),
+      // Browser tests reset the database through the local explorer, which only a local server has.
+      X_LOCAL_EXPLORER: 'true',
+    },
   })
   let output = ''
   child.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()))

@@ -5,10 +5,11 @@ const GOOGLE_ACCOUNTS = 'https://accounts.google.com'
 const GOOGLE_OAUTH = 'https://oauth2.googleapis.com'
 
 function endpoints(env: Env) {
-  const base = env.GOOGLE_API_BASE?.replace(/\/+$/, '')
+  // Set only for local development and tests, where the fake Google server answers for every Google host.
+  const fake = env.GOOGLE_API_BASE.replace(/\/+$/, '')
   return {
-    authorize: `${base ?? GOOGLE_ACCOUNTS}/o/oauth2/v2/auth`,
-    token: `${base ?? GOOGLE_OAUTH}/token`,
+    authorize: `${fake || GOOGLE_ACCOUNTS}/o/oauth2/v2/auth`,
+    token: `${fake || GOOGLE_OAUTH}/token`,
   }
 }
 
