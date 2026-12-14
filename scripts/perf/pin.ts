@@ -1,5 +1,7 @@
 import type { AddressInfo } from 'node:net'
 import { createFakeGoogle } from '../fake-google.ts'
+import { PIN_SETS_PER_HOUR } from '../../src/shared/domain.ts'
+import { todayIn } from '../../src/shared/time.ts'
 import { demo } from '../fixtures/demo.ts'
 import { PERF_PIN_PORT } from '../lib/ports.ts'
 import { build, freshState, startPreview } from '../lib/local-server.ts'
@@ -15,9 +17,11 @@ const WARM_UP = 20
 const BATCHES = 50
 // The runtime's CPU clock ticks in steps of up to 15.6 ms on Windows, so a batch needs enough requests to make a step small.
 const REQUESTS_PER_BATCH = 100
-/** Setting a PIN hashes it once for every other person with a PIN, so the probe gives the business this many. */
+/** Other people holding PINs, so the reading shows that setting one does not depend on them. */
 const PEOPLE_WITH_PINS = 60
 const SET_BATCHES = 10
+/** People who set PINs in the probe, each within the hourly limit in a batch. */
+const SETTERS = Math.ceil(REQUESTS_PER_BATCH / PIN_SETS_PER_HOUR)
 const CPU_BUDGET_MS = 8
 const PIN = '6093'
 
@@ -46,8 +50,9 @@ function percentile(values: number[], fraction: number): number {
  * but checks no PIN. The difference from the lock is what the PIN itself
  * costs: two more statements and one HMAC.
  *
- * Setting a PIN is measured too, with sixty people holding PINs, because it
- * hashes the new PIN once for each of them to refuse a duplicate.
+ * Setting a PIN is measured too, with sixty other people holding PINs. It
+ * hashes the new PIN once and compares it with nobody's. The hourly limit on
+ * sets is lifted between batches, outside the timed part.
  */
 export const pin: Probe = {
   name: 'pin',
@@ -79,6 +84,16 @@ export const pin: Probe = {
         return `('${id}', '${id}@example.com', 'Probe person ${index}', 'staff', 'active', 'not-a-real-hash-${index}', 'salt-${index}')`
       })
       await sql(`INSERT INTO person (id, email, display_name, role, state, pin_hash, pin_salt) VALUES ${values.join(', ')}`)
+      // A device takes PINs only from people on shift at its location.
+      const today = todayIn(demo.business.timeZone)
+      await sql(
+        `INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('probe-week', '${place.id}', '${today}', 'published', '${today}T00:00:00Z')
+          ON CONFLICT (location_id, week_start) DO UPDATE SET state = 'published'`,
+      )
+      await sql(
+        `INSERT INTO shift (id, week_id, person_id, date, starts, ends)
+          SELECT 'probe-shift', id, '${manager.id}', '${today}', 0, 1439 FROM schedule_week WHERE location_id = '${place.id}' AND week_start = '${today}'`,
+      )
 
       const own = await signIn(app, googleBase, manager.email)
       const set = await fetch(`${app}/api/pin`, { method: 'PUT', headers: { ...origin, cookie: own }, body: JSON.stringify({ pin: PIN }) })
@@ -102,11 +117,16 @@ export const pin: Probe = {
         await response.arrayBuffer()
         if (!response.ok) throw new Error(`The PIN check answered ${response.status}`)
       }
+      const setters: string[] = []
+      for (let index = 0; index < SETTERS; index++) setters.push(await signIn(app, googleBase, `per-perf-pin-${index}@example.com`))
+      let turn = 0
       const setAgain = async () => {
-        const response = await fetch(`${app}/api/pin`, { method: 'PUT', headers: { ...origin, cookie: own }, body: JSON.stringify({ pin: PIN }) })
+        const cookie = setters[turn++ % setters.length] ?? ''
+        const response = await fetch(`${app}/api/pin`, { method: 'PUT', headers: { ...origin, cookie }, body: JSON.stringify({ pin: PIN }) })
         await response.arrayBuffer()
         if (!response.ok) throw new Error(`Setting the PIN answered ${response.status}`)
       }
+      const liftSetLimit = () => sql("UPDATE audit_event SET at = '2000-01-01T00:00:00.000Z' WHERE action = 'person.pin_set'")
       const floor = async () => {
         await (await fetch(`${app}/api/health`)).arrayBuffer()
       }
@@ -133,6 +153,7 @@ export const pin: Probe = {
       const sets: number[] = []
       const setFloors: number[] = []
       for (let batch = 0; batch < SET_BATCHES; batch++) {
+        await liftSetLimit()
         sets.push(await cpuOf(setAgain, REQUESTS_PER_BATCH))
         setFloors.push(await cpuOf(floor, REQUESTS_PER_BATCH))
       }
