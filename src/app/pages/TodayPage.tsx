@@ -16,6 +16,7 @@ import { useSession } from '../lib/bootstrap.ts'
 import { Badge, Card, EmptyState, List, ListRow, PageHeader, Skeleton } from '../ui/index.ts'
 import { UnreadCard } from './Announcements/UnreadCard.tsx'
 import { useMyShifts, useWorkplace } from './Schedule/data.ts'
+import { ShiftLog } from './Today/ShiftLog.tsx'
 import { TodayWork } from './Today/TodayWork.tsx'
 import styles from './TodayPage.module.css'
 
@@ -75,6 +76,7 @@ export default function TodayPage() {
             </EmptyState>
           )}
         </Card>
+        <ShiftLog />
         <TodayWork />
         <Card title="Open today" flush className={styles.locations}>
           {workplace.data ? (

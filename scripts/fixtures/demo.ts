@@ -255,4 +255,19 @@ export const demo: Fixture = {
     { id: 'task-demo-display', locationId: 'loc-demo-main-street', title: 'Refresh the window display', offset: 0 },
     { id: 'task-demo-supplier', locationId: 'loc-demo-main-street', title: 'Call the supplier about the late order', offset: 0, personId: OWNER },
   ],
+  logFields: [
+    { id: 'log-demo-customers', label: 'Customers served', kind: 'number', required: true, min: 0, max: 2000 },
+    { id: 'log-demo-deliveries', label: 'Deliveries arrived', kind: 'times' },
+    { id: 'log-demo-floor', label: 'Shop floor checked', kind: 'yes_no' },
+    { id: 'log-demo-notes', label: 'Notes for the next shift', kind: 'text' },
+  ],
+  // Four weeks of counts at Main Street, so the trend has something to show.
+  logEntries: Array.from({ length: 28 }, (_, index) => ({
+    id: `log-demo-customers-${index + 1}`,
+    fieldId: 'log-demo-customers',
+    personId: index % 2 === 0 ? TEO : PRIYA,
+    locationId: 'loc-demo-main-street',
+    offset: -(index + 1),
+    value: 40 + ((index * 17) % 31),
+  })),
 }

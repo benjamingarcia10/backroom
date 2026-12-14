@@ -6,6 +6,7 @@ import {
   CalendarOff,
   Clock,
   Megaphone,
+  NotebookPen,
   Settings,
   Sun,
   Users,
@@ -122,6 +123,15 @@ export const NAV: readonly NavEntry[] = [
     path: '/settings',
     minRole: 'owner',
     load: () => import('../pages/Settings/SettingsPage.tsx'),
+  },
+  {
+    id: 'log',
+    label: 'Shift log',
+    icon: NotebookPen,
+    path: '/log',
+    minRole: 'manager',
+    module: 'shift_log',
+    load: () => import('../pages/Log/LogPage.tsx'),
   },
 ]
 

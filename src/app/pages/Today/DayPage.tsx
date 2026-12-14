@@ -7,6 +7,7 @@ import { weekdaysSummary } from '../Settings/Checklists.tsx'
 import { useSession } from '../../lib/bootstrap.ts'
 import { useSheet } from '../../lib/useSheet.ts'
 import { Button, Card, EmptyState, IconButton, List, ListRow, PageHeader, Skeleton, useToast } from '../../ui/index.ts'
+import { DayLog } from '../Log/DayLog.tsx'
 import NotFoundPage from '../NotFoundPage.tsx'
 import { ChecklistCard } from './ChecklistCard.tsx'
 import { useDay, useRecurring, useTaskChanges, useTicks } from './data.ts'
@@ -19,11 +20,13 @@ import styles from './Today.module.css'
 export default function DayPage() {
   const { business, viewer } = useSession()
   const params = useParams()
-  const allowed = roleAtLeast(viewer.role, 'manager') && business.modules.includes('tasks')
+  const tasksOn = business.modules.includes('tasks')
+  const logOn = business.modules.includes('shift_log')
+  const allowed = roleAtLeast(viewer.role, 'manager') && (tasksOn || logOn)
   const today = todayIn(business.timeZone)
   const date = isIsoDate(params.date) ? params.date : null
-  const day = useDay(allowed ? date : null)
-  const recurring = useRecurring(allowed)
+  const day = useDay(allowed && tasksOn ? date : null)
+  const recurring = useRecurring(allowed && tasksOn)
 
   if (!allowed || !date) return <NotFoundPage />
 
@@ -34,7 +37,15 @@ export default function DayPage() {
     <>
       <PageHeader
         title={title}
-        description={date === today ? 'Today’s checklists and tasks, as they are being worked.' : date < today ? 'A past day, as it was worked.' : 'A day ahead. Its checklists are made on the morning itself.'}
+        description={
+          !tasksOn
+            ? 'The shift log for the day, by person.'
+            : date === today
+              ? 'Today’s checklists and tasks, as they are being worked.'
+              : date < today
+                ? 'A past day, as it was worked.'
+                : 'A day ahead. Its checklists are made on the morning itself.'
+        }
         actions={
           <nav className={styles.dayNav} aria-label="Days">
             <Link to={step(-1)} className={styles.dayStep} aria-label={`Previous day, ${formatDate(addDays(date, -1), 'full')}`}>
@@ -51,7 +62,7 @@ export default function DayPage() {
           </nav>
         }
       />
-      {day.isPending ? (
+      {!tasksOn ? null : day.isPending ? (
         <div className={styles.grid} aria-busy="true" aria-label="Loading the day">
           <Skeleton height="7rem" className={styles.wide} />
           <Skeleton height="14rem" />
@@ -66,6 +77,7 @@ export default function DayPage() {
       ) : (
         <DayBody day={day.data} recurring={recurring.data?.recurring ?? []} />
       )}
+      {logOn && <DayLog date={date} />}
     </>
   )
 }

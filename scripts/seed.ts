@@ -163,6 +163,35 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
     )
   }
 
+  ;(fixture.logFields ?? []).forEach((field, position) => {
+    sql.push(
+      upsert('log_field', ['id'], {
+        id: field.id,
+        label: field.label,
+        kind: field.kind,
+        required: field.required ? 1 : 0,
+        min: field.min ?? null,
+        max: field.max ?? null,
+        position,
+        archived_at: null,
+      }),
+    )
+  })
+
+  for (const entry of fixture.logEntries ?? []) {
+    sql.push(
+      upsert('log_entry', ['id'], {
+        id: entry.id,
+        field_id: entry.fieldId,
+        date: addDays(today, entry.offset),
+        person_id: entry.personId,
+        location_id: entry.locationId,
+        value: JSON.stringify(entry.value),
+        updated_by: entry.personId,
+      }),
+    )
+  }
+
   return sql
 }
 
