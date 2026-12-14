@@ -78,6 +78,7 @@ export const SECTIONS = [
   'Handbook',
   'People',
   'Settings',
+  'Devices',
 ] as const
 
 export const DEMO_BUSINESS = 'Maple & Finch'

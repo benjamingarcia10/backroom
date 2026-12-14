@@ -251,6 +251,16 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4334, 4335), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
+
+## Shared devices
+
+- A request comes from a principal: a person on their own session, or a shared store device. The guard puts it on `c.var.principal`. `c.var.viewer` is set only for a person, so a route that a device may call reads `principal` and handles both kinds.
+- A device is refused every route that does not name it. `allow({ role: 'staff', module, device: 'read' })` lets a device read the route. `device: 'act'` lets it through only while a person's PIN entry lasts, and extends that entry. `allow({ deviceOnly: true, module: 'shared_devices' })` is for the few routes only a device calls. `deviceRefusal` in `src/worker/auth/guard.ts` is the one place that decides.
+- `test/worker/device.test.ts` lists every route a device may call and tries every route as a device. Adding `device` to a route means adding it to that list, which is an access decision: a device is usable by whoever is at the counter, and must never reach manager or owner functions, settings, people, anyone's hours or exports.
+- A route a device reads limits itself to the device's location, as `/api/workplace`, `/api/schedule/week` and `/api/tasks/today` do.
+- `actingPerson(c)` gives the person an action is recorded under, with the device beside them. Pass it to `audit(...)`, which writes both. `mayWork` refuses a device anything at another location.
+- On the client, `useSession()` returns `device` on a shared device and a staff viewer with no person id. A page hides what belongs to one person, such as their own shifts, when `device` is set. An action the Worker refuses with `pin_required` opens the PIN prompt from `src/app/lib/api.ts` and is sent once more; nothing else is needed.
+- In browser tests, `e2e/support/devices.ts` has `enrolThisBrowser`, `setPinAs`, `enterPin`, `pinDialog` and `PINS`.

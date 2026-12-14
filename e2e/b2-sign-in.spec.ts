@@ -18,7 +18,7 @@ test.describe('signed out', () => {
     await expect(page).toHaveTitle(`Sign in · ${DEMO_BUSINESS}`)
 
     expect(answers.map((answer) => new URL(answer.url()).pathname)).toEqual(['/api/bootstrap'])
-    expect(await answers[0]?.json()).toEqual({ setup: true, businessName: DEMO_BUSINESS, viewer: null, business: null })
+    expect(await answers[0]?.json()).toEqual({ setup: true, businessName: DEMO_BUSINESS, viewer: null, business: null, device: null })
     for (const path of ['/api/workplace', '/api/people', '/api/settings']) {
       const direct = await page.request.get(path)
       expect(direct.status(), path).toBe(401)
@@ -93,7 +93,7 @@ test.describe('signed in', () => {
 
 for (const [role, sections] of [
   ['staff', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook']],
-  ['manager', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook', 'People']],
+  ['manager', ['Today', 'Schedule', 'Time off', 'Trades', 'Hours', 'Announcements', 'Handbook', 'People', 'Devices']],
 ] as const) {
   test.describe(`as ${role}`, () => {
     test.use({ viewer: null })

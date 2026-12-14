@@ -175,3 +175,36 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - `npm run perf -- today` reads CPU time the way the week probe does, from the local runtime's process clock, with other builders running on the same machine. Four runs read 6.2, 3.8, 6.5 and 5.2 ms per request against the 8 ms rule, while `/api/health`, which does almost nothing, read 2.7, 4.8, 3.1 and 3.0 ms in the same runs. The route's own share cannot be separated locally. The tick shows within one or two frames: the slowest of twelve read 17.8, 18.6, 17.8 and 32.1 ms in those runs, against the 100 ms rule.
 - A closing checklist worked after midnight belongs to the day it started. Staff on an overnight shift cannot tick the previous day's closing list after midnight, because that is a past day for them; a manager can.
 - The reorder list does not scroll its container while dragging. Eight to twenty steps fit in the editor; a much longer checklist is reordered with the keyboard or by dragging in two steps.
+
+## B11. Shared store devices and installing to a home screen
+
+### Things only you can do
+
+- **Try it on real hardware before you rely on it.** Emulated browsers cannot show the notch, the home indicator, the status bar colour or how the install feels. Run through the checklist below on one iPhone, one Android phone and the shop's tablet.
+- **Keep `SESSION_KEY` safe and do not change it lightly.** PINs are hashed with it as well as sessions. Changing it signs everyone out, signs every shared device out, and makes every PIN stop working until each person sets theirs again.
+- **Switch the module on.** Shared devices are off for a new business. Turn on Shared devices in Settings, then each person sets a PIN from the account sheet on their own phone, and a manager opens the app on the tablet, signs in as themselves, and chooses Devices, then Use this browser.
+
+### Real-device checklist
+
+1. iPhone, Safari: open the app, tap Share, then Add to Home Screen. The icon is the app mark and the name under it is the business name. Opened from the home screen there is no address bar, the status bar sits over the app's own header colour in light and dark mode, nothing is under the notch or the Dynamic Island, and the tab bar clears the home indicator.
+2. Android, Chrome: the account sheet offers Install the app. After installing, the app opens standalone, the splash screen shows the business name, and the title bar uses the page colour. Check the icon in a round and a squircle launcher mask.
+3. Tablet at the counter, portrait and landscape: enrol it, reload, close the browser and reopen it the next day; it is still the shared device. Tick something: the name list and the keypad appear, the on-screen keyboard does not, the keys are easy to hit, and the tick lands under the person who entered the PIN. Tap Done and tick again: it asks again. Leave it a minute after a PIN entry: it asks again.
+4. From your phone, remove the tablet under Devices. The tablet's next tap sends it to the sign-in page.
+5. A new deploy: open the installed app after a deploy. It shows the new version on the next launch without a manual refresh, because nothing is cached by a service worker.
+
+### Choices made for you
+
+- **A device is enrolled by a signed-in manager or owner, on the device itself.** There are no enrolment codes or links to leak. Enrolling ends the manager's own session on that browser, so the tablet never keeps their rights. A device in daily use stays signed in. One left unused is signed out between 15 and 30 days after it was last used, as personal sessions are.
+- **A device is a session of its own kind with the least the brief allows.** It can read Today, the schedule and the handbook for its own location only, and tick checklist items and complete tasks there. Every other route refuses it, whatever role the person who entered a PIN has. A manager who enters their PIN on the tablet still cannot reach settings, people, anyone's hours, exports or devices from it.
+- **People identify themselves by tapping their name, then entering a PIN.** The tablet lists only active people with a PIN who are on the published schedule at its location today or yesterday, and managers and owners. It shows names and nothing else.
+- **A PIN entry lasts 60 seconds after the last action**, and Done ends it at once. Within that minute someone else at the counter could act under the same name, so the device shows whose name is in use.
+- **PINs are 4 to 8 digits, and must differ from everyone else's.** Runs such as 1234 and repeated digits are refused. Uniqueness is checked across the whole business, because people are not tied to one location. The refusal says someone else uses that PIN without saying who, but it does tell the person that some coworker has it: that is the cost of the brief's duplicate rule.
+- **What a PIN protects, and what it does not.** A PIN is hashed with HMAC-SHA256 under `SESSION_KEY` and a random salt of each person's own. A copy of the database alone reveals no PIN. Anyone with both the database and the key could find every PIN in seconds; no hash that fits the free plan's few milliseconds of CPU could stop that for a 4 digit code. Guessing at the counter is held back by lockouts: five wrong PINs in a row lock that name for 15 minutes on every device, and ten wrong PINs in a row on one device stop it taking PINs for 15 minutes. Lockouts are recorded in the audit trail.
+- **There is no service worker.** Chrome and Safari install the app from the manifest alone, so nothing is cached: no stale schedule, no stale sign-in page, and a new deploy shows on the next launch.
+- **Icons are the app's own mark.** They are drawn from `public/icon.svg` by `node scripts/icons.ts`. A business cannot upload its own icon yet. The manifest takes the business name from Settings and the app's light page colour; there is no business colour setting to take.
+
+### Known limits
+
+- The browser tests cannot install the app, show a notch or wait out a real minute. They check the manifest, the meta tags, the layout with notch-sized safe areas supplied by the test, and a PIN entry whose time is moved into the past.
+- A device shows today only. A closing shift that runs past midnight finishes yesterday's checklist from a person's own phone, not from the tablet.
+- A tick on the tablet shows as ticked while the PIN prompt is open, and goes back if the prompt is closed.
