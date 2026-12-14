@@ -6,6 +6,8 @@ interface Focused {
   ringWidth: number
   ringStyle: string
   inView: boolean
+  /** True for the page's own controls, as opposed to the shell's. */
+  inMain: boolean
 }
 
 async function tabOnce(page: Page): Promise<Focused> {
@@ -19,6 +21,7 @@ async function tabOnce(page: Page): Promise<Focused> {
       ringWidth: Number.parseFloat(style.outlineWidth),
       ringStyle: style.outlineStyle,
       inView: box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth,
+      inMain: Boolean(element.closest('main')) && element.tagName !== 'MAIN',
     }
   })
 }
@@ -33,7 +36,12 @@ test('gives every control a visible focus ring, in reading order', async ({ page
 
   const visited: string[] = []
   for (const name of expected) {
-    const focused = await tabOnce(page)
+    let focused = await tabOnce(page)
+    // On a phone the tab bar follows the page, so the page's own controls come first. Each still needs a ring.
+    while (focused.inMain && isPhone(testInfo.project.name)) {
+      expect(focused.ringStyle, `${focused.name || 'a control on the page'} has a focus ring`).toBe('solid')
+      focused = await tabOnce(page)
+    }
     visited.push(focused.name)
     expect(focused.ringStyle, `${name} has a focus ring`).toBe('solid')
     expect(focused.ringWidth, `${name} has a focus ring at least 2px wide`).toBeGreaterThanOrEqual(2)
