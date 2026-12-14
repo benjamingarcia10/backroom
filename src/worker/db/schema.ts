@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { ModuleId, PayPeriod, PersonState, Role } from '../../shared/domain.ts'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import type { ModuleId, PayPeriod, PersonState, Role, WeekState } from '../../shared/domain.ts'
 
 const utcNow = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`
 
@@ -104,4 +104,42 @@ export const specialDay = sqliteTable(
     createdAt: text('created_at').notNull().default(utcNow),
   },
   (table) => [index('special_day_date_idx').on(table.date)],
+)
+
+export const scheduleWeek = sqliteTable(
+  'schedule_week',
+  {
+    id: text('id').primaryKey(),
+    locationId: text('location_id')
+      .notNull()
+      .references(() => location.id, { onDelete: 'cascade' }),
+    weekStart: text('week_start').notNull(),
+    state: text('state').$type<WeekState>().notNull().default('draft'),
+    publishedAt: text('published_at'),
+    publishedBy: text('published_by').references(() => person.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [uniqueIndex('schedule_week_place_idx').on(table.locationId, table.weekStart)],
+)
+
+export const shift = sqliteTable(
+  'shift',
+  {
+    id: text('id').primaryKey(),
+    weekId: text('week_id')
+      .notNull()
+      .references(() => scheduleWeek.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => person.id),
+    date: text('date').notNull(),
+    starts: integer('starts').notNull(),
+    ends: integer('ends').notNull(),
+    note: text('note'),
+    version: integer('version').notNull().default(1),
+    createdAt: text('created_at').notNull().default(utcNow),
+    updatedAt: text('updated_at').notNull().default(utcNow),
+  },
+  (table) => [index('shift_week_idx').on(table.weekId), index('shift_person_date_idx').on(table.personId, table.date)],
 )
