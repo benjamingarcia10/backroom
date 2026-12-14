@@ -192,9 +192,9 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - **A declined trade is over.** The shift stays with the person who offered it, and both people see the answer and the manager's note. The person can offer it again.
 - **The named coworker can turn an offer down.** The offer then ends as declined.
 - **The person offering cancels until a manager answers**, and so can whoever could approve it. Cancelled and declined trades stay in My trades for two weeks.
-- **An offer ends when its shift starts.** The cron expires open offers every five minutes, and a page or a tap that finds one first expires it on the spot.
+- **An offer ends when its shift starts.** Every page shows it as expired from that moment and nobody can take it. The cron writes the state every five minutes, and a tap on the trade writes it on the spot. The navigation count only reads.
 - **One open offer per shift.** Offering a shift that is already on offer is refused until that offer is cancelled.
-- **A manager who removes or edits a shift wins.** Removing a shift removes its trades. An offer follows an edit to the shift's times. If a manager gives the shift to someone else directly, the open offer stops showing and expires when the shift starts.
+- **A manager who removes or edits a shift wins.** Removing a shift removes its trades. Any other edit to the shift (its times, day, note or person) ends an open trade as "Shift changed", because the coworker agreed to the shift as it was offered. Both people see it in My trades, and the person can offer the edited shift again at once.
 
 ### Known limits
 
