@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { normalizeModules } from '../../shared/modules.ts'
+import { EVERY_DAY, weekdaysOf } from '../../shared/tasks.ts'
 import { setupSchema } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
 import { audit } from '../audit.ts'
@@ -7,6 +8,7 @@ import { allow } from '../auth/guard.ts'
 import { database } from '../db/client.ts'
 import { business, person, shiftTemplate } from '../db/schema.ts'
 import { body } from '../validate.ts'
+import { newTemplateStatements } from '../tasks/checklist.ts'
 import { locationStatements } from '../workplace.ts'
 
 export const setup = router().post('/', allow({ role: 'owner', beforeSetup: true }), body(setupSchema), async (c) => {
@@ -36,6 +38,12 @@ export const setup = router().post('/', allow({ role: 'owner', beforeSetup: true
           ends: template.ends,
           position: index,
         }),
+      ),
+      // Empty checklists named in the wizard. They make no runs until someone adds steps in Settings.
+      ...(modules.includes('tasks') ? input.checklists : []).flatMap((name, position) =>
+        locationIds.flatMap((locationId) =>
+          newTemplateStatements(db, crypto.randomUUID(), locationId, { name, locationId, weekdays: weekdaysOf(EVERY_DAY), items: [] }, position),
+        ),
       ),
       db
         .update(person)

@@ -90,6 +90,7 @@ export const router = createBrowserRouter([
     children: [
       ...sections,
       { path: MORE_PATH, ...page('More', () => import('./pages/MorePage.tsx')) },
+      { path: '/day/:date', ...page('Day', () => import('./pages/Today/DayPage.tsx')) },
       { path: '/dev/ui', ...page('Components', () => import('./pages/ComponentsPage.tsx')) },
       { path: '*', element: <NotFoundPage />, handle: { title: 'Page not found' } },
     ],

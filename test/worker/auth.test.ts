@@ -11,6 +11,7 @@ const setupBody = {
   locations: [{ name: 'Main Street', address: '', pastMidnight: false, hours: [{ weekday: 1, opens: 540, closes: 1020 }] }],
   shiftTemplates: [{ name: 'Morning', locationId: null, starts: 540, ends: 780 }],
   modules: DEFAULT_MODULES,
+  checklists: ['Opening', 'Closing'],
 }
 
 async function count(table: string): Promise<number> {
@@ -98,6 +99,11 @@ describe('before setup', () => {
       shiftTemplates: [{ name: 'Morning', starts: 540, ends: 780 }],
     })
     expect(await auditActions()).toContain('business.set_up')
+    const checklists = await env.DB.prepare('SELECT name, weekdays FROM checklist_template ORDER BY position').all()
+    expect(checklists.results, 'each location starts with the checklists the wizard named').toEqual([
+      { name: 'Opening', weekdays: 127 },
+      { name: 'Closing', weekdays: 127 },
+    ])
 
     const second = await call('/api/setup', { method: 'POST', cookie: cookie ?? '', body: setupBody })
     expect(second.status).toBe(409)

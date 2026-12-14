@@ -209,4 +209,50 @@ export const demo: Fixture = {
       ].join('\n'),
     },
   ],
+  checklists: [
+    {
+      id: 'chk-demo-main-opening',
+      locationId: 'loc-demo-main-street',
+      name: 'Opening',
+      weekdays: [1, 2, 3, 4, 5, 6],
+      items: [
+        'Turn off the alarm and unlock the front door',
+        'Lights and music on',
+        'Count the float into the till',
+        'Check the answering machine and email',
+        'Walk the floor and face the shelves',
+        'Turn the sign to Open',
+      ],
+    },
+    {
+      id: 'chk-demo-main-closing',
+      locationId: 'loc-demo-main-street',
+      name: 'Closing',
+      weekdays: [1, 2, 3, 4, 5, 6],
+      items: [
+        'Turn the sign to Closed',
+        'Count the till and fill in the cash sheet',
+        'Put the takings in the safe',
+        'Sweep the floor',
+        'Take out the rubbish',
+        'Lights off, set the alarm and lock up',
+      ],
+    },
+    {
+      id: 'chk-demo-riverside-opening',
+      locationId: 'loc-demo-riverside',
+      name: 'Opening',
+      weekdays: [0, 2, 3, 4, 5, 6],
+      items: ['Unlock and turn off the alarm', 'Count the float', 'Put the sandwich board outside'],
+    },
+  ],
+  recurringTasks: [
+    { id: 'rec-demo-recycling', locationId: 'loc-demo-main-street', title: 'Take the recycling out', weekdays: [1, 4] },
+    { id: 'rec-demo-windows', locationId: 'loc-demo-main-street', title: 'Clean the front windows', weekdays: [5] },
+  ],
+  tasks: [
+    { id: 'task-demo-price', locationId: 'loc-demo-main-street', title: 'Price the new delivery', offset: 0, personId: TEO },
+    { id: 'task-demo-display', locationId: 'loc-demo-main-street', title: 'Refresh the window display', offset: 0 },
+    { id: 'task-demo-supplier', locationId: 'loc-demo-main-street', title: 'Call the supplier about the late order', offset: 0, personId: OWNER },
+  ],
 }

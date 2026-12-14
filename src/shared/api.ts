@@ -348,3 +348,109 @@ export interface ApiError {
     conflicts?: Conflict[]
   }
 }
+
+/** Who ticked an item or completed a task, and when. */
+export interface DoneMark {
+  personId: string | null
+  /** Null when the person's record no longer exists. */
+  name: string | null
+  /** A UTC timestamp. */
+  at: string
+}
+
+export interface ChecklistRunItemView {
+  id: string
+  label: string
+  /** Null until someone ticks it. */
+  done: DoneMark | null
+}
+
+/** One day's checklist at one location. Its items were copied from the template when the day began. */
+export interface ChecklistRunView {
+  id: string
+  name: string
+  locationId: string
+  date: IsoDate
+  items: ChecklistRunItemView[]
+}
+
+export interface TaskShift {
+  id: string
+  personId: string
+  personName: string
+  starts: Minutes
+  ends: Minutes
+}
+
+export interface TaskView {
+  id: string
+  title: string
+  locationId: string
+  date: IsoDate
+  /** Null for a task for the whole day. */
+  shift: TaskShift | null
+  /** True when the task was made by a repeating task. */
+  recurring: boolean
+  done: DoneMark | null
+}
+
+export interface DayShift {
+  id: string
+  personId: string
+  personName: string
+  starts: Minutes
+  ends: Minutes
+}
+
+export interface DayLocation {
+  id: string
+  name: string
+  /** True when the viewer may tick items and complete tasks here on this day. */
+  canWork: boolean
+  runs: ChecklistRunView[]
+  tasks: TaskView[]
+  /** The day's published shifts here, in order of start. */
+  shifts: DayShift[]
+}
+
+/** One day's checklists and tasks at every active location. */
+export interface DayResponse {
+  date: IsoDate
+  /** The business's today, which may differ from the browser's. */
+  today: IsoDate
+  /** True when the viewer has a published shift on this day at any location. */
+  onShift: boolean
+  locations: DayLocation[]
+}
+
+export interface ChecklistItemTicked {
+  item: ChecklistRunItemView
+}
+
+export interface TaskSaved {
+  task: TaskView
+}
+
+export interface ChecklistTemplateView {
+  id: string
+  locationId: string
+  name: string
+  /** 0 is Sunday. */
+  weekdays: number[]
+  items: Array<{ id: string; label: string }>
+}
+
+export interface ChecklistTemplatesResponse {
+  templates: ChecklistTemplateView[]
+}
+
+export interface RecurringTaskView {
+  id: string
+  locationId: string
+  title: string
+  weekdays: number[]
+}
+
+export interface RecurringTasksResponse {
+  recurring: RecurringTaskView[]
+}

@@ -45,6 +45,7 @@ import {
   Switch,
   useToast,
 } from '../../ui/index.ts'
+import { ChecklistsCard } from './Checklists.tsx'
 import { BusinessFields } from './forms/BusinessFields.tsx'
 import {
   locationForm,
@@ -249,6 +250,8 @@ export default function SettingsPage() {
             </List>
           )}
         </Card>
+
+        {data.business.modules.includes('tasks') && <ChecklistsCard locations={active} weekStart={data.business.weekStart} />}
 
         <Card title="Features" description="Switch off what you do not use. It disappears for everyone until you turn it back on.">
           <Modules modules={data.business.modules} />

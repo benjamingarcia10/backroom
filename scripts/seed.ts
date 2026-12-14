@@ -14,6 +14,7 @@ import path from 'node:path'
 import { demo } from './fixtures/demo.ts'
 import type { Fixture } from './fixtures/types.ts'
 import { weekIdOf } from '../src/shared/schedule.ts'
+import { weekdayMask } from '../src/shared/tasks.ts'
 import { addDays, todayIn, weekStartOf, type IsoDate } from '../src/shared/time.ts'
 import { flag, wrangler } from './lib/run.ts'
 
@@ -76,6 +77,7 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
   })
 
   const thisWeek = weekStartOf(today, business.weekStart)
+  const shiftsSeeded: Array<{ id: string; personId: string; date: IsoDate; locationId: string }> = []
   ;(fixture.schedule ?? []).forEach((week, weekIndex) => {
     const weekStart = addDays(thisWeek, week.week * 7)
     const weekId = weekIdOf(week.locationId, weekStart)
@@ -89,6 +91,7 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
       }),
     )
     week.shifts.forEach((shift, index) => {
+      shiftsSeeded.push({ id: `shift-demo-${weekIndex}-${index}`, personId: shift.personId, date: addDays(weekStart, shift.day), locationId: week.locationId })
       sql.push(
         upsert('shift', ['id'], {
           id: `shift-demo-${weekIndex}-${index}`,
@@ -124,6 +127,41 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
   fixture.handbook?.forEach((page, position) => {
     sql.push(upsert('handbook_page', ['id'], { id: page.id, title: page.title, body: page.body, position }))
   })
+
+  ;(fixture.checklists ?? []).forEach((checklist, position) => {
+    sql.push(
+      upsert('checklist_template', ['id'], {
+        id: checklist.id,
+        location_id: checklist.locationId,
+        name: checklist.name,
+        weekdays: weekdayMask(checklist.weekdays),
+        position,
+      }),
+    )
+    sql.push(`DELETE FROM checklist_item WHERE template_id = ${literal(checklist.id)};`)
+    checklist.items.forEach((label, index) => {
+      sql.push(upsert('checklist_item', ['id'], { id: `${checklist.id}-${index}`, template_id: checklist.id, label, position: index }))
+    })
+  })
+
+  for (const repeat of fixture.recurringTasks ?? []) {
+    sql.push(
+      upsert('recurring_task', ['id'], {
+        id: repeat.id,
+        location_id: repeat.locationId,
+        title: repeat.title,
+        weekdays: weekdayMask(repeat.weekdays),
+      }),
+    )
+  }
+
+  for (const task of fixture.tasks ?? []) {
+    const date = addDays(today, task.offset)
+    const shiftId = task.personId ? shiftsSeeded.find((row) => row.personId === task.personId && row.date === date && row.locationId === task.locationId)?.id : undefined
+    sql.push(
+      upsert('task', ['id'], { id: task.id, location_id: task.locationId, date, title: task.title, shift_id: shiftId ?? null }),
+    )
+  }
 
   return sql
 }

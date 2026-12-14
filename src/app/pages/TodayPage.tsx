@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays, ListChecks } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import type { LocationSummary, MyShift, SpecialDaySummary } from '../../shared/api.ts'
 import { shiftMinutes, specialDayFor } from '../../shared/schedule.ts'
 import {
@@ -16,6 +16,7 @@ import { useSession } from '../lib/bootstrap.ts'
 import { Badge, Card, EmptyState, List, ListRow, PageHeader, Skeleton } from '../ui/index.ts'
 import { UnreadCard } from './Announcements/UnreadCard.tsx'
 import { useMyShifts, useWorkplace } from './Schedule/data.ts'
+import { TodayWork } from './Today/TodayWork.tsx'
 import styles from './TodayPage.module.css'
 
 /** Today's hours for one location: a special day wins over the usual hours, and its own entry wins over "every location". */
@@ -74,11 +75,7 @@ export default function TodayPage() {
             </EmptyState>
           )}
         </Card>
-        <Card title="Tasks">
-          <EmptyState icon={<ListChecks />} title="Nothing to do yet">
-            Tasks and checklists for the day will be listed here.
-          </EmptyState>
-        </Card>
+        <TodayWork />
         <Card title="Open today" flush className={styles.locations}>
           {workplace.data ? (
             <List label="Locations">

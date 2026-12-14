@@ -128,6 +128,8 @@ export const setupSchema = z.object({
   locations: z.array(locationSchema).min(1, 'Add at least one location.').max(20),
   shiftTemplates: z.array(shiftTemplateSchema).max(20),
   modules: z.array(z.enum(MODULES)),
+  /** Names of empty checklists to start each location with, such as Opening and Closing. */
+  checklists: z.array(text('Name the checklist.', 40)).max(10).default([]),
 })
 
 const email = z
@@ -274,6 +276,41 @@ export const timeOffRequestSchema = z
 
 export const timeOffDecisionSchema = z.object({ note: optionalText(200) })
 
+const weekdayChoice = z
+  .array(weekday)
+  .min(1, 'Choose at least one day.')
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, 'Choose each day once.')
+
+/** A checklist and its steps in order. Saving replaces the steps; a day's checklist already made keeps its own copy. */
+export const checklistTemplateSchema = z.object({
+  name: text('Name the checklist, such as Opening.', 40),
+  locationId: z.string({ error: 'Choose a location.' }).min(1, 'Choose a location.'),
+  weekdays: weekdayChoice,
+  items: z.array(z.object({ label: text('Write the step, or remove it.', 120) })).max(60, 'Keep a checklist under 60 steps.'),
+})
+
+/** A task for one day at one location, and optionally for one shift that day. */
+export const taskSchema = z.object({
+  title: text('Say what needs doing.', 120),
+  locationId: z.string({ error: 'Choose a location.' }).min(1, 'Choose a location.'),
+  date: isoDate('Choose a day.'),
+  shiftId: z
+    .string()
+    .nullish()
+    .transform((value) => value || null),
+})
+
+/** A task that is made again every week on the chosen days. */
+export const recurringTaskSchema = z.object({
+  title: text('Say what needs doing.', 120),
+  locationId: z.string({ error: 'Choose a location.' }).min(1, 'Choose a location.'),
+  weekdays: weekdayChoice,
+})
+
+/** Ticks or unticks an item or a task. Sending the same value twice changes nothing the second time. */
+export const doneSchema = z.object({ done: z.boolean() })
+
 export type BusinessInput = z.infer<typeof businessSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type ShiftTemplateInput = z.infer<typeof shiftTemplateSchema>
@@ -291,6 +328,11 @@ export type HoursQueryInput = z.infer<typeof hoursQuerySchema>
 
 export type AvailabilityInput = z.infer<typeof availabilitySchema>
 export type TimeOffRequestInput = z.infer<typeof timeOffRequestSchema>
+
+export type ChecklistTemplateInput = z.infer<typeof checklistTemplateSchema>
+export type TaskInput = z.infer<typeof taskSchema>
+export type RecurringTaskInput = z.infer<typeof recurringTaskSchema>
+export type ChecklistTemplateDraft = z.input<typeof checklistTemplateSchema>
 
 /** What a form holds before it is parsed: the same fields, with optional ones still optional. */
 export type BusinessDraft = z.input<typeof businessSchema>

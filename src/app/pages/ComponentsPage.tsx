@@ -13,6 +13,7 @@ import {
   List,
   ListRow,
   PageHeader,
+  ReorderList,
   SegmentedControl,
   Select,
   Sheet,
@@ -36,6 +37,7 @@ export default function ComponentsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [reminders, setReminders] = useState(true)
   const [notes, setNotes] = useState('## Closing\n\nLock the **back door** first.\n\n- Lights off\n- [Rota](https://example.com)\n\n<script>shown as text</script>')
+  const [steps, setSteps] = useState(['Unlock the door', 'Lights on', 'Count the float'])
 
   return (
     <>
@@ -122,6 +124,16 @@ export default function ComponentsPage() {
           </List>
         </Card>
 
+        <Card title="Reorder">
+          <ReorderList
+            label="Steps"
+            items={steps}
+            getKey={(step) => step}
+            getName={(step) => step}
+            onReorder={setSteps}
+            renderItem={(step) => <span className={styles.reorderItem}>{step}</span>}
+          />
+        </Card>
         <Card title="Overlays">
           <div className={styles.row}>
             <Button onClick={() => setDialogOpen(true)}>Open dialog</Button>

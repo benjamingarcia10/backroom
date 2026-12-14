@@ -37,6 +37,12 @@ describe('migrations', () => {
         'handbook_page',
         'availability_rule',
         'time_off',
+        'checklist_template',
+        'checklist_item',
+        'checklist_run',
+        'checklist_run_item',
+        'recurring_task',
+        'task',
       ]),
     )
   })

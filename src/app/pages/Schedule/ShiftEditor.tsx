@@ -14,12 +14,14 @@ import {
   type IsoDate,
 } from '../../../shared/time.ts'
 import { ApiRequestError } from '../../lib/api.ts'
+import { useSession } from '../../lib/bootstrap.ts'
 import { cx } from '../../lib/cx.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import type { SheetState } from '../../lib/useSheet.ts'
 import { Button, Field, FormSheet, Input, Select, useToast } from '../../ui/index.ts'
+import { ShiftTasks } from '../Today/ShiftTasks.tsx'
 import { ConflictNotice } from './ConflictNotice.tsx'
-import { heldConflicts, nextUnsavedId, type ShiftFields, type WeekMutations } from './data.ts'
+import { heldConflicts, isUnsaved, nextUnsavedId, type ShiftFields, type WeekMutations } from './data.ts'
 import { dayNote, reasonsFor } from './labels.ts'
 import styles from './Schedule.module.css'
 
@@ -75,6 +77,7 @@ export function ShiftEditor(props: ShiftEditorProps) {
   const [busy, setBusy] = useState(false)
   const errors = useFormErrors()
   const toast = useToast()
+  const tasksOn = useSession().business.modules.includes('tasks')
 
   const starts = parseTimeInput(form.starts)
   const ends = parseTimeInput(form.ends)
@@ -254,6 +257,8 @@ export function ShiftEditor(props: ShiftEditorProps) {
             enterKeyHint="done"
           />
         </Field>
+
+        {tasksOn && editing && !isUnsaved(editing) && <ShiftTasks shift={editing} locationId={week.locationId} />}
       </div>
     </FormSheet>
   )

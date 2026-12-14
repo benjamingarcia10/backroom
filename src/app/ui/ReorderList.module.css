@@ -1,0 +1,102 @@
+.list {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+/* The drop marker: a line in the gap the row will land in. */
+.row[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.row[data-drop='before']::before {
+  top: calc(var(--space-1) * -1 - 1.5px);
+}
+
+.row[data-drop='after']::before {
+  bottom: calc(var(--space-1) * -1 - 1.5px);
+}
+
+.lifted {
+  z-index: 1;
+  scale: 1.02;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+
+.grabbed {
+  box-shadow:
+    0 0 0 2px var(--color-accent),
+    var(--shadow-2);
+  scale: 1.01;
+}
+
+.handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.handle svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.handle:focus-visible {
+  outline-offset: -2px;
+}
+
+.handle[aria-pressed='true'] {
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+}
+
+.dragging,
+.dragging * {
+  cursor: grabbing;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .handle:hover {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+}
+
+@media (forced-colors: active) {
+  .row[data-drop]::before {
+    background: Highlight;
+  }
+}

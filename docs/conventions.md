@@ -115,6 +115,42 @@ Read this before adding to the app. Each convention names the one place to add a
 - The Time off page holds three views behind `?view=`: `approvals`, `mine` and `availability`. The availability editor lives in `src/app/pages/Availability/`.
 - In browser tests, `seedTimeOff` and `openTimeOff` are in `e2e/support/schedule.ts`.
 
+## Scheduled jobs
+
+- `src/worker/cron.ts` holds the list of jobs. Each is `{ name, run(env, scheduledTime) }`, and every job runs on each five-minute tick. Add one entry to schedule a job.
+- A job must be safe to run again for the same moment. Key what it creates by date (and template, or whatever it copies from) with a unique index, and insert with `onConflictDoNothing()`, so a rerun creates nothing.
+- A date in a job is the business's date: `todayIn(business.timeZone, scheduledTime)`. Never the UTC date of `scheduledTime`.
+- One failing job is logged and does not stop the jobs after it.
+- `runCronJobs(env, date)` runs every job from a Worker test. In browser tests, `runCron(at)` from `e2e/support/tasks.ts` triggers the real scheduled handler through the local runtime at any instant. Keep that instant in the past: the same tick deletes sessions that have expired by then.
+
+## The acting person
+
+- `actingPerson(c)` in `src/worker/auth/acting.ts` is the person an action is recorded under, such as who ticked an item. Today it is the signed-in viewer. Shared-tablet mode makes it the person chosen by PIN, in that one function.
+- A handler that records who did something on the shop floor reads `actingPerson(c)`, never `c.var.viewer`. Today the tick and task-completion routes do.
+
+## Tasks and checklists
+
+- Every write to the checklist tables goes through `src/worker/tasks/checklist.ts`, and every write to `task` and `recurring_task` through `src/worker/tasks/recurring.ts`. `src/worker/tasks/day.ts` reads a day and prepares it.
+- A day is prepared by `prepareDayStatements(db, date)`: one checklist run per template that falls on the date's weekday and has steps, and one task per recurring task. The cron prepares today; `GET /api/tasks/today` prepares today too, in the same batch as its reads, for the minutes before the cron reaches a new day. Past days are only read.
+- A run copies its template's name and steps when it is made. Editing or removing a template never changes a day that already has its run.
+- Weekdays are stored as a bit set, bit 0 for Sunday. Use `weekdayMask`, `weekdaysOf` and `fallsOn` from `src/shared/tasks.ts`. A weekday does not depend on the business week start.
+- `mayWorkOn` in `src/shared/domain.ts` is the one rule for who may tick an item or complete a task on a date at a location. A manager or owner may on any day. Anyone else needs a published shift there dated that day, and may work it all that day and until `WORK_GRACE_MINUTES` (120) after the shift ends, which can be on the next day, by `shiftDayOpen`. Times come from `src/shared/time.ts` in the business time zone. The Worker applies the rule through `mayWork` in `src/worker/tasks/outcome.ts`, and the Day response carries it per location as `canWork`.
+- `GET /api/tasks/today` gives staff yesterday instead of today while their shift dated yesterday is still open by `shiftDayOpen`, so a closing shift past midnight can finish its checklist. The response's `date` then differs from `today`, and Today says so.
+- When a shift moves to another day, `updateShift` moves its open tasks with it in the same batch. Done tasks keep the day they were done on. A task follows its shift's person through the join, so reassigning a shift needs no task write. Removing a shift leaves its tasks on the day as whole-day tasks.
+- Ticking and completing send `{ done }`, a state and not a toggle, so a retry is harmless. Each writes its audit record only when the row changed.
+- Inside a D1 batch, rows come back keyed by column name, so two joined columns with one name overwrite each other. Give each selected column its own name, as `tasksQuery` does.
+- On the client, `src/app/pages/Today/data.ts` has `useToday`, `useDay`, `useTicks` and the changes. A tick goes through `saveTick` in `tickQueue.ts`: it shows at once, is marked failed on the row when the connection drops, and is sent again when the browser is back online. `TickRow` is the row to use for anything someone ticks off.
+
+## Add a card to Today
+
+- `src/app/pages/TodayPage.tsx` lays out the page as a grid of cards. Keep it short: put a feature's cards in a component of their own and add that component to the grid in one line, as `<TodayWork />` from `src/app/pages/Today/TodayWork.tsx` does.
+- The component returns its cards as siblings, so they flow into the grid, and returns null while its module is off. Give a card `className` from a class that sets `grid-column: 1 / -1` inside `@container page (min-width: 44rem)` when it should span both columns.
+- Fetch with a query hook that takes `enabled`, so a switched-off module makes no request.
+
+## Reorder a list
+
+- `ReorderList` from `src/app/ui/` puts rows in order by dragging a handle, or from the keyboard: Space picks a row up, the arrow keys move it, Space drops it and Escape puts it back. It announces each move. Give it `getKey`, `getName` and `renderItem`, and save the order it hands to `onReorder`.
+
 ## Add a page
 
 - Create `src/app/pages/<Name>Page.tsx` with a default export that starts with `<PageHeader>`. A page with parts of its own gets a folder, `src/app/pages/<Name>/<Name>Page.tsx`.
@@ -215,6 +251,6 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.

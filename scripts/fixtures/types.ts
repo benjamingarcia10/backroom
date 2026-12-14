@@ -57,4 +57,14 @@ export interface Fixture {
   }>
   /** Handbook pages in contents order. */
   handbook?: Array<{ id: string; title: string; body: string }>
+  /** Checklists each location runs, with their steps in order. Weekdays count from 0 for Sunday. */
+  checklists?: Array<{ id: string; locationId: string; name: string; weekdays: number[]; items: string[] }>
+  /** Tasks made again every week on the chosen weekdays. */
+  recurringTasks?: Array<{ id: string; locationId: string; title: string; weekdays: number[] }>
+  /**
+   * One-off tasks, placed relative to the day the fixture is seeded: `offset`
+   * 0 is today. With `personId`, the task goes on that person's shift that
+   * day at that location, when the schedule gives them one.
+   */
+  tasks?: Array<{ id: string; locationId: string; title: string; offset: number; personId?: string }>
 }

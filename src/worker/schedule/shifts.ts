@@ -6,7 +6,7 @@
  * one batch with its audit record. Whatever must follow every schedule
  * change, such as a calendar outbox row, is added in `commit` and nowhere else.
  */
-import { and, between, eq, ne, sql, type SQL } from 'drizzle-orm'
+import { and, between, eq, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ShiftSummary, Viewer, WeekCopied, WeekPublished } from '../../shared/api.ts'
 import { isClosure, overlapWindow, specialDayFor, type ShiftTimes } from '../../shared/schedule.ts'
@@ -14,7 +14,7 @@ import type { ShiftInput, ShiftUpdateInput, WeekRefInput } from '../../shared/sc
 import { addDays, daysBetween, formatDate, weekStartOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged, type AuditEntry } from '../audit.ts'
 import type { Database } from '../db/client.ts'
-import { location, person, scheduleWeek, shift, specialDay } from '../db/schema.ts'
+import { location, person, scheduleWeek, shift, specialDay, task } from '../db/schema.ts'
 import { conflictReason, findConflicts, type Conflict, type ConflictKind } from './conflicts.ts'
 import { approvedTimeOffBetween, availabilityOf, shiftSummary, specialDaysAt, type ShiftRow } from './read.ts'
 import { isWeekStart, nextWeekState, weekIdOf } from './week.ts'
@@ -265,9 +265,27 @@ export async function updateShift(db: Database, actor: Actor, id: string, input:
   const held = unlessOverridden(conflicts, input.override, who.displayName)
   if (held) return held
 
+  // Open tasks follow the shift to its new day; done ones keep the day they were done on.
+  // It runs before the shift update, so it repeats that update's version check.
+  const moveTasks =
+    input.date === before.date
+      ? []
+      : [
+          db
+            .update(task)
+            .set({ date: input.date })
+            .where(
+              and(
+                eq(task.shiftId, id),
+                isNull(task.doneAt),
+                sql`exists (select 1 from ${shift} where ${shift.id} = ${id} and ${shift.version} = ${input.version})`,
+              ),
+            ),
+        ]
   const [updated] = await commit(db, actor, [
     {
       statements: [
+        ...moveTasks,
         db
           .update(shift)
           .set({ ...fields, version: sql`${shift.version} + 1`, updatedAt: new Date().toISOString() })

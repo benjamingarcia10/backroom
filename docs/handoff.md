@@ -150,3 +150,28 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - Two managers who save overlapping shifts for one person in the same instant can both get through without a warning. Both shifts are marked the next time anyone opens the week.
 - Changing a note on a shift that is already in conflict asks "Save anyway" again.
 - The time-off and availability pages have no place in the navigation of their own. Both live under Time off.
+
+## B8. Tasks and opening and closing checklists
+
+### Things only you can do
+
+- **Tick a checklist on a real phone and on the shop tablet.** The phone tests run in an emulated 390 by 844 Chromium. They prove that every row is a target of 44 px or more, that a tick shows within a frame even when the server takes a second and a half to answer, and that a tick made offline is sent again on reconnect. They cannot prove how the tick feels under a thumb. Run `npm run seed`, then `npm run dev -- --host`, sign in as `staff1@example.com` on a phone on a day the demo gives Teo a shift, and tick the Opening checklist.
+- **Watch a real day turn over.** The cron runs every five minutes on Cloudflare. The tests trigger it through the local runtime at chosen instants. On the first deployed night, open Today just after midnight in the business's time zone and check that the new day's checklists are there.
+
+### Choices made for you
+
+- **Checklists are edited by the owner, in Settings.** Settings is the owner's page, so the checklist editor lives there, and the API for checklists allows the owner only. Managers assign tasks and repeating tasks, and see every day's progress in the day view at `/day/<date>`, linked from Today. You could ask for managers to edit checklists too, which needs a page of their own outside Settings.
+- **Only people on shift can tick.** Staff may tick items and complete tasks on the day itself and only at a location where they have a published shift. Managers and owners may on any day, which also lets them correct a past day; every tick and untick is in the audit trail with who and when. Someone with no shift sees the checklists read-only, with a sentence saying why.
+- **A tick belongs to the first person who ticked.** Two people ticking the same item at once keep the first name. Unticking clears it, whoever ticked it, and the audit record names who had ticked it.
+- **The wizard offers Opening and Closing, empty.** With tasks and checklists switched on, the wizard creates an Opening and a Closing checklist at every location, each running every day and with no steps. A checklist with no steps never appears on Today, so nothing shows until the owner adds steps in Settings. The owner can switch either off in the wizard.
+- **A checklist runs on chosen weekdays.** It shows on Today only on those days. A closed day still gets its checklists if its weekday is chosen; change the days in Settings for a regular closed day.
+- **Today's checklists are made when the day is first needed.** The cron makes them on its first tick after midnight, business time, and opening Today makes them too if the cron has not run yet. Once made, a day keeps its copy: editing a checklist in the afternoon changes tomorrow's, not today's. The editor says so.
+- **A removed task stays removed.** Removing one day's copy of a repeating task does not bring it back on the next cron tick. Stopping a repeating task keeps the copies it already made.
+- **A task on a shift becomes a whole-day task if the shift is removed.**
+- **A tick made offline is held only by the open page.** It shows as "Not saved yet" on the row and is sent again when the connection returns, and every eight seconds meanwhile. Closing the page before then loses it. There is no service worker or offline storage, as the brief asked.
+
+### Known limits
+
+- `npm run perf -- today` reads CPU time the way the week probe does, from the local runtime's process clock, with other builders running on the same machine. Four runs read 6.2, 3.8, 6.5 and 5.2 ms per request against the 8 ms rule, while `/api/health`, which does almost nothing, read 2.7, 4.8, 3.1 and 3.0 ms in the same runs. The route's own share cannot be separated locally. The tick shows within one or two frames: the slowest of twelve read 17.8, 18.6, 17.8 and 32.1 ms in those runs, against the 100 ms rule.
+- A closing checklist worked after midnight belongs to the day it started. Staff on an overnight shift cannot tick the previous day's closing list after midnight, because that is a past day for them; a manager can.
+- The reorder list does not scroll its container while dragging. Eight to twenty steps fit in the editor; a much longer checklist is reordered with the keyboard or by dragging in two steps.

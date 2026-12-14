@@ -192,3 +192,9 @@
     padding: var(--space-6);
   }
 }
+
+.panelNote {
+  margin-block-start: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
