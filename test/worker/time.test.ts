@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatInstant,
   formatTime,
+  formatTimeRangeShort,
   isIsoDate,
   isValidTimeZone,
   parseTimeInput,
@@ -204,5 +205,18 @@ describe('display', () => {
     expect(weekdayName(0, 'long', 'en-US')).toBe('Sunday')
     expect(weekdayName(1, 'short', 'en-US')).toBe('Mon')
     expect(weekdayName(6, 'long', 'en-US')).toBe('Saturday')
+  })
+})
+
+describe('formatTimeRangeShort', () => {
+  it('drops the minutes of a whole hour where the clock says AM and PM', () => {
+    expect(formatTimeRangeShort(540, 1020, 'en-US')).toBe('9 AM – 5 PM')
+    expect(formatTimeRangeShort(540, 810, 'en-US')).toBe('9 AM – 1:30 PM')
+    expect(formatTimeRangeShort(1080, 60, 'en-US')).toBe('6 PM – 1 AM')
+    expect(formatTimeRangeShort(0, 720, 'en-US')).toBe('12 AM – 12 PM')
+  })
+
+  it('keeps the minutes on a 24-hour clock, where a bare hour would not read as a time', () => {
+    expect(formatTimeRangeShort(540, 1020, 'de-DE')).toBe('9:00 – 17:00')
   })
 })

@@ -1,5 +1,5 @@
 import { exec, execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -35,7 +35,9 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
     await waitForHttp(`http://127.0.0.1:${PORT}/api/health`, 90_000)
 
     const health = await fetch(`http://127.0.0.1:${PORT}/api/health`)
-    expect(await health.json()).toEqual({ ok: true, migrations: 2 })
+    const migrations = (await readdir(path.join(folder, 'migrations'))).filter((file) => file.endsWith('.sql')).length
+    expect(migrations).toBeGreaterThan(0)
+    expect(await health.json()).toEqual({ ok: true, migrations })
 
     const { chromium } = await import('@playwright/test')
     const browser = await chromium.launch()

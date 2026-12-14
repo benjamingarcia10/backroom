@@ -28,3 +28,7 @@ export function assignableRoles(actor: Role): Role[] {
 export function canManage(actor: Role, target: Role): boolean {
   return assignableRoles(actor).includes(target)
 }
+
+/** A week of one location's schedule. Staff see a week only once it is published. */
+export const WEEK_STATES = ['draft', 'published'] as const
+export type WeekState = (typeof WEEK_STATES)[number]

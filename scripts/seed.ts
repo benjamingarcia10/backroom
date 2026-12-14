@@ -5,13 +5,16 @@
  *   npm run seed -- --fixture demo --persist-to .wrangler/e2e
  *
  * Seeding is repeatable. Every row has a fixed id and is written with an
- * upsert, so a second run changes nothing.
+ * upsert, so a second run changes nothing. The schedule is placed in the
+ * current week, so a run in a later week moves the demo shifts there.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { demo } from './fixtures/demo.ts'
 import type { Fixture } from './fixtures/types.ts'
+import { weekIdOf } from '../src/shared/schedule.ts'
+import { addDays, todayIn, weekStartOf, type IsoDate } from '../src/shared/time.ts'
 import { flag, wrangler } from './lib/run.ts'
 
 const fixtures: Record<string, Fixture> = { demo }
@@ -32,7 +35,7 @@ function upsert(table: string, key: string[], row: Record<string, Value>): strin
 }
 
 /** Each feature appends its own statements here, after the tables it depends on. */
-export function statements(fixture: Fixture): string[] {
+export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.business.timeZone)): string[] {
   const sql: string[] = []
   const { business } = fixture
 
@@ -67,6 +70,38 @@ export function statements(fixture: Fixture): string[] {
       }),
     )
   }
+
+  ;(fixture.shiftTemplates ?? []).forEach((template, position) => {
+    sql.push(upsert('shift_template', ['id'], { ...template, position }))
+  })
+
+  const thisWeek = weekStartOf(today, business.weekStart)
+  ;(fixture.schedule ?? []).forEach((week, weekIndex) => {
+    const weekStart = addDays(thisWeek, week.week * 7)
+    const weekId = weekIdOf(week.locationId, weekStart)
+    sql.push(
+      upsert('schedule_week', ['id'], {
+        id: weekId,
+        location_id: week.locationId,
+        week_start: weekStart,
+        state: week.state,
+        published_at: week.state === 'published' ? `${thisWeek}T12:00:00.000Z` : null,
+      }),
+    )
+    week.shifts.forEach((shift, index) => {
+      sql.push(
+        upsert('shift', ['id'], {
+          id: `shift-demo-${weekIndex}-${index}`,
+          week_id: weekId,
+          person_id: shift.personId,
+          date: addDays(weekStart, shift.day),
+          starts: shift.starts,
+          ends: shift.ends,
+          note: shift.note ?? null,
+        }),
+      )
+    })
+  })
 
   return sql
 }
