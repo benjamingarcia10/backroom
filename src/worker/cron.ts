@@ -1,4 +1,5 @@
 import { deleteExpiredSessions } from './auth/session.ts'
+import { drainOutbox } from './calendar/outbox.ts'
 import { endTradesOnTick } from './schedule/trade.ts'
 import { prepareToday } from './tasks/day.ts'
 
@@ -16,6 +17,7 @@ const jobs: CronJob[] = [
   { name: 'delete expired sessions', run: deleteExpiredSessions },
   { name: "prepare today's checklists and recurring tasks", run: prepareToday },
   { name: 'end trades whose shift has started or changed', run: endTradesOnTick },
+  { name: 'send calendar changes to Google', run: async (env, scheduledTime) => void (await drainOutbox(env, { now: scheduledTime })) },
 ]
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {

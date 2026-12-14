@@ -366,3 +366,10 @@ export const tradeDecisionSchema = z.object({
 
 export type TradeOfferInput = z.infer<typeof tradeOfferSchema>
 export type TradeDecisionInput = z.infer<typeof tradeDecisionSchema>
+
+/** What Google sends back to the calendar connection's callback. Every part is optional: a refusal arrives as `error`. */
+export const calendarCallbackSchema = z.object({
+  code: z.string().optional(),
+  state: z.string().optional(),
+  error: z.string().optional(),
+})
