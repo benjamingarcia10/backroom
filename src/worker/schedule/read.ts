@@ -103,12 +103,11 @@ export interface PublishedShiftsQuery {
 }
 
 /**
- * Shifts of published weeks, at every location, in date order. "My shifts"
- * reads it for one person. The hours report reads it for a pay period and
- * adds the shifts up with `shiftMinutes`.
+ * The statement behind `publishedShifts`, for a caller that sends it in a
+ * `db.batch` with others. Turn its rows into shifts with `toMyShift`.
  */
-export async function publishedShifts(db: Database, query: PublishedShiftsQuery): Promise<MyShift[]> {
-  const rows = await db
+export function publishedShiftsStatement(db: Database, query: PublishedShiftsQuery) {
+  return db
     .select({ shift, locationId: scheduleWeek.locationId })
     .from(shift)
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
@@ -122,5 +121,17 @@ export async function publishedShifts(db: Database, query: PublishedShiftsQuery)
     )
     .orderBy(asc(shift.date), asc(shift.starts))
     .limit(query.limit ?? 5000)
-  return rows.map((row) => ({ ...shiftSummary(row.shift), locationId: row.locationId }))
+}
+
+export function toMyShift(row: { shift: ShiftRow; locationId: string }): MyShift {
+  return { ...shiftSummary(row.shift), locationId: row.locationId }
+}
+
+/**
+ * Shifts of published weeks, at every location, in date order. "My shifts"
+ * reads it for one person. The hours report reads it for a pay period and
+ * adds the shifts up with `shiftMinutes`.
+ */
+export async function publishedShifts(db: Database, query: PublishedShiftsQuery): Promise<MyShift[]> {
+  return (await publishedShiftsStatement(db, query)).map(toMyShift)
 }

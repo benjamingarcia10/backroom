@@ -8,7 +8,7 @@ import { shiftMinutes } from '../../shared/schedule.ts'
 import type { DateRange } from '../../shared/time.ts'
 import type { Database } from '../db/client.ts'
 import { person, scheduleWeek, shift } from '../db/schema.ts'
-import { publishedShifts } from './read.ts'
+import { publishedShiftsStatement, toMyShift, type ShiftRow } from './read.ts'
 
 export { minutesByDay, minutesByPerson, shiftMinutes, totalMinutes, type ShiftTimes } from '../../shared/schedule.ts'
 
@@ -22,8 +22,7 @@ export interface HoursQuery {
   includeDrafts: boolean
 }
 
-async function draftWeeks(db: Database, query: HoursQuery): Promise<DraftWeek[]> {
-  if (!query.includeDrafts) return []
+function draftWeeksStatement(db: Database, query: HoursQuery) {
   return db
     .select({ locationId: scheduleWeek.locationId, weekStart: scheduleWeek.weekStart, shifts: count() })
     .from(shift)
@@ -42,16 +41,19 @@ async function draftWeeks(db: Database, query: HoursQuery): Promise<DraftWeek[]>
 
 /** Each person's published shifts in a pay period, with the minutes of each and the sum, in one pass. */
 export async function hoursReport(db: Database, query: HoursQuery, timeZone: string): Promise<HoursReport> {
-  const [shifts, people, drafts] = await Promise.all([
-    publishedShifts(db, {
-      from: query.period.start,
-      to: query.period.end,
-      personId: query.personId,
-      locationId: query.locationId ?? undefined,
-    }),
-    db.select({ id: person.id, displayName: person.displayName }).from(person),
-    draftWeeks(db, query),
-  ])
+  const shiftsStatement = publishedShiftsStatement(db, {
+    from: query.period.start,
+    to: query.period.end,
+    personId: query.personId,
+    locationId: query.locationId ?? undefined,
+  })
+  const peopleStatement = db.select({ id: person.id, displayName: person.displayName }).from(person)
+  // One round trip for all of it. Staff never learn about draft weeks, so their batch leaves that statement out.
+  const [rows, people, drafts]: [Array<{ shift: ShiftRow; locationId: string }>, Array<{ id: string; displayName: string }>, DraftWeek[]] =
+    query.includeDrafts
+      ? await db.batch([shiftsStatement, peopleStatement, draftWeeksStatement(db, query)])
+      : [...(await db.batch([shiftsStatement, peopleStatement])), []]
+  const shifts = rows.map(toMyShift)
 
   const names = new Map(people.map((row) => [row.id, row.displayName]))
   const byPerson = new Map<string, PersonHours>()
