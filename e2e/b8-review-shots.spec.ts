@@ -36,8 +36,11 @@ test.describe('tasks and checklists review screenshots', () => {
         await expect(page.getByTestId('checklist').first()).toBeVisible()
         await page.getByRole('checkbox', { name: 'Count the float into the till' }).check()
         await page.waitForTimeout(600)
-        await page.evaluate(() => window.scrollTo(0, 0))
-        await page.screenshot({ path: shot(scheme === 'light' ? 'today-phone' : 'today-phone-dark'), fullPage: true })
+        // A fixed tab bar would land mid-page in a full-page capture, so this is the screen as a phone shows it.
+        await page
+          .getByRole('heading', { name: 'Your tasks' })
+          .evaluate((heading) => window.scrollTo(0, heading.getBoundingClientRect().top + window.scrollY - 96))
+        await page.screenshot({ path: shot(scheme === 'light' ? 'today-phone' : 'today-phone-dark') })
       })
     }
   })
