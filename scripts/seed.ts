@@ -1,0 +1,103 @@
+/**
+ * Loads a fixture into the local D1 database.
+ *
+ *   npm run seed -- --fixture demo
+ *   npm run seed -- --fixture demo --persist-to .wrangler/e2e
+ *
+ * Seeding is repeatable. Every row has a fixed id and is written with an
+ * upsert, so a second run changes nothing.
+ */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { demo } from './fixtures/demo.ts'
+import type { Fixture } from './fixtures/types.ts'
+import { flag, wrangler } from './lib/run.ts'
+
+const fixtures: Record<string, Fixture> = { demo }
+
+type Value = string | number | null
+
+function literal(value: Value): string {
+  if (value === null) return 'NULL'
+  if (typeof value === 'number') return String(value)
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+function upsert(table: string, key: string[], row: Record<string, Value>): string {
+  const columns = Object.keys(row)
+  const updates = columns.filter((column) => !key.includes(column)).map((column) => `${column} = excluded.${column}`)
+  const conflict = updates.length > 0 ? `DO UPDATE SET ${updates.join(', ')}` : 'DO NOTHING'
+  return `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map((column) => literal(row[column] ?? null)).join(', ')}) ON CONFLICT (${key.join(', ')}) ${conflict};`
+}
+
+/** Each feature appends its own statements here, after the tables it depends on. */
+export function statements(fixture: Fixture): string[] {
+  const sql: string[] = []
+  const { business } = fixture
+
+  sql.push(
+    upsert('business', ['id'], {
+      id: 1,
+      name: business.name,
+      time_zone: business.timeZone,
+      week_start: business.weekStart,
+      pay_period: business.payPeriod,
+      pay_period_anchor: business.payPeriodAnchor,
+      modules: JSON.stringify(business.modules),
+    }),
+  )
+
+  fixture.locations.forEach((location, position) => {
+    sql.push(upsert('location', ['id'], { id: location.id, name: location.name, address: location.address, position }))
+    sql.push(`DELETE FROM location_hours WHERE location_id = ${literal(location.id)};`)
+    for (const hours of location.hours) {
+      sql.push(upsert('location_hours', ['location_id', 'weekday'], { location_id: location.id, ...hours }))
+    }
+  })
+
+  for (const person of fixture.people) {
+    sql.push(
+      upsert('person', ['id'], {
+        id: person.id,
+        email: person.email,
+        display_name: person.displayName,
+        role: person.role,
+        state: person.state,
+      }),
+    )
+  }
+
+  return sql
+}
+
+async function main() {
+  const name = flag('fixture') ?? 'demo'
+  const fixture = fixtures[name]
+  if (!fixture) {
+    console.error(`Unknown fixture "${name}". Choose one of: ${Object.keys(fixtures).join(', ')}`)
+    process.exit(1)
+  }
+
+  const folder = await mkdtemp(path.join(tmpdir(), 'backroom-seed-'))
+  const file = path.join(folder, 'seed.sql')
+  try {
+    await writeFile(file, statements(fixture).join('\n'))
+    const persistTo = flag('persist-to') ?? process.env.BACKROOM_STATE_DIR
+    const result = await wrangler(
+      ['d1', 'execute', 'DB', '--local', '--yes', '--file', file, ...(persistTo ? ['--persist-to', persistTo] : [])],
+      { echo: false },
+    )
+    if (result.code !== 0) {
+      console.error(result.output)
+      process.exit(result.code)
+    }
+    console.log(
+      `Seeded "${name}": ${fixture.business.name}, ${fixture.locations.length} locations, ${fixture.people.length} people.`,
+    )
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+if (import.meta.main) await main()
