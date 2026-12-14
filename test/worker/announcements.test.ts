@@ -104,6 +104,27 @@ describe('expiry', () => {
   })
 })
 
+describe('past posts', () => {
+  it('keep the newest when there are more than the list shows, whatever was pinned', async () => {
+    const ended = addDays(today(), -10)
+    const insert = (id: string, title: string, pinned: number, createdAt: string) =>
+      env.DB.prepare('INSERT INTO announcement (id, title, body, pinned, expires_on, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, title, 'Old news.', pinned, ended, createdAt)
+        .run()
+    await insert('past-pinned-oldest', 'Oldest, once pinned', 1, '2020-01-01T00:00:00.000Z')
+    for (let index = 0; index < 55; index++) {
+      await insert(`past-${index}`, `Past ${index}`, 0, `2021-01-01T00:00:${String(index).padStart(2, '0')}.000Z`)
+    }
+
+    const past = (await feed(manager)).past
+    expect(past).toHaveLength(50)
+    expect(past.map((item) => item.id)).not.toContain('past-pinned-oldest')
+    expect(past.map((item) => item.id)).toContain('past-54')
+    const times = past.map((item) => item.postedAt)
+    expect(times).toEqual(times.toSorted().toReversed())
+  })
+})
+
 describe('acknowledgement', () => {
   it('clears the post from the unread count for that person only', async () => {
     const id = await post({ title: 'Read me' })

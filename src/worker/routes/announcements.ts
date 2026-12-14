@@ -70,13 +70,16 @@ export const announcements = router()
       readers: isManager ? { read: row.read_count, of: everyone } : null,
     })
 
-    const response: AnnouncementsResponse = { current: [], past: [] }
-    for (const row of (feed?.results ?? []) as FeedRow[]) {
-      if (announcementIsLive(row.expires_on, today)) response.current.push(summary(row))
-      else if (response.past.length < PAST_SHOWN) response.past.push(summary(row))
+    const rows = (feed?.results ?? []) as FeedRow[]
+    // A past post's pin no longer matters, so past posts are ordered newest first before the list is cut.
+    const past = rows
+      .filter((row) => !announcementIsLive(row.expires_on, today))
+      .toSorted((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, PAST_SHOWN)
+    const response: AnnouncementsResponse = {
+      current: rows.filter((row) => announcementIsLive(row.expires_on, today)).map(summary),
+      past: past.map(summary),
     }
-    // A past post's pin no longer matters, so past posts read newest first.
-    response.past.sort((a, b) => b.postedAt.localeCompare(a.postedAt))
     return c.json(response)
   })
 
