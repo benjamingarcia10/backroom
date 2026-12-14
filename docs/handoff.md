@@ -77,3 +77,26 @@ Items for the operator, collected while the plan runs. Each phase adds a section
 - Two managers who copy last week into the same empty week in the same instant could both succeed and double the shifts. The second press is refused in every ordinary case, because the week is no longer empty.
 - A shift is stored once, on its start date. The team view does not repeat an overnight shift on the following day.
 - Dragging works with a mouse or a pen. On a touch laptop, a finger scrolls the page, and a shift moves through the editor.
+
+## B7. Hours
+
+### Things only you can do
+
+- **Open the CSV in your own spreadsheet.** The tests read the file byte for byte: a UTF-8 byte order mark, one row per shift, one total row per person, and totals equal to the page. They cannot open it in Excel, Numbers or Google Sheets. Export a period from the Hours page as a manager and check that names with accents look right and that the Hours column adds up to each Total row.
+- **Look at the hours page on a real phone.** The phone tests prove there is no sideways scroll and that each person's card opens to their shifts. They cannot judge how the cards feel under a thumb.
+
+### Choices made for you
+
+- **Hours come from published shifts only.** There is no timesheet and no approval step. When a manager edits or reassigns a shift, the hours change with it the next time the page loads. Draft weeks never count. A manager sees a note naming the draft weeks in the period that were left out, with a link to each. Staff never see drafts.
+- **A shift counts in the pay period of the day it starts.** A shift from 8 PM on the last day of a period to 3 AM the next morning counts wholly in the earlier period.
+- **Hours are real time worked.** A shift over a daylight saving night counts the hour the clocks add or remove, as the schedule's totals already do.
+- **The page shows hours two ways.** `19 h 30 min` for reading and `19.50` for payroll. The CSV uses the decimal, with two places. A person's total row comes from their minutes, so it can differ by 0.01 from the sum of the rounded rows above it when shifts have odd minutes (three 20-minute shifts are 0.33 each and 1.00 together).
+- **Staff see only their own hours, under the title "My hours".** They cannot export. Managers and owners see everyone, for one location or for all of them, and can export.
+- **The export has no grand total row.** One total row per person keeps a SUM over the Hours column from counting each person twice. A grand total would do the same.
+- **A cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe** in the CSV, so a name typed as a formula shows as text in a spreadsheet and never runs.
+
+### Known limits
+
+- `npm run perf -- hours` reads CPU time from the local runtime's process clock, as the week probe does, so it is an upper bound that moves with the machine's load. See the B7 report for the runs. Most of the route's own cost was turning each shift's clock times into real instants, about 3.4 ms for 200 shifts. Days with no daylight saving change now skip that step, which brings the arithmetic to about 0.05 ms for 200 shifts, measured in Node.
+- A period with more than 5,000 published shifts would be cut off at 5,000, the limit the schedule already puts on that read. A small business works far below it.
+- Clock in and clock out do not exist yet. When they arrive, the report reads actual times in place of scheduled ones in `hoursReport` in `src/worker/schedule/hours.ts`.

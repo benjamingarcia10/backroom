@@ -45,10 +45,10 @@ Read this before adding to the app. Each convention names the one place to add a
 - A date is an ISO string in the business time zone. A time of day is minutes from midnight. An end at or below the start means the next day.
 - `todayIn(timeZone)` is today for the business. `weekOf(date, weekStart)` is the week. `addDays`, `daysBetween` and `weekdayOf` do date arithmetic and never involve a time zone.
 - `zonedInstant(date, minutes, timeZone)` and `shiftInstants(...)` turn stored values into real instants. `zonedParts(instant, timeZone)` goes the other way. These handle the daylight saving days.
-- `spanMinutes` is a shift's length on the clock. `elapsedMinutes` is the time that really passes, which differs on a daylight saving night.
+- `spanMinutes` is a shift's length on the clock. `elapsedMinutes` is the time that really passes, which differs on a daylight saving night. It answers from the clock times on any day with no change of offset nearby, so it is cheap enough to call for hundreds of shifts.
 - Show values with `formatDate`, `formatDateRange`, `formatTime`, `formatTimeRange`, `formatInstant`, `formatDuration` and `weekdayName`.
 - A time input holds `HH:MM`. Convert with `parseTimeInput` and `toTimeInput`.
-- `src/shared/payPeriod.ts` has `payPeriodContaining(date, business)`.
+- `src/shared/payPeriod.ts` has `payPeriodContaining(date, business)`, and `payPeriodBefore` and `payPeriodAfter` to step from one period to the next. It is the only place with period rules. Do not add a second one.
 
 ## Record a change in the audit trail
 
@@ -69,6 +69,8 @@ Read this before adding to the app. Each convention names the one place to add a
 - A shift has a `version`. An edit sends back the version it read, and a save that names an old one answers 409 `stale`. A statement that names the version or state it expects may change nothing, so follow it with `auditIfChanged` from `src/worker/audit.ts`, or set `conditional: true` on the write in `commit`. Any statement placed after it can guard itself the same way, with `WHERE changes() > 0`.
 - Read the schedule with `src/worker/schedule/read.ts`. `loadWeek` answers one location's week in one round trip. `publishedShifts({ from, to, personId })` answers the shifts staff can see, at every location, and is the source for hours.
 - Hours are never stored. `shiftMinutes(shift, timeZone)` in `src/shared/schedule.ts` is the one function for the minutes a shift is worth, with `minutesByPerson`, `minutesByDay` and `totalMinutes` beside it. Worker code imports them from `src/worker/schedule/hours.ts`. The same file in `src/shared` has `shiftsOverlap`, `specialDayFor` and `isClosure`.
+- `publishedShiftsStatement` in `read.ts` is the same read as a statement, for a `db.batch` with others. Turn its rows into shifts with `toMyShift`.
+- A read by date range uses `shift_date_idx`. A read for one person uses `shift_person_date_idx`.
 - A week's id is `weekIdOf(locationId, weekStart)`. A week with no row is an empty draft, so a query must not assume the row exists. A week changes state only through `nextWeekState` in `src/worker/schedule/week.ts`.
 - On the client, `src/app/pages/Schedule/data.ts` has the queries and changes: `useWeek`, `useMyShifts`, `useWorkplace` and `useWeekMutations`. The changes show at once, are undone when the Worker refuses, and reach the Worker one at a time. Call them with `mutateAsync`, so a refusal reaches its `catch` even after the component that asked has gone.
 - `WeekGrid`, `DayList`, `ShiftEditor` and `MyShifts` live in the same folder. `shiftLabel` in `labels.ts` is the sentence a screen reader hears for a shift: person, day, times, hours. Use it wherever a shift is shown.
@@ -76,6 +78,17 @@ Read this before adding to the app. Each convention names the one place to add a
 - `formatTimeRangeShort` in `src/shared/time.ts` writes `9 AM – 1:30 PM` for a tight space. Keep the full times in the accessible name.
 - In browser tests, `e2e/support/schedule.ts` has `seedWeek`, `openWeek`, `startShift`, `gridCell`, `shift` and `total`, and a `WEEK` far from the demo's own weeks.
 - A fixture's `schedule` places weeks relative to the day it is seeded, so the demo always has a current week.
+
+## Hours
+
+- `hoursReport(db, query, timeZone)` in `src/worker/schedule/hours.ts` is the hours of one pay period: each person's published shifts with the minutes of each, their total, and the draft weeks it left out. `GET /api/hours` serves it and `GET /api/hours/export` serves it as CSV. Neither stores anything.
+- A shift counts in the period of its start date. Draft weeks never count.
+- Whether a viewer may see a person's hours is `canSeeHoursOf` in `src/shared/domain.ts`.
+- Show hours as `formatHours` from `src/app/pages/Schedule/labels.ts` for reading and `decimalHours` from `src/shared/schedule.ts` for payroll. The CSV uses `decimalHours` too, so the page and the file agree.
+- Write a CSV value with `csvCell` from `src/worker/schedule/hoursCsv.ts`. It quotes what needs quoting and stops a value from starting a spreadsheet formula.
+- A future clock in and clock out replaces scheduled times with actual ones inside `hoursReport`. Its callers and the page need not change.
+- The client's hours query sits under the `['schedule']` key, so every schedule change refetches it. In browser tests, `e2e/support/hours.ts` has `PERIOD`, `NEXT_PERIOD`, `openHours`, `personTotal`, `showShifts` and `minutesIn`.
+- `errorCode` in `test/worker/support.ts` reads only JSON bodies, so a route that answers a file, such as a CSV, passes `test/worker/roles.test.ts` like any other.
 
 ## Add a page
 
@@ -153,6 +166,6 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4334), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
