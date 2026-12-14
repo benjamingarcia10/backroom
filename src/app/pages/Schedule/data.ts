@@ -70,6 +70,21 @@ function inOrder(shifts: ShiftSummary[], week: ScheduleWeekResponse): ShiftSumma
 }
 
 /**
+ * The versions this browser's own saves have produced, keyed by the shift and
+ * the version each save was made against. A change made while an earlier one
+ * was still on its way names the version the earlier one started from, and
+ * this follows it forward. It never follows a version someone else made, so
+ * their change is not written over unseen.
+ */
+const ownChanges = new Map<string, number>()
+
+function versionToSend(id: string, version: number): number {
+  let current = version
+  for (let next = ownChanges.get(`${id}:${current}`); next !== undefined; next = ownChanges.get(`${id}:${current}`)) current = next
+  return current
+}
+
+/**
  * Changes to one location's week. Each shows on screen at once and is undone
  * if the server refuses it. They reach the server one at a time, in order, so
  * a second change to a shift always carries the version the first one made.
@@ -112,10 +127,11 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
   const update = useMutation({
     mutationKey,
     scope,
-    mutationFn: ({ id, version, fields }: { id: string; version: number; fields: ShiftFields }) => {
-      // An earlier change still in flight when this one was made has since raised the version.
-      const latest = read()?.shifts.find((shift) => shift.id === id)?.version
-      return api<ShiftSaved>(`/schedule/shifts/${id}`, { method: 'PUT', body: { version: Math.max(version, latest ?? 0), ...fields } })
+    mutationFn: async ({ id, version, fields }: { id: string; version: number; fields: ShiftFields }) => {
+      const sent = versionToSend(id, version)
+      const saved = await api<ShiftSaved>(`/schedule/shifts/${id}`, { method: 'PUT', body: { version: sent, ...fields } })
+      ownChanges.set(`${id}:${sent}`, saved.shift.version)
+      return saved
     },
     onMutate: ({ id, fields }) => begin((shifts) => shifts.map((shift) => (shift.id === id ? { ...shift, ...fields } : shift))),
     onSuccess: ({ shift }) => write((shifts) => shifts.map((existing) => (existing.id === shift.id ? shift : existing))),
@@ -126,10 +142,8 @@ export function useWeekMutations(locationId: string, weekStart: IsoDate) {
   const remove = useMutation({
     mutationKey,
     scope,
-    mutationFn: ({ id, version }: { id: string; version: number }) => {
-      const latest = read()?.shifts.find((shift) => shift.id === id)?.version
-      return api(`/schedule/shifts/${id}?version=${Math.max(version, latest ?? 0)}`, { method: 'DELETE' })
-    },
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      api(`/schedule/shifts/${id}?version=${versionToSend(id, version)}`, { method: 'DELETE' }),
     onMutate: ({ id }) => begin((shifts) => shifts.filter((shift) => shift.id !== id)),
     onError: undo,
     onSettled: settle,

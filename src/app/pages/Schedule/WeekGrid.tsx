@@ -181,7 +181,9 @@ export function WeekGrid({ week, days, today, timeZone, locationName, canEdit, o
           </tr>
         </tfoot>
       </table>
-      {people.length === 0 && <p className={styles.gridEmpty}>Nobody is on the team yet. Invite people to start a schedule.</p>}
+      {people.length === 0 && (
+        <p className={styles.gridEmpty}>{canEdit ? 'Nobody is on the team yet. Invite people to start a schedule.' : 'Nobody is scheduled this week.'}</p>
+      )}
     </section>
   )
 }

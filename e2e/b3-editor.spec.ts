@@ -145,6 +145,12 @@ test.describe('the shift editor', () => {
       await expect(theirs).toBeHidden()
       await context.close()
 
+      // Coming back to the tab refetches the week. The open editor must still answer for the version it was opened with.
+      const refetched = page.waitForResponse((response) => response.url().includes('/api/schedule/week') && response.url().includes(WEEK))
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+      await refetched
+      await expect(total(page, PEOPLE.teo.id)).toHaveText('7 h')
+
       await mine.getByLabel('Starts').fill('10:00')
       await mine.getByRole('button', { name: 'Save changes' }).click()
       const refusal = mine.getByRole('alert').filter({ hasText: 'Someone else changed this shift' })
