@@ -52,3 +52,11 @@ export function payPeriodContaining(date: IsoDate, setting: PayPeriodSetting): D
     }
   }
 }
+
+export function payPeriodAfter(period: DateRange, setting: PayPeriodSetting): DateRange {
+  return payPeriodContaining(addDays(period.end, 1), setting)
+}
+
+export function payPeriodBefore(period: DateRange, setting: PayPeriodSetting): DateRange {
+  return payPeriodContaining(addDays(period.start, -1), setting)
+}
