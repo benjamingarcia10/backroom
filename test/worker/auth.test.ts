@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_MODULES } from '../../src/shared/modules.ts'
-import { addPerson, auditActions, call, errorCode, migrate, signIn, SESSION_COOKIE } from './support.ts'
+import { addPerson, auditActions, call, errorCode, migrate, ORIGIN, signIn, SESSION_COOKIE } from './support.ts'
 
 const OWNER = 'owner@example.com'
 
@@ -36,7 +36,7 @@ describe('before setup', () => {
 
   it('signs the owner in, with a cookie a script cannot read and another site cannot send', async () => {
     const attempt = await signIn(OWNER)
-    expect(attempt.response.headers.get('location')).toBe('/')
+    expect(attempt.response.headers.get('location')).toBe(`${ORIGIN}/`)
     expect(attempt.tokenUrl).toBe('https://oauth2.googleapis.com/token')
     const header = attempt.response.headers.getSetCookie().find((value) => value.startsWith(SESSION_COOKIE))
     expect(header).toMatch(/HttpOnly/i)
@@ -198,21 +198,72 @@ describe('a sign-in that does not add up', () => {
     expect(response.headers.get('location')).toBe('/sign-in?error=expired')
   })
 
-  it('returns only to a path on this site', async () => {
-    expect((await signIn(OWNER, { returnTo: '/schedule?week=2026-12-14' })).response.headers.get('location')).toBe(
-      '/schedule?week=2026-12-14',
+  it('returns to the page that was asked for', async () => {
+    expect((await signIn(OWNER, { returnTo: '/schedule?week=2026-12-14#today' })).response.headers.get('location')).toBe(
+      `${ORIGIN}/schedule?week=2026-12-14#today`,
     )
+  })
+
+  it('sends a link that names another site to the home page', async () => {
     const elsewhere = ['//evil.example', 'https://evil.example', '/\\evil.example', '/\t/evil.example', '/\n/evil.example']
     for (const value of [...elsewhere, ' //evil.example']) {
-      expect((await signIn(OWNER, { returnTo: value })).response.headers.get('location'), value).toBe('/')
+      expect((await signIn(OWNER, { returnTo: value })).response.headers.get('location'), value).toBe(`${ORIGIN}/`)
     }
   })
 
-  it('returns only to a path on this site when the link percent-encodes a tab or newline', async () => {
-    for (const query of ['?return=/%09/evil.example', '?return=/%0A/evil.example', '?return=/%0D%0A/evil.example']) {
-      expect((await signIn(OWNER, { query })).response.headers.get('location'), query).toBe('/')
-    }
+  // Each value is read the way the browser reads a Location header: resolved against this site.
+  const tricky = [
+    '/.//evil.example',
+    '/..//evil.example',
+    '/a/..//evil.example',
+    '/%2e//evil.example',
+    '/%2E%2E//evil.example',
+    '/./\\evil.example',
+    '/.\\/evil.example',
+    '\\\\evil.example',
+    '/\\/evil.example',
+    '\t//evil.example',
+    '/\t/evil.example',
+    '//\tevil.example',
+    '/\r\n/evil.example',
+    '/./\n/evil.example',
+    '//evil.example/%2e%2e',
+    '///evil.example',
+    '//user:pass@evil.example',
+    '/@evil.example',
+    'https://user@backroom.test@evil.example',
+    'HTTPS://evil.example',
+    'hTTp://evil.example',
+    'https:evil.example',
+    'https:/\\evil.example',
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    'data:text/html,hi',
+    './/evil.example',
+    '..//evil.example',
+    '',
+  ]
+
+  it.each(tricky)('never leaves this site, whatever the link says: %j', async (value) => {
+    const location = (await signIn(OWNER, { query: `?return=${encodeURIComponent(value)}` })).response.headers.get('location')
+    expect(new URL(location ?? '', ORIGIN).origin).toBe(ORIGIN)
   })
+
+  it.each(['?return=/%09/evil.example', '?return=/%0A/evil.example', '?return=/%0D%0A/evil.example', '?return=/.//evil.example'])(
+    'never leaves this site when the raw link is %s',
+    async (query) => {
+      const location = (await signIn(OWNER, { query })).response.headers.get('location')
+      expect(new URL(location ?? '', ORIGIN).origin).toBe(ORIGIN)
+    },
+  )
+
+  it.each(['//evil.example', '/.//evil.example', 'https://evil.example'])(
+    'never leaves this site when the pending cookie itself says %s',
+    async (returnTo) => {
+      const location = (await signIn(OWNER, { pendingReturnTo: returnTo })).response.headers.get('location')
+      expect(new URL(location ?? '', ORIGIN).origin).toBe(ORIGIN)
+    },
+  )
 })
 
 describe('requests from another site', () => {

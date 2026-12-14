@@ -29,13 +29,14 @@ function callbackUrl(c: Context): string {
   return `${new URL(c.req.url).origin}/api/auth/google/callback`
 }
 
-/** Only a path on this site, so the sign-in link cannot be used to send someone elsewhere. */
-function safeReturnPath(c: Context, value: string | undefined): string {
-  if (!value) return '/'
-  // Parsed the way a browser reads Location, which drops tabs and newlines and turns a backslash into a slash.
+/**
+ * An absolute URL on this site, so the sign-in link cannot be used to send someone elsewhere.
+ * Absolute, because a relative path can normalize to `//host`, which a browser reads as another site.
+ */
+function safeReturnUrl(c: Context, value: string | undefined): string {
   const origin = new URL(c.req.url).origin
-  const url = URL.parse(value, origin)
-  return url?.origin === origin ? `${url.pathname}${url.search}${url.hash}` : '/'
+  const url = URL.parse(value ?? '/', origin)
+  return url?.origin === origin ? `${origin}${url.pathname}${url.search}${url.hash}` : `${origin}/`
 }
 
 function pendingCookieOptions(c: Context) {
@@ -89,7 +90,7 @@ export const auth = router()
   .get('/google/start', allow({ public: true }), async (c) => {
     const { url, pending } = await beginSignIn(c.env, callbackUrl(c))
     const value = base64Url(
-      new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnPath(c, c.req.query('return')) })),
+      new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnUrl(c, c.req.query('return')) })),
     )
     setCookie(c, PENDING_COOKIE, value, { ...pendingCookieOptions(c), maxAge: PENDING_SECONDS })
     return c.redirect(url, 302)
@@ -117,7 +118,7 @@ export const auth = router()
     const found = await personFor(c, result.email)
     if ('error' in found) return backToSignIn(c, found.error)
     await createSession(c, found.personId)
-    return c.redirect(pending.returnTo, 302)
+    return c.redirect(safeReturnUrl(c, pending.returnTo), 302)
   })
   .post('/sign-out', allow({ public: true }), async (c) => {
     await endSession(c)

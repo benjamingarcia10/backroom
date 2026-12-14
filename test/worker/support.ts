@@ -96,15 +96,27 @@ export interface SignInAttempt {
  */
 export async function signIn(
   email: string,
-  options: { claims?: IdTokenOverrides; tamperState?: boolean; returnTo?: string; query?: string } = {},
+  options: {
+    claims?: IdTokenOverrides
+    tamperState?: boolean
+    returnTo?: string
+    query?: string
+    /** Rewrites the return path inside the pending cookie, as a tampered or older cookie would carry it. */
+    pendingReturnTo?: string
+  } = {},
 ): Promise<SignInAttempt> {
   const query = options.query ?? (options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : '')
   const start = await call(`/api/auth/google/start${query}`)
   const authorize = new URL(start.headers.get('location') ?? '')
-  const pending = cookieFrom(start, 'backroom_signin')
+  const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  let pending = cookieFrom(start, 'backroom_signin')
+  if (pending && options.pendingReturnTo !== undefined) {
+    const [name, value = ''] = pending.split('=')
+    const decoded = JSON.parse(atob(value.replaceAll('-', '+').replaceAll('_', '/')))
+    pending = `${name}=${encode({ ...decoded, returnTo: options.pendingReturnTo })}`
+  }
 
   let tokenUrl: string | null = null
-  const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
   const claims = {
     iss: 'https://accounts.google.com',
     aud: authorize.searchParams.get('client_id'),
