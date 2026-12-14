@@ -495,3 +495,132 @@ test.describe('a log entry that is waiting to save', () => {
     expect(await stored()).toEqual([['5']])
   })
 })
+
+test.describe('a log entry that outlives the page it was typed on', () => {
+  test.use({
+    startFrom: 'demo',
+    viewer: 'staff',
+    allowedConsoleErrors: [/ERR_FAILED|ERR_INTERNET_DISCONNECTED|Failed to fetch|Failed to load resource/],
+  })
+  test.afterAll(() => resetDatabase('demo'))
+
+  const entries = '**/api/log/entries'
+  const stamps = '**/api/log/stamps'
+  const stored = () => sql(`SELECT value FROM log_entry WHERE field_id = '${CUSTOMERS}' AND date = '${TODAY}'`)
+  const countField = (page: Page) => shiftLog(page).getByRole('textbox', { name: 'Customers served' })
+  const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' })
+
+  /** Opens another page and returns to Today, online, so that the page's code is already loaded when the connection goes. */
+  async function visitElsewhere(page: Page) {
+    await sections(page).getByRole('link', { name: 'Schedule' }).click()
+    await expect(page).toHaveURL(/\/schedule/)
+    await sections(page).getByRole('link', { name: 'Today' }).click()
+    await expect(shiftLog(page)).toBeVisible()
+  }
+
+  test('a count waiting for a connection is still shown, and still waiting, after leaving Today and coming back', async ({ page, context }) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    await visitElsewhere(page)
+
+    await context.setOffline(true)
+    await countField(page).fill('42')
+    await countField(page).press('Tab')
+    await expect(customersNotSaved(page)).toContainText('Waiting for a connection')
+    await sections(page).getByRole('link', { name: 'Schedule' }).click()
+    await expect(page).toHaveURL(/\/schedule/)
+    await sections(page).getByRole('link', { name: 'Today' }).click()
+    await expect(countField(page)).toHaveValue('42')
+    await expect(customersNotSaved(page)).toContainText('Waiting for a connection')
+
+    await context.setOffline(false)
+    await expect(shiftLog(page).getByTestId('log-status')).toHaveText('Saved Customers served.')
+    await expect(customersNotSaved(page)).toHaveText('')
+    await expect(countField(page)).toHaveValue('42')
+    await expect.poll(stored).toEqual([['42']])
+    await page.reload()
+    await expect(countField(page)).toHaveValue('42')
+  })
+
+  test('a save that failed while the person was on another page shows as not saved on return, with a working retry', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    await logged('teo', CUSTOMERS, 5)
+    await page.goto('/')
+    await shellReady(page)
+    await visitElsewhere(page)
+    await expect(countField(page)).toHaveValue('5')
+
+    let fail: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (fail = resolve))
+    await page.route(entries, async (route) => {
+      await gate
+      await route.abort('failed')
+    })
+    await countField(page).fill('9')
+    await countField(page).press('Tab')
+    await sections(page).getByRole('link', { name: 'Schedule' }).click()
+    await expect(page).toHaveURL(/\/schedule/)
+    fail()
+    await sections(page).getByRole('link', { name: 'Today' }).click()
+    await expect(countField(page)).toHaveValue('9')
+    await expect(customersNotSaved(page)).toContainText('Not saved.')
+    expect(await stored()).toEqual([['5']])
+
+    await page.unroute(entries)
+    await customersNotSaved(page).getByRole('button', { name: 'Try saving Customers served again' }).click()
+    await expect(shiftLog(page).getByTestId('log-status')).toHaveText('Saved Customers served.')
+    await expect.poll(stored).toEqual([['9']])
+    await page.reload()
+    await expect(countField(page)).toHaveValue('9')
+  })
+
+  test('two time stamps that both failed are both sent again, and the message counts them', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    await page.goto('/')
+    await shellReady(page)
+    const times = shiftLog(page).getByTestId('log-times')
+    const add = times.getByRole('button', { name: 'Add the time now to Deliveries arrived' })
+    await page.route(stamps, (route) => route.abort('failed'))
+    await add.click()
+    await expect(times.getByTestId('log-save-state')).toContainText('Not saved.')
+    await page.waitForTimeout(20)
+    await add.click()
+    await expect(times.getByTestId('log-save-state')).toContainText('2 times are not saved.')
+    await expect(times.getByRole('listitem')).toHaveCount(0)
+
+    await page.unroute(stamps)
+    await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
+    await expect(times.getByRole('listitem')).toHaveCount(2)
+    await expect(times.getByTestId('log-save-state')).toHaveText('')
+    await page.reload()
+    await expect(shiftLog(page).getByTestId('log-times').getByRole('listitem')).toHaveCount(2)
+  })
+
+  test('a failed removal retried after a new time was added keeps the new time and removes the old one', async ({ page }) => {
+    await scheduleToday('teo', 0, 1439)
+    const first = new Date(Date.now() - 3_600_000).toISOString()
+    await logged('teo', DELIVERIES, [first])
+    await page.goto('/')
+    await shellReady(page)
+    const times = shiftLog(page).getByTestId('log-times')
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+
+    await page.route(entries, (route) => route.abort('failed'))
+    await times.getByRole('button', { name: /^Remove / }).click()
+    await expect(times.getByTestId('log-save-state')).toContainText('Not saved.')
+    await page.unroute(entries)
+
+    await times.getByRole('button', { name: 'Add the time now to Deliveries arrived' }).click()
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+    await times.getByRole('button', { name: 'Try saving Deliveries arrived again' }).click()
+    await expect(times.getByTestId('log-save-state')).toHaveText('')
+    await expect(times.getByRole('listitem')).toHaveCount(1)
+    const [[value]] = (await sql(`SELECT value FROM log_entry WHERE field_id = '${DELIVERIES}' AND date = '${TODAY}'`)) as [[string]]
+    const instants = JSON.parse(value) as string[]
+    expect(instants).toHaveLength(1)
+    expect(instants).not.toContain(first)
+    await page.reload()
+    await expect(shiftLog(page).getByTestId('log-times').getByRole('listitem')).toHaveCount(1)
+  })
+})
