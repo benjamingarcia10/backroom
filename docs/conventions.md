@@ -90,7 +90,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Write a CSV value with `csvCell` from `src/worker/schedule/hoursCsv.ts`. It quotes what needs quoting and stops a value from starting a spreadsheet formula.
 - A future clock in and clock out replaces scheduled times with actual ones inside `hoursReport`. Its callers and the page need not change.
 - The client's hours query sits under the `['schedule']` key, so every schedule change refetches it. In browser tests, `e2e/support/hours.ts` has `PERIOD`, `NEXT_PERIOD`, `openHours`, `personTotal`, `showShifts` and `minutesIn`.
-- `errorCode` in `test/worker/support.ts` reads only JSON bodies, so a route that answers a file, such as a CSV, passes `test/worker/roles.test.ts` like any other.
+- A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status, because every refusal is JSON.
 
 ## Add a page
 
