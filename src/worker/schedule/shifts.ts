@@ -243,7 +243,14 @@ export async function createShift(db: Database, actor: Actor, business: WeekSett
   return done({ ...created, version: 1 })
 }
 
-async function shiftWithWeek(db: Database, id: string) {
+/** A shift as stored, with the week it belongs to. */
+export interface ShiftInWeek {
+  before: ShiftRow
+  week: WeekRef
+  published: boolean
+}
+
+async function shiftWithWeek(db: Database, id: string): Promise<ShiftInWeek | null> {
   const row = await db
     .select({ shift, week: scheduleWeek })
     .from(shift)
@@ -263,8 +270,23 @@ export async function updateShift(
   linked?: LinkedChange,
 ): Promise<Outcome<ShiftSummary>> {
   const found = await shiftWithWeek(db, id)
-  if (!found) return GONE
+  return found ? updateShiftAsRead(db, actor, found, input, linked) : GONE
+}
+
+/**
+ * `updateShift` for a caller that has just read the shift and its week in a
+ * query of its own, which saves that read. The update still names the
+ * version it expects, so a read that is out of date changes nothing.
+ */
+export async function updateShiftAsRead(
+  db: Database,
+  actor: Actor,
+  found: ShiftInWeek,
+  input: ShiftUpdateInput,
+  linked?: LinkedChange,
+): Promise<Outcome<ShiftSummary>> {
   const { before, week, published } = found
+  const id = before.id
   if (before.version !== input.version) return STALE
 
   const offset = daysBetween(week.weekStart, input.date)
