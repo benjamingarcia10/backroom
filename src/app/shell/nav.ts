@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { roleAtLeast, type ModuleId, type Role } from '../../shared/domain.ts'
 import { unreadAnnouncements } from '../lib/unread.ts'
+import { tradeBadge } from '../pages/Trades/data.ts'
 
 export interface NavEntry {
   id: string
@@ -77,7 +78,8 @@ export const NAV: readonly NavEntry[] = [
     path: '/trades',
     minRole: 'staff',
     module: 'trades',
-    load: () => import('../pages/TradesPage.tsx'),
+    load: () => import('../pages/Trades/TradesPage.tsx'),
+    badge: { ...tradeBadge, describe: (count) => (count === 1 ? '1 waiting' : `${count} waiting`) },
   },
   {
     id: 'hours',
