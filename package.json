@@ -22,8 +22,7 @@
     "seed": "node scripts/seed.ts",
     "fake-google": "node scripts/fake-google.ts",
     "perf": "node scripts/perf.ts",
-    "predeploy": "npm run build",
-    "deploy": "npm run db:migrate && wrangler deploy",
+    "deploy": "node scripts/deploy.ts",
     "setup": "node scripts/setup.ts",
     "deploy-button": "node scripts/deploy-button.ts",
     "rehearse": "node scripts/rehearse.ts"

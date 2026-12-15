@@ -20,9 +20,19 @@
  * else stops the run. A key that is set is never replaced, so a second run
  * keeps everyone signed in and the Calendar connection working.
  *
+ * Before any change it prints the Cloudflare account and asks to go on. It
+ * refuses a Worker of the name that is some other app, and asks before using
+ * a database that exists with no Worker of its name; that question has no
+ * flag and is never asked of a build with nobody at a terminal.
+ *
  * Answers can come from flags instead of prompts: --owner-email,
  * --google-client-id, --google-client-secret, and --yes to update an
- * existing copy without asking.
+ * existing copy and use the account without asking.
+ *
+ *   npm run setup -- --name <name> --new-session-key
+ *
+ * replaces the copy's SESSION_KEY on purpose and binds its database to the
+ * new key, after the person types the copy's name.
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
@@ -31,6 +41,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { deploymentFingerprint, rebindStatement } from '../src/shared/fingerprint.ts'
+import { recordCopy } from './lib/copies.ts'
 import { flag, repoRoot, vite, wrangler, type RunResult } from './lib/run.ts'
 
 export const DEFAULT_NAME = 'backroom'
@@ -55,6 +67,12 @@ export interface SetupWorld {
   ask(question: string): Promise<string>
   writeSecretsFile(values: Record<string, string>): Promise<{ file: string; remove: () => Promise<void> }>
   randomKey(): string
+  /** False when nobody is at a terminal to answer, as in a build: every question that guards data then stops the run. */
+  interactive: boolean
+  /** CLOUDFLARE_ACCOUNT_ID, which picks the account when the sign-in reaches more than one. */
+  accountId: string | null
+  /** Notes in git-ignored local state that a copy with this name was set up from this clone, so `npm run deploy` can ask which. */
+  recordCopy(name: string): Promise<void>
   nodeMajor: number
   hasPackages: boolean
   log(line: string): void
@@ -64,8 +82,10 @@ export interface SetupOptions {
   dryRun: boolean
   /** From --name. Asked for when missing, except on a dry run. */
   name?: string
-  /** From --yes: update an existing copy without asking. */
+  /** From --yes: update an existing copy without asking. It never answers for adopting a database or for --new-session-key. */
   yes: boolean
+  /** From --new-session-key: make a new SESSION_KEY for an existing copy and bind its database to it. */
+  newSessionKey?: boolean
   answers: Partial<Record<string, string>>
 }
 
@@ -75,7 +95,7 @@ const STEPS = [
   'Check Node.js',
   'Check the packages are installed',
   'Choose the name of this copy',
-  'Check you are signed in to Cloudflare',
+  'Check which Cloudflare account you are signed in to',
   'Look for a Worker with this name, and the secrets it has',
   'Look for the database with this name',
   'Ask for what only you know',
@@ -114,6 +134,76 @@ function tail(output: string): string {
 
 const workerMissing = (output: string, name: string) => new RegExp(`Worker "${name}"[^\\n]* not found`).test(output) || /\b10007\b/.test(output)
 
+/** Asks a question that guards data. Only a yes goes on; with nobody at a terminal it stops, and no flag answers it. */
+async function askToGoOn(world: SetupWorld, question: string, stopped: string): Promise<void> {
+  if (!world.interactive) throw new Stop(`${stopped} (Setup asks this only of a person at a terminal.)`)
+  const answer = (await world.ask(question)).trim().toLowerCase()
+  if (answer !== 'y' && answer !== 'yes') throw new Stop(stopped)
+}
+
+/** Prints the account setup is about to change and, at a terminal, asks to go on. */
+async function confirmAccount(world: SetupWorld, options: SetupOptions, again: string): Promise<void> {
+  const whoami = await world.wrangler(['whoami', '--json'])
+  const user = parseJson<{ loggedIn?: boolean; accounts?: Array<{ id: string; name: string }> }>(whoami.output)
+  if (whoami.code !== 0 || !user?.loggedIn) throw new Stop(`Sign in to Cloudflare first with: npx wrangler login. Then run ${again} again.`)
+  const accounts = user.accounts ?? []
+  const account = accounts.length === 1 ? accounts[0] : accounts.find((each) => each.id === world.accountId)
+  if (!account) {
+    throw new Stop(
+      `Your Cloudflare sign-in reaches ${accounts.length} accounts: ${accounts.map((each) => `${each.name} (${each.id})`).join(', ')}. Set CLOUDFLARE_ACCOUNT_ID to the one this copy belongs in, then run ${again} again. Nothing was changed.`,
+    )
+  }
+  world.log(`   Cloudflare account: ${account.name} (${account.id})`)
+  if (world.interactive && !options.yes) await askToGoOn(world, 'Set up Backroom on this account? (y/N): ', 'Nothing was changed. Sign in to the account you mean with npx wrangler login, then run setup again.')
+}
+
+/** What a database that no Worker of the same name uses holds, in one sentence, with nothing from inside it. */
+async function databaseHolds(world: SetupWorld, name: string): Promise<string> {
+  const read = await world.wrangler(['d1', 'execute', name, '--remote', '--json', '--command', 'SELECT count(*) AS businesses FROM business'])
+  if (read.code === 0) {
+    const count = parseJson<Array<{ results?: Array<{ businesses?: number }> }>>(read.output)?.[0]?.results?.[0]?.businesses
+    if (count !== undefined) return count > 0 ? 'It holds a business that was set up already.' : 'It has Backroom tables but no business yet.'
+  }
+  if (/no such table/i.test(read.output)) return 'It holds no Backroom data.'
+  return 'Setup could not read whether it holds data.'
+}
+
+/**
+ * The one way to move a copy's database to a new key, on purpose: the person
+ * types the copy's name, then setup makes the key, binds the database to its
+ * fingerprint through Wrangler, and installs the key. A second deployment of
+ * any kind never does this; it only ever claims a database nobody holds.
+ */
+async function rotateSessionKey(world: SetupWorld, name: string, again: string): Promise<string> {
+  const listed = await world.wrangler(['secret', 'list', '--name', name, '--format', 'json'])
+  if (listed.code !== 0) throw new Stop(`Cloudflare did not list a Worker called ${name}, so there is no key to replace. Nothing was changed.${tail(listed.output)}`)
+  const list = await world.wrangler(['d1', 'list', '--json'])
+  const databases = parseJson<Array<{ name: string }>>(list.output)
+  if (list.code !== 0 || !Array.isArray(databases) || !databases.some((database) => database.name === name)) {
+    throw new Stop(`There is no database called ${name} on this account to bind to a new key. Nothing was changed.${tail(list.output)}`)
+  }
+  world.log(`   This makes a new SESSION_KEY for ${name} and binds its database to it. Everyone is signed out, every PIN and shared device stops working until set up again, and Google Calendar must be connected again.`)
+  if (!world.interactive) throw new Stop('A new SESSION_KEY is made only for a person at a terminal. Nothing was changed.')
+  const typed = (await world.ask(`Type the name of the copy, ${name}, to go on: `)).trim()
+  if (typed !== name) throw new Stop(`That was not ${name}. Nothing was changed.`)
+
+  const key = world.randomKey()
+  const bound = await world.wrangler(['d1', 'execute', name, '--remote', '--command', rebindStatement(await deploymentFingerprint(key))])
+  if (bound.code !== 0) throw new Stop(`The database did not take the new key. Nothing else was changed; ${name} still works with its old key. Run ${again} --new-session-key again.${tail(bound.output)}`)
+  const file = await world.writeSecretsFile({ SESSION_KEY: key })
+  let installed: RunResult
+  try {
+    installed = await world.wrangler(['secret', 'bulk', file.file, '--name', name])
+  } finally {
+    await file.remove()
+  }
+  if (installed.code !== 0) {
+    throw new Stop(`The database is bound to a new key, but the Worker did not take it, so ${name} refuses every request until it does. Run ${again} --new-session-key again now.${tail(installed.output)}`)
+  }
+  world.log(`   ${name} has a new SESSION_KEY and its database is bound to it. Sign in again; set PINs, shared devices and Calendar up again.`)
+  return ''
+}
+
 /** Runs the setup. Returns the deployed address, or null for a dry run. */
 export async function setup(world: SetupWorld, options: SetupOptions): Promise<string | null> {
   const step = (index: number, detail?: string) => world.log(`\n${index + 1}. ${STEPS[index]}${detail ? ` (${detail})` : ''}`)
@@ -128,9 +218,9 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
         `Needs Node.js ${MIN_NODE} or newer. This computer has ${world.nodeMajor}: ${world.nodeMajor >= MIN_NODE ? 'fine' : 'too old'}.`,
         `Needs npm ci to have run: ${world.hasPackages ? 'it has' : 'it has not'}.`,
         `Would use ${name}${options.name ? ', from --name' : `, or ask, with ${DEFAULT_NAME} if you press Enter`}. The Worker and its database are both called ${name}.`,
-        'Would run: wrangler whoami',
+        'Would run: wrangler whoami --json, print the account it will use, and ask to go on (--yes answers).',
         `Would run: wrangler secret list --name ${name}. A Worker that is not found has no secrets yet; any other failure stops the run before anything changes. If the Worker exists, would ask before updating it.`,
-        `Would run: wrangler d1 list --json`,
+        `Would run: wrangler d1 list --json. If a database called ${name} exists but no Worker does, would read whether it holds a business and ask before using it, with no as the default; --yes does not answer this.`,
         `Would ask for ${SECRETS.filter((secret) => !('random' in secret)).map((secret) => secret.name).join(', ')}, each only if the Worker does not have it.`,
         `Would make ${SECRETS.filter((secret) => 'random' in secret).map((secret) => secret.name).join(' and ')} from 32 random bytes each, only if the Worker does not have it. A key that is set is never replaced.`,
         `Would run: vite build, for the name ${name}`,
@@ -163,10 +253,9 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
     const again = `npm run setup -- --name ${name}`
 
     step(3)
-    const whoami = await world.wrangler(['whoami'])
-    if (whoami.code !== 0 || /not authenticated|not logged in/i.test(whoami.output)) {
-      throw new Stop(`Sign in to Cloudflare first with: npx wrangler login. Then run ${again} again.`)
-    }
+    await confirmAccount(world, options, again)
+
+    if (options.newSessionKey) return await rotateSessionKey(world, name, again)
 
     step(4)
     const listed = await world.wrangler(['secret', 'list', '--name', name, '--format', 'json'])
@@ -179,6 +268,11 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
       }
       workerExists = true
       existing = new Set(secrets.map((secret) => secret.name))
+      if (!SECRETS.some((secret) => existing.has(secret.name))) {
+        throw new Stop(
+          `A Worker called ${name} is on this account, but it has none of Backroom's settings, so it is some other app. Nothing was changed. Choose another name with npm run setup -- --name <another-name>.`,
+        )
+      }
       world.log(`   A Worker called ${name} is already on this account. Already set: ${existing.size === 0 ? 'nothing' : [...existing].join(', ')}. Those are kept as they are.`)
     } else if (workerMissing(listed.output, name)) {
       workerExists = false
@@ -202,11 +296,16 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
         `A Worker called ${name} exists, but there is no database called ${name}. It was probably made with the Deploy to Cloudflare button or under another database name, and setup will not point it at an empty database. Nothing was changed. Update that copy the way it was made, or choose another name with ${'npm run setup -- --name <another-name>'}.`,
       )
     }
-    world.log(databaseExists ? `   Found the database called ${name}; setup will use it and keep its data.` : `   There is no database called ${name} yet, so setup will make one.`)
+    if (databaseExists && !workerExists) {
+      const holds = await databaseHolds(world, name)
+      world.log(`   A database called ${name} is already on this account, but no Worker called ${name} is. ${holds}`)
+      world.log('   Using it gives the new copy whatever is in it. If another copy of Backroom uses it, the new copy will be refused and that copy is left as it is.')
+      await askToGoOn(world, `Use the database called ${name} for this copy? Type yes to use it (y/N): `, `Nothing was changed. To make a copy with a database of its own, run npm run setup -- --name <another-name>.`)
+    }
+    world.log(databaseExists ? `   Using the database called ${name}; its data stays.` : `   There is no database called ${name} yet, so setup will make one.`)
 
     if (workerExists && !options.yes) {
-      const answer = (await world.ask(`Update the copy called ${name} to this version? Its data, sign-ins and keys stay as they are. (y/N): `)).trim().toLowerCase()
-      if (answer !== 'y' && answer !== 'yes') throw new Stop(`Nothing was changed. To make a separate copy instead, run npm run setup -- --name <another-name>.`)
+      await askToGoOn(world, `Update the copy called ${name} to this version? Its data, sign-ins and keys stay as they are. (y/N): `, `Nothing was changed. To make a separate copy instead, run npm run setup -- --name <another-name>.`)
     }
 
     step(6)
@@ -272,6 +371,7 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
       throw new Stop(`The deploy did not finish. The database is ready and a copy that was already running is unchanged. Run ${again} again.${tail(deployed.output)}`)
     }
     const address = deployed.output.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0] ?? null
+    await world.recordCopy(name)
 
     step(12)
     const shown = address ?? 'YOUR-ADDRESS (shown in your Cloudflare dashboard under Workers)'
@@ -289,18 +389,21 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
   }
 }
 
+/** The Worker configuration the last build wrote, found through the redirect file `wrangler deploy` itself follows. */
+export async function builtConfig(): Promise<string | null> {
+  try {
+    const redirect = JSON.parse(await readFile(path.join(repoRoot, '.wrangler', 'deploy', 'config.json'), 'utf8')) as { configPath?: string }
+    return redirect.configPath ? path.resolve(repoRoot, '.wrangler', 'deploy', redirect.configPath) : null
+  } catch {
+    return null
+  }
+}
+
 export function realWorld(): SetupWorld {
   return {
     wrangler: (args) => wrangler(args, { echo: false }),
     build: (name) => vite(['build'], { env: { BACKROOM_NAME: name } }),
-    async builtConfig() {
-      try {
-        const redirect = JSON.parse(await readFile(path.join(repoRoot, '.wrangler', 'deploy', 'config.json'), 'utf8')) as { configPath?: string }
-        return redirect.configPath ? path.resolve(repoRoot, '.wrangler', 'deploy', redirect.configPath) : null
-      } catch {
-        return null
-      }
-    },
+    builtConfig,
     async ask(question) {
       const prompt = createInterface({ input: process.stdin, output: process.stdout })
       try {
@@ -328,6 +431,9 @@ export function realWorld(): SetupWorld {
       }
     },
     randomKey: () => randomBytes(32).toString('hex'),
+    interactive: Boolean(process.stdin.isTTY),
+    accountId: process.env.CLOUDFLARE_ACCOUNT_ID || null,
+    recordCopy: (name) => recordCopy(name),
     nodeMajor: Number(process.versions.node.split('.')[0]),
     hasPackages: existsSync(path.join(repoRoot, 'node_modules', 'wrangler', 'package.json')),
     log: (line) => console.log(line),
@@ -339,7 +445,7 @@ if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.res
   const answers = Object.fromEntries(SECRETS.flatMap((secret) => ('flag' in secret && flag(secret.flag) ? [[secret.flag, flag(secret.flag)]] : [])))
   const name = flag('name')
   try {
-    await setup(realWorld(), { dryRun: args.has('--dry-run'), yes: args.has('--yes'), answers, ...(name !== undefined ? { name } : {}) })
+    await setup(realWorld(), { dryRun: args.has('--dry-run'), yes: args.has('--yes'), newSessionKey: args.has('--new-session-key'), answers, ...(name !== undefined ? { name } : {}) })
   } catch (error) {
     if (!(error instanceof Stop)) console.error(error)
     process.exit(1)

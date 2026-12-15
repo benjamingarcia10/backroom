@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { buttonRepository, withRepositoryUrl } from '../../scripts/deploy-button.ts'
 import { repoRoot, runNode, type RunResult } from '../../scripts/lib/run.ts'
 import { deploymentName, setup, Stop, type SetupOptions, type SetupWorld } from '../../scripts/setup.ts'
+import { deploymentFingerprint, rebindStatement } from '../../src/shared/fingerprint.ts'
 
 const ok = (output = ''): RunResult => ({ code: 0, output })
 
@@ -17,17 +18,35 @@ interface Worker {
 
 interface Account {
   loggedIn: boolean
+  accounts?: Array<{ id: string; name: string }>
   databases: string[]
+  /** Businesses in each database, read by `d1 execute`; a database missing here has no Backroom tables. */
+  businesses?: Record<string, number>
+  /** The SQL each database was sent, in order. */
+  executed?: Record<string, string[]>
   workers: Record<string, Worker>
   /** Stands in for what `wrangler secret list` prints when Cloudflare cannot answer. */
   secretList?: RunResult
   migrations?: RunResult
 }
 
-const WRITES = ['d1 create', 'd1 migrations', 'deploy']
+const WRITES = ['d1 create', 'd1 migrations', 'deploy', 'secret bulk']
+const isWrite = (args: string[]) => WRITES.some((write) => args.join(' ').startsWith(write)) || (args[1] === 'execute' && !args.join(' ').includes('SELECT'))
 
-/** A stand-in for one Cloudflare account that records what setup asked of it. */
-function fakeWorld(account: Account, answers: string[] = []) {
+interface Person {
+  answers?: string[]
+  /** What the person answers when setup names the account. */
+  account?: string
+  interactive?: boolean
+  accountId?: string | null
+}
+
+/** A stand-in for one Cloudflare account, and the person at the terminal, that records what setup asked of them. */
+function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
+  const person: Person = Array.isArray(answersOrPerson) ? { answers: answersOrPerson } : answersOrPerson
+  const answers = [...(person.answers ?? [])]
+  const questions: string[] = []
+  const recorded: string[] = []
   const calls: string[][] = []
   const lines: string[] = []
   const built: string[] = []
@@ -38,7 +57,25 @@ function fakeWorld(account: Account, answers: string[] = []) {
     async wrangler(args) {
       calls.push(args)
       const command = args.slice(0, 2).join(' ')
-      if (command === 'whoami') return account.loggedIn ? ok('You are logged in with an OAuth Token') : { code: 1, output: 'You are not authenticated.' }
+      if (command === 'whoami --json') {
+        return account.loggedIn ? ok(JSON.stringify({ loggedIn: true, accounts: account.accounts ?? [{ id: 'acc-1', name: 'Example Shop' }] })) : { code: 1, output: '{"loggedIn": false}' }
+      }
+      if (command === 'd1 execute') {
+        const name = args[2] ?? ''
+        const sql = args[args.indexOf('--command') + 1] ?? ''
+        ;(account.executed ??= {})[name] = [...(account.executed[name] ?? []), sql]
+        if (sql.startsWith('SELECT')) {
+          const count = account.businesses?.[name]
+          return count === undefined ? { code: 1, output: '✘ [ERROR] no such table: business: SQLITE_ERROR' } : ok(JSON.stringify([{ results: [{ businesses: count }], success: true }]))
+        }
+        return ok('Executed')
+      }
+      if (command === 'secret bulk') {
+        const worker = account.workers[named(args)]
+        if (!worker) return { code: 1, output: 'Worker not found' }
+        Object.assign(worker.secrets, files[args[2] ?? ''])
+        return ok('Finished processing secrets')
+      }
       if (command === 'd1 list') return ok(JSON.stringify(account.databases.map((name) => ({ name, uuid: `id-${name}` }))))
       if (command === 'd1 create') {
         account.databases.push(args[2] ?? '')
@@ -69,6 +106,8 @@ function fakeWorld(account: Account, answers: string[] = []) {
       return ok('built')
     },
     ask: async (question) => {
+      questions.push(question)
+      if (question.startsWith('Set up Backroom on this account?')) return person.account ?? 'y'
       const answer = answers.shift()
       if (answer === undefined) throw new Error(`Asked with no answer left: ${question}`)
       return answer
@@ -80,12 +119,15 @@ function fakeWorld(account: Account, answers: string[] = []) {
     },
     builtConfig: async () => (built.length > 0 ? 'dist/backroom/wrangler.json' : null),
     randomKey: () => `random-${++keys}`,
+    interactive: person.interactive ?? true,
+    accountId: person.accountId ?? null,
+    recordCopy: async (name) => void recorded.push(name),
     nodeMajor: 24,
     hasPackages: true,
     log: (line) => lines.push(line),
   }
-  const writes = () => calls.filter((args) => WRITES.some((write) => args.join(' ').startsWith(write)))
-  return { world, calls, writes, lines, built, files: () => files, keysMade: () => keys }
+  const writes = () => calls.filter(isWrite)
+  return { world, calls, writes, lines, built, questions, recorded, files: () => files, keysMade: () => keys }
 }
 
 const newAccount = (): Account => ({ loggedIn: true, databases: [], workers: {} })
@@ -255,7 +297,85 @@ describe('npm run setup', () => {
     const { world, lines, calls } = fakeWorld(account)
     await expect(setup(world, run('backroom'))).rejects.toBeInstanceOf(Stop)
     expect(lines.at(-1)).toContain('npx wrangler login')
-    expect(calls).toEqual([['whoami']])
+    expect(calls).toEqual([['whoami', '--json']])
+  })
+
+  it('names the Cloudflare account before changing anything, and stops when the person says no', async () => {
+    const account = newAccount()
+    const { world, lines, writes, calls } = fakeWorld(account, { account: 'n' })
+    await expect(setup(world, run('backroom'))).rejects.toBeInstanceOf(Stop)
+    expect(lines).toContain('   Cloudflare account: Example Shop (acc-1)')
+    expect(writes()).toEqual([])
+    expect(calls).toEqual([['whoami', '--json']])
+  })
+
+  it('stops when the sign-in reaches several accounts and none is chosen, and uses CLOUDFLARE_ACCOUNT_ID when set', async () => {
+    const accounts = [
+      { id: 'acc-1', name: 'Example Shop' },
+      { id: 'acc-2', name: 'Example Bakery' },
+    ]
+    const unchosen = fakeWorld({ ...newAccount(), accounts })
+    await expect(setup(unchosen.world, run('backroom'))).rejects.toBeInstanceOf(Stop)
+    expect(unchosen.lines.at(-1)).toContain('Set CLOUDFLARE_ACCOUNT_ID')
+    const chosen = fakeWorld({ ...newAccount(), accounts }, { accountId: 'acc-2' })
+    await setup(chosen.world, run('backroom'))
+    expect(chosen.lines).toContain('   Cloudflare account: Example Bakery (acc-2)')
+  })
+
+  it('asks before using a database that exists with no Worker of its name, defaults to no, and --yes does not answer for it', async () => {
+    const account = { ...newAccount(), databases: ['backroom'], businesses: { backroom: 1 } }
+    const declined = fakeWorld(account, [''])
+    await expect(setup(declined.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(declined.questions.some((question) => question.startsWith('Use the database called backroom'))).toBe(true)
+    expect(declined.lines.join('\n')).toContain('It holds a business that was set up already.')
+    expect(declined.writes()).toEqual([])
+    expect(declined.keysMade()).toBe(0)
+
+    const accepted = fakeWorld(account, ['yes'])
+    await setup(accepted.world, run('backroom', { yes: true }))
+    expect(account.workers.backroom?.deploys).toBe(1)
+    expect(accepted.calls.some((args) => args[1] === 'create')).toBe(false)
+  })
+
+  it('stops without asking when nobody is at a terminal to say whether to use an existing database', async () => {
+    const account = { ...newAccount(), databases: ['backroom'] }
+    const { world, questions, writes, lines } = fakeWorld(account, { interactive: false })
+    await expect(setup(world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(questions).toEqual([])
+    expect(writes()).toEqual([])
+    expect(lines.join('\n')).toContain('It holds no Backroom data.')
+  })
+
+  it('refuses a Worker of the same name that has none of Backroom\'s settings, even with --yes', async () => {
+    const account = { ...newAccount(), databases: ['backroom'], workers: { backroom: { secrets: { API_TOKEN: 'x' }, deploys: 3 } } }
+    const { world, writes, lines } = fakeWorld(account)
+    await expect(setup(world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(writes()).toEqual([])
+    expect(lines.at(-1)).toContain('it is some other app')
+  })
+
+  it('notes each copy it deploys, for npm run deploy to ask about', async () => {
+    const { world, recorded } = fakeWorld(newAccount())
+    await setup(world, run('corner-shop'))
+    expect(recorded).toEqual(['corner-shop'])
+  })
+
+  it('binds the database to a new SESSION_KEY only after the copy\'s name is typed', async () => {
+    const account = await deployed('backroom')
+    const wrong = fakeWorld(account, ['backroom-rehearsal'])
+    await expect(setup(wrong.world, run('backroom', { newSessionKey: true, yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(wrong.writes()).toEqual([])
+
+    const unattended = fakeWorld(account, { interactive: false })
+    await expect(setup(unattended.world, run('backroom', { newSessionKey: true, yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(unattended.writes()).toEqual([])
+
+    const typed = fakeWorld(account, ['backroom'])
+    await setup(typed.world, run('backroom', { newSessionKey: true }))
+    expect(account.executed?.backroom?.at(-1)).toBe(rebindStatement(await deploymentFingerprint('random-1')))
+    expect(account.workers.backroom?.secrets.SESSION_KEY).toBe('random-1')
+    expect(typed.files()).toEqual({})
+    expect(typed.calls.some((args) => args[0] === 'deploy')).toBe(false)
   })
 
   it('deletes the temporary secrets file when interrupted with Ctrl+C', async () => {
