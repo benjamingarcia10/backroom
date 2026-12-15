@@ -21,7 +21,7 @@ export const MAX_IMPORT_ROWS = 5_000
 /** Rows per request, for the preview and the import alike. Keeps each request well inside the free plan's CPU and row-write limits. */
 export const IMPORT_CHUNK_ROWS = 40
 export const MAX_IMPORT_COLUMNS = 50
-const MAX_CELL = 500
+export const MAX_CELL = 500
 
 export const DEFAULT_MORNING_FROM = 7
 
@@ -85,7 +85,8 @@ export const importChunkSchema = z.object({
   rows: z
     .array(
       z.object({
-        line: z.number().int().min(2).max(MAX_IMPORT_ROWS + 1),
+        // Blank rows keep their numbers, so a line can sit past the row cap.
+        line: z.number().int().min(2).max(1_000_000),
         cells: z.array(z.string().max(MAX_CELL, 'A cell is too long.')).max(MAX_IMPORT_COLUMNS),
       }),
     )

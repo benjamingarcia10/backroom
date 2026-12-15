@@ -16,7 +16,9 @@ import {
   IMPORT_CHUNK_ROWS,
   importMappingSchema,
   isBlankRecord,
+  MAX_CELL,
   MAX_IMPORT_BYTES,
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
   morningRule,
   parseCsv,
@@ -128,6 +130,11 @@ export default function ImportPage() {
     }
     if (rows.length > MAX_IMPORT_ROWS) {
       setFileError(`That file has ${rows.length.toLocaleString()} rows. Import up to ${MAX_IMPORT_ROWS.toLocaleString()} at a time, such as one year per file.`)
+      return
+    }
+    const oversized = rows.find((row) => row.cells.length > MAX_IMPORT_COLUMNS || row.cells.some((cell) => cell.length > MAX_CELL))
+    if (oversized) {
+      setFileError(`Row ${oversized.line} has more than ${MAX_IMPORT_COLUMNS} columns or a cell over ${MAX_CELL} characters. Shorten it, or leave that column out of the file.`)
       return
     }
     setFile({ name: chosen.name, header, rows })
