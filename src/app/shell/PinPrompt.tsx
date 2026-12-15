@@ -15,9 +15,9 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 type Resolve = (person: ActingPerson | null) => void
 
 /**
- * The PIN prompt of a shared device. An action the Worker refuses for want of
- * a PIN opens it; the person taps their name and enters their PIN on the
- * keypad, and the action goes through under their name.
+ * The PIN prompt of a shared device. Only a person's own tap opens it, such as
+ * a tick while nobody is acting; they tap their name and enter their PIN on the
+ * keypad, and the tick goes through under their name.
  */
 export function PinPrompt() {
   const [open, setOpen] = useState(false)
@@ -111,7 +111,7 @@ function Keypad({ person, onBack, onDone }: { person: DevicePerson; onBack: () =
     }
     setBusy(true)
     try {
-      const { acting } = await api<UnlockResponse>('/device/unlock', { method: 'POST', body: { personId: person.personId, pin: digits } })
+      const { acting } = await api<UnlockResponse>('/device/unlock', { method: 'POST', body: { personId: person.personId, pin: digits }, actingAs: null })
       setActing(acting)
       onDone(acting)
     } catch (caught) {

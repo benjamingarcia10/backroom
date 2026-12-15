@@ -129,6 +129,6 @@ test.describe('the shift log on a shared tablet', () => {
 
     await page.clock.fastForward('01:05')
     await expect(page.getByTestId('device-bar')).toContainText('Tick something to enter your PIN')
-    await expect(page.getByTestId('device-lost')).toContainText(`1 change to ${PEOPLE.teo.name}’s shift log was not saved`)
+    await expect(page.getByTestId('device-lost')).toContainText(`1 change by ${PEOPLE.teo.name} was not saved`)
   })
 })

@@ -618,6 +618,8 @@ export interface ActingPerson {
   displayName: string
   /** When the PIN entry runs out unless something is done first. */
   until: string
+  /** When the turn ends whatever is done, TURN_MAX_MINUTES after the PIN was entered. `until` never passes it. */
+  turnEnds: string
 }
 
 /** Someone who may enter a PIN on a device: their name and nothing more. */

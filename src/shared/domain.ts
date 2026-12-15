@@ -189,6 +189,8 @@ export const PIN_LOCK_MINUTES = 15
 export const PIN_SETS_PER_HOUR = 5
 /** A PIN entry on a shared device lasts this long after the last thing done with it. */
 export const PIN_IDLE_SECONDS = 60
+/** A turn on a shared device ends this long after the PIN was entered, however busy the person keeps it. */
+export const TURN_MAX_MINUTES = 20
 /**
  * The person a shared device's page believes is acting when it sends a
  * request. The Worker refuses the request when someone else is acting by the

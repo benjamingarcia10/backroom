@@ -11,6 +11,8 @@ import { body } from '../validate.ts'
 
 const manager = allow({ role: 'manager', module: 'shared_devices' })
 const onDevice = allow({ deviceOnly: true, module: 'shared_devices' })
+/** Entering a PIN and ending a turn are no person's change, so they need not name the acting person. */
+const turnOnDevice = allow({ deviceOnly: true, module: 'shared_devices', nobodys: true })
 
 const refusal = (c: Context, { status, code, message, fields }: Refusal) => refuse(c, status, code, message, fields)
 
@@ -35,7 +37,7 @@ export const device = router()
     const response: DevicePeopleResponse = { people: await devicePeople(database(c.env), c.var.device, c.var.business.timeZone) }
     return c.json(response)
   })
-  .post('/unlock', onDevice, body(unlockSchema), async (c) => {
+  .post('/unlock', turnOnDevice, body(unlockSchema), async (c) => {
     const outcome = await unlockDevice(database(c.env), c.env, c.var.device, c.req.valid('json'), c.var.business.timeZone)
     if (!outcome.ok) return refusal(c, outcome.refusal)
     const response: UnlockResponse = { acting: outcome.value }
@@ -47,7 +49,7 @@ export const device = router()
     const response: StillActingResponse = { acting: actingPersonOf({ ...session, actingUntil: await keepActing(database(c.env), session) }) }
     return c.json(response)
   })
-  .post('/lock', onDevice, async (c) => {
+  .post('/lock', turnOnDevice, async (c) => {
     await lockDevice(database(c.env), c.var.device)
     return c.json({ ok: true })
   })

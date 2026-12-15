@@ -1,11 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { BootstrapResponse, DayResponse, DevicePeopleResponse, WorkplaceResponse } from '../../src/shared/api.ts'
+import { ACTING_HEADER } from '../../src/shared/domain.ts'
 import { MODULES } from '../../src/shared/modules.ts'
 import { api } from '../../src/worker/api.ts'
 import { declaredRoutes } from '../../src/worker/auth/guard.ts'
 import { addPerson, call, codeOf, errorCode, migrate, seedBusiness, SESSION_COOKIE, signIn } from './support.ts'
 import {
+  actingUntil,
   addLocations,
   DEVICE_COOKIE,
   enrol,
@@ -42,24 +44,33 @@ const DEVICE_ROUTES = {
   'POST /api/log/stamps': 'act',
   'DELETE /api/log/stamps': 'act',
   'GET /api/device/people': 'device only',
-  'POST /api/device/unlock': 'device only',
+  'POST /api/device/unlock': 'device only, nobody’s action',
   'POST /api/device/active': 'device only',
-  'POST /api/device/lock': 'device only',
+  'POST /api/device/lock': 'device only, nobody’s action',
 } as const
 
 const routes = declaredRoutes(api)
 const key = (route: { method: string; path: string }) => `${route.method} ${route.path}`
+const declaredFor = (route: { method: string; path: string }) => DEVICE_ROUTES[key(route) as keyof typeof DEVICE_ROUTES]
+
+/** Every route through which a device changes something on someone’s behalf: each must name that person. */
+const deviceWrites = routes.filter((route) => {
+  const declared = declaredFor(route)
+  return declared && declared !== 'device only, nobody’s action' && route.method !== 'GET'
+})
 
 let manager = ''
 let casey = { id: '', cookie: '' }
 let device = ''
 const CASEY_PIN = '5207'
 
-function request(route: { method: string; path: string }, cookie: string) {
+function request(route: { method: string; path: string }, cookie: string, headers?: Record<string, string>) {
   const path = route.path.replace(/:[A-Za-z]+/g, 'none')
   const sendsBody = !['GET', 'HEAD', 'DELETE'].includes(route.method)
-  return call(path, { method: route.method, cookie, body: sendsBody ? {} : undefined })
+  return call(path, { method: route.method, cookie, headers, body: sendsBody ? {} : undefined })
 }
+
+const as = (personId: string) => ({ [ACTING_HEADER]: personId })
 
 async function checklistItemToday(): Promise<string> {
   const owner = (await signIn('owner@example.com')).cookie ?? ''
@@ -91,9 +102,25 @@ describe('the route table for a shared device', () => {
   it('names exactly the routes listed above as open to a device', () => {
     const open = routes.filter((route) => route.access && ('deviceOnly' in route.access || ('device' in route.access && route.access.device)))
     const declared = Object.fromEntries(
-      open.map((route) => [key(route), route.access && 'deviceOnly' in route.access ? 'device only' : (route.access as { device: string }).device]),
+      open.map((route) => {
+        const access = route.access
+        if (access && 'deviceOnly' in access) return [key(route), access.nobodys ? 'device only, nobody’s action' : 'device only']
+        return [key(route), (access as { device: string }).device]
+      }),
     )
     expect(declared).toEqual(DEVICE_ROUTES)
+  })
+
+  it('reads with GET wherever a device only reads', () => {
+    for (const route of routes) if (declaredFor(route) === 'read') expect(route.method, key(route)).toBe('GET')
+    expect(deviceWrites.map(key).toSorted()).toEqual([
+      'DELETE /api/log/stamps',
+      'POST /api/device/active',
+      'POST /api/log/stamps',
+      'PUT /api/log/entries',
+      'PUT /api/tasks/:id',
+      'PUT /api/tasks/checklist-items/:id',
+    ])
   })
 
   it.each(routes.filter((route) => route.access && !('public' in route.access)).map((route) => [key(route), route] as const))(
@@ -101,16 +128,42 @@ describe('the route table for a shared device', () => {
     async (name, route) => {
       const response = await request(route, device)
       const code = await codeOf(response)
-      const declared = DEVICE_ROUTES[name as keyof typeof DEVICE_ROUTES]
+      const declared = declaredFor(route)
       if (!declared) {
         expect(response.status, name).toBe(403)
         expect(code, name).toBe('device_forbidden')
+      } else if (deviceWrites.includes(route)) {
+        expect(response.status, name).toBe(400)
+        expect(code, name).toBe('acting_required')
       } else if (declared === 'act') {
         expect(response.status, name).toBe(403)
         expect(code, name).toBe('pin_required')
       } else {
         expect([401, 403], `${name} answered ${response.status} ${code}`).not.toContain(response.status)
       }
+    },
+  )
+
+  it.each(deviceWrites.map((route) => [key(route), route] as const))(
+    '%s refuses a device change that does not name the acting person, or names someone else',
+    async (name, route) => {
+      const other = await addPerson(`other-${route.method}-${route.path.replaceAll('/', '-')}@example.com`, 'staff')
+      await unlocked(device, casey.id, CASEY_PIN)
+      const until = await actingUntil()
+
+      const unnamed = await request(route, device)
+      expect(unnamed.status, name).toBe(400)
+      expect(await errorCode(unnamed), name).toBe('acting_required')
+      const misnamed = await request(route, device, as(other))
+      expect(misnamed.status, name).toBe(409)
+      expect(await errorCode(misnamed), name).toBe('acting_changed')
+      expect(await actingUntil(), `${name} kept the turn alive for a refused request`).toBe(until)
+
+      const named = await request(route, device, as(casey.id))
+      const code = await codeOf(named)
+      expect(named.status, name).not.toBe(401)
+      expect(['acting_required', 'acting_changed', 'pin_required', 'device_forbidden', 'forbidden'], `${name} answered ${named.status} ${code}`).not.toContain(code)
+      await call('/api/device/lock', { method: 'POST', cookie: device })
     },
   )
 
@@ -134,8 +187,8 @@ describe('the route table for a shared device', () => {
     await unlocked(device, casey.id, CASEY_PIN)
     for (const route of routes) {
       if (!route.access || 'public' in route.access) continue
-      const response = await request(route, device)
-      const declared = DEVICE_ROUTES[key(route) as keyof typeof DEVICE_ROUTES]
+      const response = await request(route, device, as(casey.id))
+      const declared = declaredFor(route)
       if (declared) expect([401, 403], key(route)).not.toContain(response.status)
       else expect(await errorCode(response), key(route)).toBe('device_forbidden')
     }
@@ -256,12 +309,12 @@ describe('ticking on a device', () => {
 
   it('asks for a PIN, then records the tick under that person and the device', async () => {
     await call('/api/device/lock', { method: 'POST', cookie: device })
-    const before = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, body: { done: true } })
+    const before = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, headers: as(casey.id), body: { done: true } })
     expect(before.status).toBe(403)
     expect(await errorCode(before)).toBe('pin_required')
 
     await unlocked(device, casey.id, CASEY_PIN)
-    const ticked = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, body: { done: true } })
+    const ticked = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, headers: as(casey.id), body: { done: true } })
     expect(ticked.status).toBe(200)
     const row = await env.DB.prepare('SELECT done_by AS doneBy FROM checklist_run_item WHERE id = ?').bind(item).first<{ doneBy: string }>()
     expect(row?.doneBy).toBe(casey.id)
@@ -277,12 +330,12 @@ describe('ticking on a device', () => {
   it('asks again once the PIN entry has run out, and after Done', async () => {
     await unlocked(device, casey.id, CASEY_PIN)
     await env.DB.prepare("UPDATE device SET acting_until = '2000-01-01T00:00:00.000Z'").run()
-    const expired = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, body: { done: false } })
+    const expired = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, headers: as(casey.id), body: { done: false } })
     expect(await errorCode(expired)).toBe('pin_required')
 
     await unlocked(device, casey.id, CASEY_PIN)
     await call('/api/device/lock', { method: 'POST', cookie: device })
-    const locked = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, body: { done: false } })
+    const locked = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: device, headers: as(casey.id), body: { done: false } })
     expect(await errorCode(locked)).toBe('pin_required')
   })
 
@@ -299,7 +352,7 @@ describe('ticking on a device', () => {
       [`/api/tasks/checklist-items/${item}`, { done: true }],
       [`/api/tasks/${task.id}`, { done: true }],
     ] as const) {
-      const refused = await call(path, { method: 'PUT', cookie: device, body })
+      const refused = await call(path, { method: 'PUT', cookie: device, headers: as(lead.id), body })
       expect(refused.status, path).toBe(403)
       expect(await errorCode(refused), path).toBe('not_on_shift')
     }

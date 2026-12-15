@@ -12,7 +12,7 @@ import type {
 import type { LogFieldInput, LogFieldUpdateInput } from '../../../shared/schemas.ts'
 import type { IsoDate } from '../../../shared/time.ts'
 import { api, ApiRequestError } from '../../lib/api.ts'
-import { currentActing, watchActing } from '../../lib/pinGate.ts'
+import { keepsChangesFor } from '../../lib/pinGate.ts'
 import { createEntrySync, type EntrySync, type LogOp, type LogSlot } from './entrySync.ts'
 
 const LOG = 'log'
@@ -101,51 +101,20 @@ function entrySync(queryClient: QueryClient) {
 
 /**
  * On a shared device the person changes without a reload. When a turn ends, nothing typed under that person may
- * stay on the page or be sent later under the next one, so the record is emptied and their log forgotten. A turn
- * ended with Done has already asked what to do about unsaved changes; one that ran out says what was lost.
+ * stay on the page or be sent later under the next one, so the record is emptied and their log forgotten.
  */
 function forgetEachTurn(queryClient: QueryClient, sync: EntrySync) {
-  let turn = currentActing()
-  watchActing((next) => {
-    const ended = turn
-    turn = next
-    if (!ended || ended.personId === next?.personId) return
+  keepsChangesFor((personId) => {
     const changes = sync.clear()
-    queryClient.removeQueries({ queryKey: logTodayKey(ended.personId) })
-    if (changes > 0) setLost({ name: ended.displayName, changes })
+    queryClient.removeQueries({ queryKey: logTodayKey(personId) })
+    return changes
   })
 }
 
-/** Changes a person on a shared device made and the Worker never accepted, because their turn ended first. */
-export interface LostChanges {
-  name: string
-  changes: number
-}
-
-let lost: LostChanges | null = null
-const lostListeners = new Set<() => void>()
-
-function setLost(next: LostChanges | null) {
-  lost = next
-  for (const listener of lostListeners) listener()
-}
-
-function subscribeLost(listener: () => void) {
-  lostListeners.add(listener)
-  return () => {
-    lostListeners.delete(listener)
-  }
-}
-
-/**
- * For the end of a turn on a shared device: how many log changes are not saved yet, a way to drop them, and what was
- * lost when a turn ran out with changes unsaved, until it is dismissed.
- */
+/** For the end of a turn on a shared device: how many log changes are not saved yet. */
 export function useLogTurn() {
   const sync = entrySync(useQueryClient())
-  const pending = useSyncExternalStore(sync.watch, sync.pending)
-  const lostChanges = useSyncExternalStore(subscribeLost, () => lost)
-  return { pending, discard: sync.clear, lost: lostChanges, dismissLost: () => setLost(null) }
+  return { pending: useSyncExternalStore(sync.watch, sync.pending) }
 }
 
 /** One log field's unsaved changes, and the page's record to add to them. */

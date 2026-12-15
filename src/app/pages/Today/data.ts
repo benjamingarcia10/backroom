@@ -11,7 +11,8 @@ import type {
 import type { ChecklistTemplateInput, RecurringTaskInput, TaskInput } from '../../../shared/schemas.ts'
 import type { IsoDate } from '../../../shared/time.ts'
 import { api, type ApiRequestError } from '../../lib/api.ts'
-import { itemKey, saveTick, taskKey } from './tickQueue.ts'
+import { claimChange, currentActing, setActing } from '../../lib/pinGate.ts'
+import { itemKey, saveTick, taskKey, type TickJob } from './tickQueue.ts'
 
 const TASKS = 'tasks'
 export const todayKey = [TASKS, 'today'] as const
@@ -62,8 +63,9 @@ async function store(queryClient: QueryClient, change: { item: ChecklistRunItemV
 }
 
 /**
- * Ticks and unticks. The tick shows at once from the tick queue, and the
- * server's answer replaces it in the cached days when it arrives.
+ * Ticks and unticks. A tick belongs to the person who tapped: on a shared device with nobody acting, the tap asks for
+ * a PIN first. The tick then shows at once from the tick queue, and the server's answer replaces it in the cached days
+ * when it arrives.
  */
 export function useTicks(onRefused: (error: ApiRequestError) => void) {
   const queryClient = useQueryClient()
@@ -71,22 +73,31 @@ export function useTicks(onRefused: (error: ApiRequestError) => void) {
     onRefused(error)
     void queryClient.invalidateQueries({ queryKey: [TASKS] })
   }
+  const tick = async (key: string, done: boolean, send: TickJob['send']) => {
+    const owner = await claimChange()
+    if (!owner) return
+    saveTick(key, done, owner, {
+      send,
+      onRefused: (error, retried) => {
+        if (error.code !== 'pin_required' || owner.actingAs === null) return refused(error)
+        // The Worker ended this turn before the page noticed, so the page ends it too.
+        if (currentActing()?.personId === owner.actingAs) setActing(null)
+        // Only the tap itself may ask for a PIN; whoever enters it owns the tick from then on.
+        if (retried) refused(error)
+        else void tick(key, done, send)
+      },
+    })
+  }
   return {
     tickItem: (id: string, done: boolean) =>
-      saveTick(itemKey(id), done, {
-        send: async (value) => {
-          const { item } = await api<ChecklistItemTicked>(`/tasks/checklist-items/${id}`, { method: 'PUT', body: { done: value } })
-          await store(queryClient, { item })
-        },
-        onRefused: refused,
+      void tick(itemKey(id), done, async (value, { actingAs }) => {
+        const { item } = await api<ChecklistItemTicked>(`/tasks/checklist-items/${id}`, { method: 'PUT', body: { done: value }, actingAs })
+        await store(queryClient, { item })
       }),
     completeTask: (id: string, done: boolean) =>
-      saveTick(taskKey(id), done, {
-        send: async (value) => {
-          const { task } = await api<TaskSaved>(`/tasks/${id}`, { method: 'PUT', body: { done: value } })
-          await store(queryClient, { task })
-        },
-        onRefused: refused,
+      void tick(taskKey(id), done, async (value, { actingAs }) => {
+        const { task } = await api<TaskSaved>(`/tasks/${id}`, { method: 'PUT', body: { done: value }, actingAs })
+        await store(queryClient, { task })
       }),
   }
 }

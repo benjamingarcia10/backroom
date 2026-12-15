@@ -1,7 +1,7 @@
 import type { ApiError } from '../../shared/api.ts'
 import type { Conflict } from '../../shared/conflicts.ts'
 import { ACTING_HEADER } from '../../shared/domain.ts'
-import { askForPin, currentActing, noteAction, onSharedDevice } from './pinGate.ts'
+import { currentActing, noteAction, onSharedDevice } from './pinGate.ts'
 
 export class ApiRequestError extends Error {
   readonly status: number
@@ -32,32 +32,32 @@ function isApiError(value: unknown): value is ApiError {
 type ApiInit = Omit<RequestInit, 'body'> & {
   body?: unknown
   /**
-   * On a shared device, the person this request belongs to. It is sent only while they are acting, the Worker
-   * refuses it once someone else is, and a refusal for want of a PIN does not ask for one: the next person's PIN
-   * must never send what the last person did.
+   * On a shared device, the person this request belongs to, from `claimChange` when they made the change, and sent
+   * in ACTING_HEADER. The Worker refuses a change that names nobody, or someone who is no longer acting. Null marks a
+   * change that is no person's, such as entering a PIN. On a person's own session it is not sent.
    */
-  actingAs?: string
+  actingAs?: string | null
 }
+
+const SAFE_METHODS = new Set(['GET', 'HEAD'])
 
 /**
  * Calls the JSON API under /api. Throws ApiRequestError on any non-2xx answer.
- * On a shared device, an action the Worker refuses for want of a PIN asks for
- * one and is sent once more, unless it belongs to a person by `actingAs`.
+ * No answer opens the PIN prompt: a request may be a retry the person who made
+ * it is no longer here for.
  */
 export async function api<T>(path: string, { actingAs, ...init }: ApiInit = {}): Promise<T> {
-  const owned = actingAs !== undefined && onSharedDevice()
-  if (owned && currentActing()?.personId !== actingAs) {
+  const changes = !SAFE_METHODS.has(init.method ?? 'GET')
+  const device = onSharedDevice()
+  if (device && changes && actingAs === undefined) throw new Error(`A change on a shared device names nobody: ${init.method} ${path}`)
+  const owner = device && typeof actingAs === 'string' ? actingAs : null
+  if (owner !== null && currentActing()?.personId !== owner) {
     throw new ApiRequestError(409, 'acting_changed', 'Someone else is using this device now, so this was not saved.')
   }
-  const request = owned ? { ...init, headers: { ...init.headers, [ACTING_HEADER]: actingAs } } : init
-  try {
-    const answer = await send<T>(path, request)
-    if (init.method && init.method !== 'GET') noteAction()
-    return answer
-  } catch (error) {
-    if (owned || !(error instanceof ApiRequestError) || error.code !== 'pin_required' || !(await askForPin())) throw error
-    return send<T>(path, request)
-  }
+  const request = owner !== null ? { ...init, headers: { ...init.headers, [ACTING_HEADER]: owner } } : init
+  const answer = await send<T>(path, request)
+  if (owner !== null && changes) noteAction(owner)
+  return answer
 }
 
 async function send<T>(path: string, init: Omit<RequestInit, 'body'> & { body?: unknown }): Promise<T> {

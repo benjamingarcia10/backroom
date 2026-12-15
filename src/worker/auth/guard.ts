@@ -19,7 +19,9 @@ import { readSession, type Principal } from './session.ts'
  * as every role. A route with no declaration is refused.
  *
  * A shared store device is refused every route that does not name it with
- * `device`, whoever has entered a PIN on it. `test/worker/device.test.ts`
+ * `device`, whoever has entered a PIN on it. Every request from a device that
+ * changes something must also name, in ACTING_HEADER, the person the page
+ * believes is acting, unless the route is `nobodys`. `test/worker/device.test.ts`
  * tries every route as a device.
  */
 export type Access =
@@ -40,8 +42,12 @@ export type Access =
        */
       device?: DeviceUse
     }
-  /** Only a shared device may call the route, such as to take a PIN. */
-  | { deviceOnly: true; module: 'shared_devices' }
+  /**
+   * Only a shared device may call the route, such as to take a PIN. `nobodys`
+   * marks a change that is no person's action, entering a PIN or ending a
+   * turn, so it need not name the acting person.
+   */
+  | { deviceOnly: true; module: 'shared_devices'; nobodys?: true }
 
 export type DeviceUse = 'read' | 'act'
 
@@ -71,7 +77,7 @@ export function allow<const A extends Access>(access: A): MiddlewareHandler<Gran
 }
 
 export interface Refusal {
-  status: 401 | 403 | 404 | 409
+  status: 400 | 401 | 403 | 404 | 409
   code: string
   message: string
 }
@@ -112,26 +118,44 @@ function personRefusal(access: Guarded, viewer: Viewer | null, business: Busines
   )
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** What a device's request says about itself: its method, and the person its page names in ACTING_HEADER, if any. */
+export interface DeviceRequest {
+  method: string
+  claimed: string | undefined
+}
+
 /**
  * The one place that decides what a shared device may do. A route that does
  * not name devices is refused before anything else is said about it.
+ *
+ * The person a change is recorded under comes only from the device's row. The
+ * header never chooses them; it lets the Worker refuse a change the page made
+ * for one person that arrives during someone else's turn, or after it ended.
  */
-export function deviceRefusal(access: Guarded, device: DeviceSession, business: Pick<BusinessRow, 'modules'>): Refusal | null {
-  if ('deviceOnly' in access) return null
-  if (!access.device) {
-    return { status: 403, code: 'device_forbidden', message: 'A shared device cannot open this. Use your own phone or computer.' }
+export function deviceRefusal(access: Guarded, device: DeviceSession, business: Pick<BusinessRow, 'modules'>, request: DeviceRequest): Refusal | null {
+  if (!('deviceOnly' in access)) {
+    if (!access.device) {
+      return { status: 403, code: 'device_forbidden', message: 'A shared device cannot open this. Use your own phone or computer.' }
+    }
+    if (access.module && !business.modules.includes(access.module)) {
+      return { status: 404, code: 'module_off', message: 'This part of the app is switched off.' }
+    }
+    if (!roleAtLeast(DEVICE_ROLE, access.role)) return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
   }
-  if (access.module && !business.modules.includes(access.module)) {
-    return { status: 404, code: 'module_off', message: 'This part of the app is switched off.' }
+  const nobodys = 'deviceOnly' in access && access.nobodys === true
+  if (!SAFE_METHODS.has(request.method) && request.claimed === undefined && !nobodys) {
+    return { status: 400, code: 'acting_required', message: 'This device did not say who this is for, so it was not saved.' }
   }
-  if (!roleAtLeast(DEVICE_ROLE, access.role)) return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
-  if (access.device === 'act' && !device.acting) {
+  if ('device' in access && access.device === 'act' && !device.acting) {
     return { status: 403, code: 'pin_required', message: 'Enter your PIN to do this.' }
+  }
+  if (request.claimed !== undefined && request.claimed !== device.acting?.personId) {
+    return { status: 409, code: 'acting_changed', message: 'Someone else is using this device now, so this was not saved.' }
   }
   return null
 }
-
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
  * The session cookie rides along on any request a browser sends here, so a
@@ -170,7 +194,7 @@ export const guard: Handler = async (c, next) => {
   const { principal, business } = await readSession(c)
   const refusal =
     principal?.kind === 'device' && business
-      ? deviceRefusal(access, principal.device, business)
+      ? deviceRefusal(access, principal.device, business, { method: c.req.method, claimed: c.req.header(ACTING_HEADER) })
       : personRefusal(access, principal?.kind === 'person' ? principal.viewer : null, business)
   if (refusal || !principal) return refuse(c, refusal?.status ?? 401, refusal?.code ?? 'signed_out', refusal?.message ?? '')
 
@@ -179,10 +203,6 @@ export const guard: Handler = async (c, next) => {
   if (principal.kind === 'person') {
     c.set('viewer', principal.viewer)
   } else {
-    const claimed = c.req.header(ACTING_HEADER)
-    if (claimed !== undefined && claimed !== principal.device.acting?.personId) {
-      return refuse(c, 409, 'acting_changed', 'Someone else is using this device now, so this was not saved.')
-    }
     // A read is not an action: a page refreshing on its own must not keep a person's PIN entry alive.
     if ('device' in access && access.device === 'act' && !SAFE_METHODS.has(c.req.method)) {
       principal.device.actingUntil = await keepActing(database(c.env), principal.device)

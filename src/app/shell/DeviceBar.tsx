@@ -1,12 +1,24 @@
 import { useEffect, useState } from 'react'
 import { Tablet, TriangleAlert, X } from 'lucide-react'
 import type { DeviceSummary } from '../../shared/api.ts'
+import { TURN_MAX_MINUTES } from '../../shared/domain.ts'
 import { api } from '../lib/api.ts'
-import { setActing, useActing } from '../lib/pinGate.ts'
+import { askForPin, dropChangesOf, setActing, useActing, useTurnEnded, type TurnEnded } from '../lib/pinGate.ts'
 import { useLogTurn } from '../pages/Log/data.ts'
+import { usePendingTicks } from '../pages/Today/tickQueue.ts'
 import { Button, Dialog, IconButton } from '../ui/index.ts'
 import { PinPrompt } from './PinPrompt.tsx'
 import styles from './DeviceBar.module.css'
+
+const changes = (count: number) => (count === 1 ? '1 change' : `${count} changes`)
+const wasOrWere = (count: number) => (count === 1 ? 'was' : 'were')
+
+/** What the person whose turn ended needs to know: what was not saved, and whether the turn reached its limit. */
+function endedMessage({ name, changes: count, capped }: TurnEnded): string {
+  if (!capped) return `${changes(count)} by ${name} ${wasOrWere(count)} not saved, because the turn ended first.`
+  const limit = `${name}’s turn reached its ${TURN_MAX_MINUTES} minute limit`
+  return count > 0 ? `${limit}, so ${changes(count)} ${wasOrWere(count)} not saved.` : `${limit}.`
+}
 
 /** Says this is the shop's shared device, and whose name the next action goes under until they tap Done. */
 export function DeviceBar({ device }: { device: DeviceSummary }) {
@@ -14,16 +26,19 @@ export function DeviceBar({ device }: { device: DeviceSummary }) {
   const [locking, setLocking] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const log = useLogTurn()
+  const ticks = usePendingTicks()
+  const turn = useTurnEnded()
+  const pending = log.pending + (acting ? [...ticks.values()].filter((tick) => tick.actingAs === acting.personId).length : 0)
 
   useEffect(() => setActing(device.acting), [device.acting])
 
   const done = async () => {
     setConfirming(false)
     // Told and chosen: the changes go now, so the end of the turn does not report them as lost.
-    log.discard()
+    if (acting) dropChangesOf(acting.personId)
     setLocking(true)
     try {
-      await api('/device/lock', { method: 'POST' })
+      await api('/device/lock', { method: 'POST', actingAs: null })
     } finally {
       setActing(null)
       setLocking(false)
@@ -44,7 +59,7 @@ export function DeviceBar({ device }: { device: DeviceSummary }) {
             <span>
               Working as <strong>{acting.displayName}</strong>
             </span>
-            <Button size="sm" variant="primary" loading={locking} onClick={() => (log.pending > 0 ? setConfirming(true) : void done())}>
+            <Button size="sm" variant="primary" loading={locking} onClick={() => (pending > 0 ? setConfirming(true) : void done())}>
               Done
             </Button>
           </>
@@ -52,24 +67,26 @@ export function DeviceBar({ device }: { device: DeviceSummary }) {
           <span className={styles.muted}>Tick something to enter your PIN.</span>
         )}
       </output>
-      {log.lost && (
+      {turn.ended && (
         <output className={styles.lost} data-testid="device-lost">
           <TriangleAlert aria-hidden="true" />
-          <span>
-            {log.lost.changes === 1 ? '1 change' : `${log.lost.changes} changes`} to {log.lost.name}’s shift log {log.lost.changes === 1 ? 'was' : 'were'} not
-            saved, because the turn ended first.
-          </span>
-          <IconButton label="Dismiss" onClick={log.dismissLost}>
+          <span>{endedMessage(turn.ended)}</span>
+          {turn.ended.capped && !acting && (
+            <Button size="sm" onClick={() => void askForPin().then((person) => person && turn.dismiss())}>
+              Enter PIN again
+            </Button>
+          )}
+          <IconButton label="Dismiss" onClick={turn.dismiss}>
             <X />
           </IconButton>
         </output>
       )}
       <PinPrompt />
       <Dialog
-        open={confirming && acting !== null && log.pending > 0}
+        open={confirming && acting !== null && pending > 0}
         onClose={() => setConfirming(false)}
-        title={log.pending === 1 ? '1 change is not saved yet' : `${log.pending} changes are not saved yet`}
-        description="Your shift log is still saving. If you finish now, what is not saved is lost."
+        title={`${changes(pending)} ${pending === 1 ? 'is' : 'are'} not saved yet`}
+        description="Some of what you did is still saving. If you finish now, what is not saved is lost."
         footer={
           <>
             <Button data-autofocus onClick={() => setConfirming(false)}>
@@ -81,7 +98,7 @@ export function DeviceBar({ device }: { device: DeviceSummary }) {
           </>
         }
       >
-        <p>Keep working to see each field save, or to try again where one could not.</p>
+        <p>Keep working to see each change save, or to try again where one could not.</p>
       </Dialog>
     </div>
   )

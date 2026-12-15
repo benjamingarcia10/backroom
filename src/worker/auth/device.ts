@@ -7,14 +7,22 @@
  * session on that browser ends. The device can read what the guard lets it
  * read (`allow({ device })`) and nothing else. To record an action, a person
  * picks their name and enters their PIN, which lasts PIN_IDLE_SECONDS after
- * the last action. A manager revokes the device from any other browser, and
+ * the last action and never past TURN_MAX_MINUTES after the PIN. A manager revokes the device from any other browser, and
  * its next request is signed out.
  */
 import { and, asc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { ActingPerson, DevicePerson, DeviceView, Viewer } from '../../shared/api.ts'
-import { DEVICE_PIN_MAX_FAILURES, DEVICE_PIN_WINDOW_MINUTES, PIN_IDLE_SECONDS, PIN_LOCK_MINUTES, PIN_MAX_FAILURES, type Role } from '../../shared/domain.ts'
+import {
+  DEVICE_PIN_MAX_FAILURES,
+  DEVICE_PIN_WINDOW_MINUTES,
+  PIN_IDLE_SECONDS,
+  PIN_LOCK_MINUTES,
+  PIN_MAX_FAILURES,
+  TURN_MAX_MINUTES,
+  type Role,
+} from '../../shared/domain.ts'
 import type { DeviceInput } from '../../shared/schemas.ts'
 import { addDays, todayIn } from '../../shared/time.ts'
 import { audit, auditIfChanged, auditWhen } from '../audit.ts'
@@ -38,9 +46,10 @@ export interface DeviceSession {
   name: string
   locationId: string
   locationName: string
-  /** Whoever entered their PIN within the last PIN_IDLE_SECONDS, and is still active. */
+  /** Whoever entered their PIN within the last PIN_IDLE_SECONDS and TURN_MAX_MINUTES, and is still active. */
   acting: Viewer | null
   actingUntil: string | null
+  turnEnds: string | null
 }
 
 /**
@@ -85,8 +94,10 @@ function expiry(now: Date): string {
   return new Date(now.getTime() + DEVICE_DAYS * DAY_MS).toISOString()
 }
 
-function actingEnds(now: Date): string {
-  return new Date(now.getTime() + PIN_IDLE_SECONDS * 1000).toISOString()
+/** When a PIN entry runs out if nothing more is done: PIN_IDLE_SECONDS from now, or the end of the turn if that is sooner. */
+function actingEnds(now: Date, turnEnds: string): string {
+  const idle = new Date(now.getTime() + PIN_IDLE_SECONDS * 1000).toISOString()
+  return idle < turnEnds ? idle : turnEnds
 }
 
 /**
@@ -104,6 +115,7 @@ export function deviceStatement(db: Database, hash: string, now: Date) {
       locationName: sql<string>`${location.name}`.as('location_name'),
       expiresAt: device.expiresAt,
       actingUntil: device.actingUntil,
+      turnEnds: device.actingTurnEnds,
       actingId: sql<string | null>`${person.id}`.as('acting_id'),
       actingEmail: person.email,
       actingName: person.displayName,
@@ -111,7 +123,10 @@ export function deviceStatement(db: Database, hash: string, now: Date) {
     })
     .from(device)
     .innerJoin(location, and(eq(location.id, device.locationId), isNull(location.archivedAt)))
-    .leftJoin(person, and(eq(person.id, device.actingPersonId), eq(person.state, 'active'), gt(device.actingUntil, at)))
+    .leftJoin(
+      person,
+      and(eq(person.id, device.actingPersonId), eq(person.state, 'active'), gt(device.actingUntil, at), gt(device.actingTurnEnds, at)),
+    )
     .where(and(eq(device.tokenHash, hash), isNull(device.revokedAt), gt(device.expiresAt, at)))
 }
 
@@ -134,12 +149,13 @@ export async function deviceSession<E extends WithEnv>(c: Context<E>, db: Databa
     locationName: row.locationName,
     acting,
     actingUntil: acting ? row.actingUntil : null,
+    turnEnds: acting ? row.turnEnds : null,
   }
 }
 
 export function actingPersonOf(session: DeviceSession): ActingPerson | null {
-  if (!session.acting || !session.actingUntil) return null
-  return { personId: session.acting.personId, displayName: session.acting.displayName, until: session.actingUntil }
+  if (!session.acting || !session.actingUntil || !session.turnEnds) return null
+  return { personId: session.acting.personId, displayName: session.acting.displayName, until: session.actingUntil, turnEnds: session.turnEnds }
 }
 
 /**
@@ -206,7 +222,7 @@ export async function revokeDevice(db: Database, manager: Viewer, id: string): P
   await db.batch([
     db
       .update(device)
-      .set({ revokedAt: new Date().toISOString(), tokenHash: null, actingPersonId: null, actingUntil: null })
+      .set({ revokedAt: new Date().toISOString(), tokenHash: null, actingPersonId: null, actingUntil: null, actingTurnEnds: null })
       .where(and(eq(device.id, id), isNull(device.revokedAt))),
     auditIfChanged(db, manager, { action: 'device.revoked', entity: 'device', entityId: id, detail: { name: found.name } }),
   ])
@@ -257,7 +273,7 @@ const DEVICE_LOCKED = refused(429, 'device_locked', `Too many wrong PINs on this
 
 /**
  * Checks a PIN on a device and, when it is right, records the person as
- * acting there for PIN_IDLE_SECONDS.
+ * acting there for PIN_IDLE_SECONDS, in a turn of TURN_MAX_MINUTES at most.
  *
  * Two counters hold back guessing. The person's counts wrong PINs since their
  * last right one, and only their own right PIN or the end of a lockout clears
@@ -287,7 +303,8 @@ export async function unlockDevice(
   const proof = right && stored?.hash ? stored.hash : ''
 
   const lockEnd = lockEnds(now)
-  const until = actingEnds(now)
+  const turnEnds = new Date(now.getTime() + TURN_MAX_MINUTES * 60_000).toISOString()
+  const until = actingEnds(now, turnEnds)
   const windowEnd = new Date(now.getTime() + DEVICE_PIN_WINDOW_MINUTES * 60_000).toISOString()
   const success = sql`EXISTS (SELECT 1 FROM ${person} WHERE ${and(eligible, notLocked(person, at), eq(person.pinHash, proof))})`
   const windowOpen = sql`(${device.pinWindowEnds} IS NOT NULL AND ${device.pinWindowEnds} > ${at})`
@@ -305,6 +322,7 @@ export async function unlockDevice(
         pinLockedUntil: sql`CASE WHEN NOT ${success} AND ${deviceBefore} + 1 >= ${DEVICE_PIN_MAX_FAILURES} THEN ${lockEnd} ELSE NULL END`,
         actingPersonId: sql`CASE WHEN ${success} THEN ${input.personId} ELSE ${device.actingPersonId} END`,
         actingUntil: sql`CASE WHEN ${success} THEN ${until} ELSE ${device.actingUntil} END`,
+        actingTurnEnds: sql`CASE WHEN ${success} THEN ${turnEnds} ELSE ${device.actingTurnEnds} END`,
       })
       .where(and(eq(device.id, session.id), notLocked(device, at)))
       .returning({ lockedUntil: device.pinLockedUntil, actingPersonId: device.actingPersonId, actingUntil: device.actingUntil }),
@@ -331,7 +349,7 @@ export async function unlockDevice(
   if (!counted) return DEVICE_LOCKED
   const tried = personTry[0]
   if (tried && counted.actingPersonId === input.personId && counted.actingUntil === until) {
-    return done({ personId: input.personId, displayName: tried.displayName, until })
+    return done({ personId: input.personId, displayName: tried.displayName, until, turnEnds })
   }
   if (tried?.lockedUntil === lockEnd) return PERSON_LOCKED
   if (counted.lockedUntil === lockEnd) return DEVICE_LOCKED
@@ -352,16 +370,16 @@ function deviceTookTry(id: string, lockEnd: string) {
 
 /** Ends the PIN entry at once, such as when the person taps Done. */
 export async function lockDevice(db: Database, session: Pick<DeviceSession, 'id'>): Promise<void> {
-  await db.update(device).set({ actingPersonId: null, actingUntil: null }).where(eq(device.id, session.id))
+  await db.update(device).set({ actingPersonId: null, actingUntil: null, actingTurnEnds: null }).where(eq(device.id, session.id))
 }
 
-/** Gives the acting person another PIN_IDLE_SECONDS, for an action they are taking now. */
+/** Gives the acting person another PIN_IDLE_SECONDS, for an action they are taking now, up to the end of their turn. */
 export async function keepActing(db: Database, session: DeviceSession, now = new Date()): Promise<string | null> {
-  if (!session.acting) return null
-  const until = actingEnds(now)
+  if (!session.acting || !session.turnEnds) return null
+  const until = actingEnds(now, session.turnEnds)
   await db
     .update(device)
     .set({ actingUntil: until })
-    .where(and(eq(device.id, session.id), eq(device.actingPersonId, session.acting.personId)))
+    .where(and(eq(device.id, session.id), eq(device.actingPersonId, session.acting.personId), eq(device.actingTurnEnds, session.turnEnds)))
   return until
 }

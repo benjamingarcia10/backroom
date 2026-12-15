@@ -69,6 +69,10 @@ export async function unlock(deviceCookie: string, personId: string, pin: string
   return call('/api/device/unlock', { method: 'POST', cookie: deviceCookie, body: { personId, pin } })
 }
 
+export async function actingUntil() {
+  return (await env.DB.prepare('SELECT acting_until AS until FROM device ORDER BY rowid LIMIT 1').first<{ until: string | null }>())?.until ?? null
+}
+
 export async function unlocked(deviceCookie: string, personId: string, pin: string): Promise<UnlockResponse> {
   const response = await unlock(deviceCookie, personId, pin)
   expect(response.status, JSON.stringify(await response.clone().json())).toBe(200)
