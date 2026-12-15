@@ -27,7 +27,7 @@ Both ways ask for the same five things. Three are yours; two are random and only
 | `SESSION_KEY` | A long random string that protects sign-in and PINs. The script makes it for you. |
 | `TOKEN_KEY` | A long random string that locks the stored Google Calendar permission. The script makes it for you. |
 
-For the button, make each random string with a password manager's generator (40 characters or more, letters and digits), or on a Mac or Linux with `openssl rand -hex 32`. Keep both somewhere safe. Changing `SESSION_KEY` later signs everyone out and stops every PIN; changing `TOKEN_KEY` means connecting Google Calendar again.
+For the button, make each random string with a password manager's generator (40 characters or more, letters and digits), or on a Mac or Linux with `openssl rand -hex 32`. Keep both somewhere safe. **Make new ones for every copy and never reuse them from another copy:** `SESSION_KEY` also marks a database as its copy's own, so two copies with the same key are treated as one and would share a database. Changing `SESSION_KEY` later signs everyone out, stops every PIN, and leaves the copy refusing its data until you follow **A new SESSION_KEY**, below; changing `TOKEN_KEY` means connecting Google Calendar again.
 
 ## Way 1: the Deploy to Cloudflare button
 

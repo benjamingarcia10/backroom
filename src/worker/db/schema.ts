@@ -417,6 +417,13 @@ export const device = sqliteTable('device', {
   pinLockedUntil: text('pin_locked_until'),
 })
 
+/** The fingerprint of the copy this database belongs to. One row at most; see `src/worker/deployment.ts`. */
+export const deployment = sqliteTable('deployment', {
+  id: integer('id').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  claimedAt: text('claimed_at').notNull().default(utcNow),
+})
+
 export const calendarAccount = sqliteTable('calendar_account', {
   id: integer('id').primaryKey(),
   email: text('email').notNull(),

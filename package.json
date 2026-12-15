@@ -39,10 +39,10 @@
         "description": "The OAuth client secret that belongs to the client ID above."
       },
       "SESSION_KEY": {
-        "description": "A long random string that protects sign-in and PINs. Make one of 40 characters or more with a password manager's generator, or run `openssl rand -hex 32`. Keep it safe: changing it later signs everyone out."
+        "description": "A long random string that protects sign-in and PINs and marks this copy's database as its own. Make a new one for every copy, 40 characters or more, with a password manager's generator or `openssl rand -hex 32`; never reuse one from another copy, because two copies with the same key are treated as one and share a database. Changing it later signs everyone out, stops every PIN and shared device, and leaves the copy refusing its own data until you run `npm run setup -- --name <this-copy-name> --new-session-key` (docs/deploy.md, A new SESSION_KEY)."
       },
       "TOKEN_KEY": {
-        "description": "A second long random string, different from the first, that locks the stored Google Calendar permission. Make it the same way. Changing it later means connecting Calendar again."
+        "description": "A second long random string, different from the first and new for every copy, that locks the stored Google Calendar permission. Make it the same way. Changing it later means connecting Calendar again."
       }
     }
   },

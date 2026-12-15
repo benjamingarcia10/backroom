@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { DATABASE_CLAIMED, deploymentFingerprint, rebindStatement } from '../../src/shared/fingerprint.ts'
+import { DATABASE_CLAIMED, deploymentFingerprint, MISSING_KEY, MISSING_KEY_MESSAGE, rebindStatement } from '../../src/shared/fingerprint.ts'
 import { api } from '../../src/worker/api.ts'
 import { runCronJobs } from '../../src/worker/cron.ts'
 import { ownsDatabase } from '../../src/worker/deployment.ts'
@@ -92,12 +92,31 @@ describe('the deployment fingerprint', () => {
     expect(() => rebindStatement("x'); DROP TABLE person; --")).toThrow()
   })
 
-  it('lets a copy with no SESSION_KEY use only a database nobody holds, and never claims for it', async () => {
-    const keyless = { DB: env.DB, SESSION_KEY: '' }
-    expect(await ownsDatabase(keyless)).toBe(false)
+  it('refuses a copy with no SESSION_KEY everything, says which secret is missing, and claims nothing', async () => {
     await env.DB.prepare('DELETE FROM deployment').run()
-    expect(await ownsDatabase(keyless)).toBe(true)
-    expect((await env.DB.prepare('SELECT count(*) AS n FROM deployment').first('n'))).toBe(0)
+    const keyless = { ...env, SESSION_KEY: '' }
+    useApp({ fetch: (request) => api.fetch(request, keyless) })
+    const response = await call('/api/health')
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: { code: MISSING_KEY, message: MISSING_KEY_MESSAGE } })
+    expect(MISSING_KEY_MESSAGE).toContain('SESSION_KEY')
+
+    await env.DB.prepare("INSERT INTO session (id, person_id, expires_at) VALUES ('keyless-expired', ?1, '2020-01-01T00:00:00.000Z')").bind(staff).run()
+    const before = await snapshot()
+    await runCronJobs(keyless, new Date(Date.UTC(2031, 5, 2, 14, 5)))
+    expect(await snapshot()).toEqual(before)
+    expect(before.deployment).toEqual([])
+  })
+
+  it('sends a refused browser page, such as a Google callback, to the app instead of showing the refusal as JSON', async () => {
+    asStranger()
+    for (const path of ['/api/auth/google/callback?code=x&state=y', '/api/calendar/callback?code=x&state=y']) {
+      const response = await call(path, { headers: { accept: 'text/html,application/xhtml+xml', 'sec-fetch-mode': 'navigate' } })
+      expect(response.status, path).toBe(302)
+      expect(response.headers.get('location')).toBe('/')
+    }
+    const fetched = await call('/api/bootstrap', { headers: { accept: 'application/json' } })
+    expect(fetched.status).toBe(409)
   })
 
   it('reads the database once per isolate for a key, and never again', async () => {

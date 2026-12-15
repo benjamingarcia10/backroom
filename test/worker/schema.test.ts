@@ -1,6 +1,8 @@
 import { applyD1Migrations } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { database } from '../../src/worker/db/client.ts'
+import { deployment } from '../../src/worker/db/schema.ts'
 
 async function tableNames(): Promise<string[]> {
   const { results } = await env.DB.prepare(
@@ -51,6 +53,7 @@ describe('migrations', () => {
         'calendar_link',
         'calendar_event',
         'sync_outbox',
+        'deployment',
       ]),
     )
   })
@@ -60,6 +63,15 @@ describe('migrations', () => {
     const before = await tableNames()
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
     expect(await tableNames()).toEqual(before)
+  })
+
+  it('hold one deployment row at most, which the Drizzle table reads', async () => {
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+    await env.DB.prepare('DELETE FROM deployment').run()
+    await env.DB.prepare("INSERT INTO deployment (id, fingerprint) VALUES (1, 'aa')").run()
+    await expect(env.DB.prepare("INSERT INTO deployment (id, fingerprint) VALUES (2, 'bb')").run()).rejects.toThrow()
+    const rows = await database(env).select().from(deployment)
+    expect(rows).toEqual([{ id: 1, fingerprint: 'aa', claimedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) }])
   })
 
   it('hold one business row at most', async () => {

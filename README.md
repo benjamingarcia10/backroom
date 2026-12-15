@@ -12,6 +12,8 @@ The button copies this repository into your GitHub account, creates the database
 
 A second copy on the same Cloudflare account needs a **new database name** on Cloudflare's setup page, not only a new Worker name. If the database keeps the name `backroom`, the new copy is joined to the first copy's database; Backroom then refuses the new copy, whose pages say "This database already belongs to another Backroom copy. Nothing was changed.", and the first copy carries on untouched.
 
+Make a new `SESSION_KEY` and `TOKEN_KEY` for every copy, and never reuse them from another copy: two copies with the same `SESSION_KEY` are treated as one copy and would share a database. Changing `SESSION_KEY` later is done only with `npm run setup -- --name <this-copy-name> --new-session-key`; see [docs/deploy.md](docs/deploy.md), "A new SESSION_KEY".
+
 | Secret | What it is |
 | --- | --- |
 | `OWNER_EMAIL` | The Google account email of the business owner. Only this account can run the first-time setup. |

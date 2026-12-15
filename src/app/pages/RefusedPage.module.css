@@ -1,0 +1,30 @@
+.page {
+  display: grid;
+  gap: var(--space-4);
+  max-inline-size: 44rem;
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.text,
+.guide {
+  margin: 0 0 var(--space-3);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.guide {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.command {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

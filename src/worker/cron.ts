@@ -1,6 +1,6 @@
 import { deleteExpiredSessions } from './auth/session.ts'
 import { drainOutbox } from './calendar/outbox.ts'
-import { ownsDatabase } from './deployment.ts'
+import { standing } from './deployment.ts'
 import { endTradesOnTick } from './schedule/trade.ts'
 import { prepareToday } from './tasks/day.ts'
 
@@ -32,8 +32,9 @@ const jobs: CronJob[] = [
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {
   // A copy bound to another copy's database must not write a row, least of all mark its calendar for a reconnect.
-  if (!(await ownsDatabase(env))) {
-    console.error(JSON.stringify({ message: 'cron skipped: this database belongs to another Backroom copy' }))
+  const result = await standing(env)
+  if (result !== 'owned') {
+    console.error(JSON.stringify({ message: result === 'claimed' ? 'cron skipped: this database belongs to another Backroom copy' : 'cron skipped: SESSION_KEY is not set' }))
     return
   }
   // From the scheduled time, not a count kept in memory, so a retried or skipped tick decides the same way.

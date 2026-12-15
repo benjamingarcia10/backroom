@@ -1,6 +1,10 @@
 /** The code and message every API request gets from a Worker whose key did not make its database's fingerprint. */
 export const DATABASE_CLAIMED = 'database_claimed'
 export const DATABASE_CLAIMED_MESSAGE = 'This database already belongs to another Backroom copy. Nothing was changed.'
+/** The code and message every API request gets from a Worker that has no SESSION_KEY secret. */
+export const MISSING_KEY = 'not_configured'
+export const MISSING_KEY_MESSAGE =
+  'This copy of Backroom is missing its SESSION_KEY secret, so it serves nothing yet. Add SESSION_KEY in the Cloudflare dashboard, under the Worker’s Settings, Variables and Secrets, or run npm run setup.'
 
 const encoder = new TextEncoder()
 

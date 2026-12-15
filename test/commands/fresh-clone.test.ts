@@ -1,5 +1,5 @@
 import { exec, execFile } from 'node:child_process'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -21,11 +21,13 @@ describe.skipIf(Boolean(process.env.CI))('a fresh clone of the last commit', () 
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
   })
 
-  it('reaches the sign-in page of a deployment nobody has set up, with npm ci, db:migrate:local and dev', async () => {
+  it('reaches the sign-in page of a deployment nobody has set up, with npm ci, .dev.vars, db:migrate:local and dev', async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'backroom-clone-'))
     await runFile('git', ['clone', '--quiet', '--no-hardlinks', repoRoot, folder])
 
     await run('npm ci --no-audit --no-fund', { cwd: folder })
+    // The documented first step for a local copy; without a SESSION_KEY the Worker serves nothing.
+    await copyFile(path.join(folder, '.dev.vars.example'), path.join(folder, '.dev.vars'))
 
     const migrate = await wrangler(['d1', 'migrations', 'apply', 'DB', '--local'], { cwd: folder })
     expect(migrate.code, migrate.output).toBe(0)
