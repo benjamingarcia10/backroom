@@ -199,12 +199,13 @@ Read this before adding to the app. Each convention names the one place to add a
 - The layout breakpoint is the literal 900px.
 - In `Dialog` and `Sheet`, mark the initial focus with `data-autofocus`. React `autoFocus` does not work there.
 - Fetch data with `api()` from `src/app/lib/api.ts` and TanStack Query.
-- `/dev/ui` shows every shared component. Add new shared components to it.
+- `/dev/ui` shows every shared component. Add new shared components to it. It exists in development and in the browser-test build (`--mode e2e`), never in a production build.
 - A list of rows goes in `<Card flush>` with `<List>` and `<ListRow>`. An on or off setting is a `<Switch>`.
 
 ## Add a migration
 
 - Add `migrations/000N_<name>.sql` and mirror it in `src/worker/db/schema.ts`.
+- Migrations are additive only: new tables, new indexes, and new columns that are nullable or have a default. Never drop, rename or rewrite a table or a column, because a copy's database may be migrated by a newer build before its Worker is updated, and the older Worker must keep working on it.
 - Each phase owns the migration number the plan gives it, so numbers can arrive out of order, such as 0009 before 0003. Wrangler and the tests apply whatever is missing in name order, and a gap is fine. Never renumber a migration another phase owns.
 - Tests apply every migration through `env.TEST_MIGRATIONS`. Storage is isolated per test file, not per test.
 
