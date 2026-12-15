@@ -108,13 +108,13 @@ test.describe('shell on a phone', () => {
     expect(title?.y, 'a short page still starts right under the top bar').toBeLessThan(120)
     await expect(page.getByRole('main').getByRole('link')).toHaveText([
       'Hours',
+      'Shift log',
       // Followed by the unread count, which the demo posts start with.
       /^Announcements/,
       'Handbook',
       'People',
-      'Settings',
-      'Shift log',
       'Devices',
+      'Settings',
     ])
 
     await page.getByRole('main').getByRole('link', { name: 'Handbook' }).tap()

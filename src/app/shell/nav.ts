@@ -93,6 +93,15 @@ export const NAV: readonly NavEntry[] = [
     load: () => import('../pages/Hours/HoursPage.tsx'),
   },
   {
+    id: 'log',
+    label: 'Shift log',
+    icon: NotebookPen,
+    path: '/log',
+    minRole: 'manager',
+    module: 'shift_log',
+    load: () => import('../pages/Log/LogPage.tsx'),
+  },
+  {
     id: 'announcements',
     label: 'Announcements',
     icon: Megaphone,
@@ -120,23 +129,6 @@ export const NAV: readonly NavEntry[] = [
     load: () => import('../pages/People/PeoplePage.tsx'),
   },
   {
-    id: 'settings',
-    label: 'Settings',
-    icon: Settings,
-    path: '/settings',
-    minRole: 'owner',
-    load: () => import('../pages/Settings/SettingsPage.tsx'),
-  },
-  {
-    id: 'log',
-    label: 'Shift log',
-    icon: NotebookPen,
-    path: '/log',
-    minRole: 'manager',
-    module: 'shift_log',
-    load: () => import('../pages/Log/LogPage.tsx'),
-  },
-  {
     id: 'devices',
     label: 'Devices',
     icon: Tablet,
@@ -144,6 +136,14 @@ export const NAV: readonly NavEntry[] = [
     minRole: 'manager',
     module: 'shared_devices',
     load: () => import('../pages/Settings/Devices.tsx'),
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: Settings,
+    path: '/settings',
+    minRole: 'owner',
+    load: () => import('../pages/Settings/SettingsPage.tsx'),
   },
 ]
 

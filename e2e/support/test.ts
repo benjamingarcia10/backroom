@@ -74,12 +74,12 @@ export const SECTIONS = [
   'Time off',
   'Trades',
   'Hours',
+  'Shift log',
   'Announcements',
   'Handbook',
   'People',
-  'Settings',
-  'Shift log',
   'Devices',
+  'Settings',
 ] as const
 
 export const DEMO_BUSINESS = 'Maple & Finch'
