@@ -4,13 +4,19 @@
  * free plan's 10 ms limit (8 ms is the budget the app aims for).
  *
  *   npm run rehearse -- https://backroom.your-name.workers.dev
- *   npm run rehearse -- <address> --session <cookie value>       also times the signed-in reads
- *   npm run rehearse -- <address> --session <value> --writes     also times a shift save (rehearsal deployments only)
- *   npm run rehearse -- <address> --watch 5                      prints the CPU time of everything you do in the app for 5 minutes
+ *   npm run rehearse -- <address> --worker <name>    the Worker to tail, when the address is not <name>.<you>.workers.dev
+ *   npm run rehearse -- <address> --watch 5          prints the CPU time of everything you do in the app for 5 minutes
+ *   npm run rehearse -- <address> --writes           with BACKROOM_SESSION set, also times a shift save (rehearsal copies only)
+ *
+ * BACKROOM_SESSION, an owner's session cookie value, also times the
+ * signed-in reads. It is read from the environment so it stays out of shell
+ * history; `--session <value>` works too, with a warning.
  *
  * It reads by default and changes nothing. `--writes` adds, edits and removes
- * one shift in a draft week in 2099, and runs only when the business name
- * contains "Rehearsal", so it can never touch a real business's schedule.
+ * one shift on 2099-12-30, and runs only when the business name contains
+ * "Rehearsal", so it can never touch a real business's schedule. Whatever
+ * happens, it then removes any shift it made and ends by listing what it
+ * made and whether each thing is gone, failing if anything is left.
  * CPU times come from `wrangler tail`, which needs `npx wrangler login`.
  */
 import { readdir } from 'node:fs/promises'
@@ -24,6 +30,8 @@ const SESSION_COOKIE = '__Host-backroom_session'
 const REHEARSAL = /rehearsal/i
 const SCHEDULED_WAIT_MS = 130_000
 const SETTLE_MS = 15_000
+const REHEARSAL_DATE = '2099-12-30'
+const REHEARSAL_NOTE = 'Backroom rehearsal check'
 
 export interface TailEvent {
   kind: 'request' | 'scheduled'
@@ -37,12 +45,14 @@ export interface TailEvent {
 
 export interface Tail {
   events: TailEvent[]
+  /** What the tail printed if it stopped before it was asked to, else null. */
+  failure(): string | null
   stop(): Promise<void>
 }
 
 export interface RehearseWorld {
   fetch(url: string, init?: RequestInit): Promise<Response>
-  startTail(): Promise<Tail>
+  startTail(worker: string): Promise<Tail>
   wait(ms: number): Promise<void>
   localMigrations(): Promise<number>
   log(line: string): void
@@ -50,6 +60,8 @@ export interface RehearseWorld {
 
 export interface RehearseOptions {
   url: string
+  /** The Worker to tail. Read from a workers.dev address when not given. */
+  worker: string | null
   session: string | null
   writes: boolean
   watchMinutes: number
@@ -66,6 +78,19 @@ interface Timed {
   label: string
   method: string
   path: string
+}
+
+interface ShiftRef {
+  id: string
+  personId: string
+  date: string
+  note: string | null
+  version: number
+}
+
+/** The Worker behind a `<name>.<subdomain>.workers.dev` address, or null for any other address. */
+export function workerFromAddress(url: string): string | null {
+  return new URL(url).hostname.match(/^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/)?.[1] ?? null
 }
 
 /** Splits the stream `wrangler tail --format json` prints into whole JSON objects, keeping any unfinished one for later. */
@@ -118,7 +143,7 @@ export function readTailItem(item: unknown): TailEvent | null {
 }
 
 export function verdict(cpuMs: number | null): string {
-  if (cpuMs === null) return 'not reported: read it in the dashboard under Workers, backroom, Metrics'
+  if (cpuMs === null) return 'not reported: read it in the dashboard under Workers, your Worker, Metrics'
   if (cpuMs <= CPU_BUDGET_MS) return `within the ${CPU_BUDGET_MS} ms budget`
   if (cpuMs <= CPU_LIMIT_MS) return `over the ${CPU_BUDGET_MS} ms budget, under the ${CPU_LIMIT_MS} ms limit`
   return `OVER the ${CPU_LIMIT_MS} ms limit`
@@ -165,8 +190,12 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
   const location = start.headers.get('location') ?? ''
   check('sign-in start', start.status >= 300 && start.status < 400 && location.startsWith('https://accounts.google.com/'), location ? `redirects to ${new URL(location).host}` : `answered ${start.status}`)
 
-  const tail = await world.startTail()
+  const worker = options.worker ?? workerFromAddress(base)
+  const tail = worker ? await world.startTail(worker) : null
+  if (!worker) check('cpu', false, `No CPU figures: ${base} is not a workers.dev address, so the Worker name cannot be read from it. Pass --worker <name>.`)
   const timed: Timed[] = [{ label: 'health', method: 'GET', path: '/api/health' }]
+  let wrote: { locationId: string; personId: string } | null = null
+  let leftBehind: ShiftRef[] = []
   try {
     await getJson('/api/health')
     if (options.session && boot.body?.viewer) {
@@ -191,38 +220,59 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
       if (options.writes) {
         if (!writesAllowed(boot.body.businessName ?? null)) {
           check('writes', false, `refused: the business is called "${boot.body.businessName}". Writes run only when its name contains "Rehearsal".`)
-        } else if (locationId) {
-          const shift = { locationId, personId: boot.body.viewer.personId, date: '2099-12-30', starts: 540, ends: 1020, note: 'Rehearsal', override: true }
-          const created = await getJson<{ shift: { id: string; version: number } }>('/api/schedule/shifts', true, { method: 'POST', body: JSON.stringify(shift) })
-          const id = created.body?.shift.id
-          timed.push({ label: 'shift save (new)', method: 'POST', path: '/api/schedule/shifts' })
-          if (id) {
+        } else if (!locationId) {
+          check('writes', false, 'refused: the business has no location to put a shift in')
+        } else {
+          const personId = boot.body.viewer.personId
+          const shift = { locationId, personId, date: REHEARSAL_DATE, starts: 540, ends: 1020, note: REHEARSAL_NOTE, override: true }
+          wrote = { locationId, personId }
+          try {
+            const created = await getJson<{ shift: ShiftRef }>('/api/schedule/shifts', true, { method: 'POST', body: JSON.stringify(shift) })
+            timed.push({ label: 'shift save (new)', method: 'POST', path: '/api/schedule/shifts' })
+            const saved = created.body?.shift
+            if (created.status !== 201 || !saved) throw new Error(`the add answered ${created.status}`)
             const { locationId: _unused, ...update } = shift
-            await getJson(`/api/schedule/shifts/${id}`, true, { method: 'PUT', body: JSON.stringify({ ...update, version: 1, ends: 1080 }) })
-            await getJson(`/api/schedule/shifts/${id}?version=2`, true, { method: 'DELETE' })
-            timed.push({ label: 'shift save (edit)', method: 'PUT', path: `/api/schedule/shifts/${id}` })
+            const edited = await getJson<{ shift: ShiftRef }>(`/api/schedule/shifts/${saved.id}`, true, { method: 'PUT', body: JSON.stringify({ ...update, version: saved.version, ends: 1080 }) })
+            timed.push({ label: 'shift save (edit)', method: 'PUT', path: `/api/schedule/shifts/${saved.id}` })
+            if (edited.status !== 200 || !edited.body) throw new Error(`the edit answered ${edited.status}`)
+            const removed = await getJson(`/api/schedule/shifts/${saved.id}?version=${edited.body.shift.version}`, true, { method: 'DELETE' })
+            if (removed.status !== 200) throw new Error(`the removal answered ${removed.status}`)
+            check('writes', true, `added, edited and removed a shift on ${REHEARSAL_DATE}`)
+          } catch (error) {
+            check('writes', false, error instanceof Error ? error.message : String(error))
           }
-          check('writes', created.status === 201, `a shift in 2099 was added, edited and removed (answered ${created.status})`)
         }
       }
     }
 
-    await world.wait(SETTLE_MS)
-    world.log('\nCPU time Cloudflare reported:')
-    let over = false
-    for (const route of timed) {
-      const seen = tail.events.filter((event) => event.kind === 'request' && event.method === route.method && event.path === route.path)
-      const worst = seen.reduce<number | null>((max, event) => (event.cpuMs === null ? max : Math.max(max ?? 0, event.cpuMs)), null)
-      if (worst !== null && worst > CPU_LIMIT_MS) over = true
-      world.log(`  ${route.label.padEnd(18)} ${seen.length === 0 ? 'no tail event seen' : `${worst ?? '?'} ms, ${verdict(worst)}`}`)
+    if (tail) {
+      await world.wait(SETTLE_MS)
+      world.log('\nCPU time Cloudflare reported:')
+      let over = false
+      for (const route of timed) {
+        const seen = tail.events.filter((event) => event.kind === 'request' && event.method === route.method && event.path === route.path)
+        const worst = seen.reduce<number | null>((max, event) => (event.cpuMs === null ? max : Math.max(max ?? 0, event.cpuMs)), null)
+        if (worst !== null && worst > CPU_LIMIT_MS) over = true
+        world.log(`  ${route.label.padEnd(18)} ${seen.length === 0 ? 'no CPU figure: the tail saw no request for it' : `${worst ?? '?'} ms, ${verdict(worst)}`}`)
+      }
+      if (over) check('cpu', false, `a route went over ${CPU_LIMIT_MS} ms`)
+      if (tail.events.length === 0) {
+        const failure = tail.failure()
+        check(
+          'cpu',
+          false,
+          failure
+            ? `No CPU figures. The tail of ${worker} stopped: ${failure.trim().split(/\r?\n/).at(-1)}`
+            : `No CPU figures: the tail of ${worker} saw no events. Check that ${worker} is the Worker behind ${base} (pass --worker <name> if not) and that npx wrangler whoami shows the account it is on.`,
+        )
+        if (failure) world.log(`The tail of ${worker} stopped: ${failure.trim()}`)
+      }
     }
-    if (over) check('cpu', false, `a route went over ${CPU_LIMIT_MS} ms`)
 
-    if (options.waitForCron) {
+    if (options.waitForCron && tail) {
       world.log('\nWaiting up to two minutes for the cron to run…')
-      const deadline = SCHEDULED_WAIT_MS
       let waited = 0
-      while (!tail.events.some((event) => event.kind === 'scheduled') && waited < deadline) {
+      while (!tail.events.some((event) => event.kind === 'scheduled') && waited < SCHEDULED_WAIT_MS) {
         await world.wait(5_000)
         waited += 5_000
       }
@@ -231,8 +281,10 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
       if (run?.cpuMs && run.cpuMs > CPU_LIMIT_MS) check('cron cpu', false, `${run.cpuMs} ms`)
     }
 
-    if (options.watchMinutes > 0) {
-      world.log(`\nWatching for ${options.watchMinutes} minutes. Save a shift, approve a trade, enter a PIN on the tablet, open Today and the log trend.`)
+    if (options.watchMinutes > 0 && tail) {
+      world.log(
+        `\nWatching for ${options.watchMinutes} minutes. Now, in the app: save a shift, approve a trade, enter a PIN on the tablet, open Today and the log trend, and import a schedule file (Settings, Schedule history).`,
+      )
       let shown = tail.events.length
       for (let elapsed = 0; elapsed < options.watchMinutes * 60_000; elapsed += 5_000) {
         await world.wait(5_000)
@@ -243,7 +295,15 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
       }
     }
   } finally {
-    await tail.stop()
+    await tail?.stop()
+    if (wrote) leftBehind = await removeRehearsalShifts(getJson, wrote.locationId, wrote.personId)
+  }
+
+  if (wrote) {
+    world.log('\nWhat this rehearsal made:')
+    world.log(leftBehind.length === 0 ? `- one shift on ${REHEARSAL_DATE}: removed` : `- one shift on ${REHEARSAL_DATE}: NOT removed (${leftBehind.map((each) => each.id).join(', ')}). Delete it in Schedule, week of ${REHEARSAL_DATE}.`)
+    world.log('- the draft week holding it: kept, empty. The app has no way to delete a week; staff never see a draft week, and the next rehearsal uses the same one.')
+    if (leftBehind.length > 0) check('left-behind', false, `${leftBehind.length} rehearsal shift still on ${REHEARSAL_DATE}`)
   }
 
   const failed = checks.filter((each) => !each.ok)
@@ -251,13 +311,37 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
   return failed.length === 0
 }
 
+/**
+ * Removes every rehearsal shift on the rehearsal date, read back from the
+ * deployment rather than remembered, so a run that failed half way, or an
+ * earlier one, is cleaned up too. Returns the ones still there.
+ */
+async function removeRehearsalShifts(
+  getJson: <Value>(route: string, write?: boolean, init?: RequestInit) => Promise<{ status: number; body: Value | null }>,
+  locationId: string,
+  personId: string,
+): Promise<ShiftRef[]> {
+  const ours = async () => {
+    const week = await getJson<{ shifts: ShiftRef[] }>(`/api/schedule/week?location=${locationId}&date=${REHEARSAL_DATE}`)
+    return week.status === 200 && week.body ? week.body.shifts.filter((shift) => shift.date === REHEARSAL_DATE && shift.personId === personId && shift.note === REHEARSAL_NOTE) : null
+  }
+  const found = await ours()
+  if (found === null) return [{ id: 'unknown: the week could not be read', personId, date: REHEARSAL_DATE, note: REHEARSAL_NOTE, version: 0 }]
+  for (const shift of found) await getJson(`/api/schedule/shifts/${shift.id}?version=${shift.version}`, true, { method: 'DELETE' })
+  if (found.length === 0) return []
+  return (await ours()) ?? found
+}
+
 function realWorld(): RehearseWorld {
   return {
     fetch: (url, init) => fetch(url, init),
-    async startTail() {
-      const child = spawnNode(binPath('wrangler'), ['tail', '--format', 'json'])
+    async startTail(worker) {
+      const child = spawnNode(binPath('wrangler'), ['tail', worker, '--format', 'json'])
       const events: TailEvent[] = []
       let buffer = ''
+      let printed = ''
+      let stopping = false
+      let failure: string | null = null
       child.stdout?.on('data', (chunk: Buffer) => {
         const { objects, rest } = splitJsonObjects(buffer + chunk.toString())
         buffer = rest
@@ -266,9 +350,22 @@ function realWorld(): RehearseWorld {
           if (event) events.push(event)
         }
       })
+      child.stderr?.on('data', (chunk: Buffer) => {
+        printed = (printed + chunk.toString()).slice(-2_000)
+      })
+      child.on('close', (code) => {
+        if (!stopping) failure = printed.trim() || `wrangler tail exited with code ${code}`
+      })
       // The tail needs a moment to connect before the first request is worth sending.
       await new Promise((resolve) => setTimeout(resolve, 8_000))
-      return { events, stop: () => stopTree(child) }
+      return {
+        events,
+        failure: () => failure,
+        stop: () => {
+          stopping = true
+          return stopTree(child)
+        },
+      }
     },
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     localMigrations: async () => (await readdir(path.join(repoRoot, 'migrations'))).filter((file) => file.endsWith('.sql')).length,
@@ -280,12 +377,17 @@ if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.res
   const args = process.argv.slice(2)
   const url = args.find((arg) => arg.startsWith('https://') || arg.startsWith('http://'))
   if (!url) {
-    console.error('Usage: npm run rehearse -- https://backroom.your-name.workers.dev [--session <cookie value>] [--writes] [--watch <minutes>] [--no-cron]')
+    console.error('Usage: npm run rehearse -- https://backroom.your-name.workers.dev [--worker <name>] [--writes] [--watch <minutes>] [--no-cron]\nSet BACKROOM_SESSION to an owner session cookie value to time the signed-in reads.')
     process.exit(2)
+  }
+  const sessionFlag = flag('session')
+  if (sessionFlag) {
+    console.warn('Warning: --session puts an owner sign-in in your shell history. Set BACKROOM_SESSION instead (docs/deploy.md shows how), and sign out of that browser session when you are done.\n')
   }
   const passed = await rehearse(realWorld(), {
     url,
-    session: flag('session') ?? process.env.BACKROOM_SESSION ?? null,
+    worker: flag('worker') ?? null,
+    session: process.env.BACKROOM_SESSION || sessionFlag || null,
     writes: args.includes('--writes'),
     watchMinutes: Number(flag('watch') ?? 0),
     waitForCron: !args.includes('--no-cron'),
