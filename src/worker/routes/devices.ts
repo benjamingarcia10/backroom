@@ -1,8 +1,8 @@
 import type { Context } from 'hono'
-import type { DevicePeopleResponse, DevicesResponse, UnlockResponse } from '../../shared/api.ts'
+import type { DevicePeopleResponse, DevicesResponse, StillActingResponse, UnlockResponse } from '../../shared/api.ts'
 import { deviceSchema, unlockSchema } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
-import { devicePeople, enrolDevice, listDevices, lockDevice, revokeDevice, unlockDevice } from '../auth/device.ts'
+import { actingPersonOf, devicePeople, enrolDevice, keepActing, listDevices, lockDevice, revokeDevice, unlockDevice } from '../auth/device.ts'
 import { allow } from '../auth/guard.ts'
 import { endSession } from '../auth/session.ts'
 import { database } from '../db/client.ts'
@@ -39,6 +39,12 @@ export const device = router()
     const outcome = await unlockDevice(database(c.env), c.env, c.var.device, c.req.valid('json'), c.var.business.timeZone)
     if (!outcome.ok) return refusal(c, outcome.refusal)
     const response: UnlockResponse = { acting: outcome.value }
+    return c.json(response)
+  })
+  /** The person is still at it, such as typing a long note, so their PIN entry lasts another PIN_IDLE_SECONDS. */
+  .post('/active', onDevice, async (c) => {
+    const session = c.var.device
+    const response: StillActingResponse = { acting: actingPersonOf({ ...session, actingUntil: await keepActing(database(c.env), session) }) }
     return c.json(response)
   })
   .post('/lock', onDevice, async (c) => {

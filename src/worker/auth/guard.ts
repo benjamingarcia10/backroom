@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { matchedRoutes } from 'hono/route'
 import type { Viewer } from '../../shared/api.ts'
-import { roleAtLeast, type Role } from '../../shared/domain.ts'
+import { ACTING_HEADER, roleAtLeast, type Role } from '../../shared/domain.ts'
 import type { ModuleId } from '../../shared/modules.ts'
 import { refuse, type AppEnv, type BusinessRow } from '../app.ts'
 import { database } from '../db/client.ts'
@@ -34,8 +34,9 @@ export type Access =
       beforeSetup?: true
       /**
        * A shared device may call the route too: `read` as it is, `act` only
-       * while a person's PIN entry lasts, which the call then extends. The
-       * route reads `c.var.principal`, because a device has no viewer.
+       * while a person's PIN entry lasts, which a call that changes something
+       * then extends. The route reads `c.var.principal`, because a device has
+       * no viewer.
        */
       device?: DeviceUse
     }
@@ -178,7 +179,12 @@ export const guard: Handler = async (c, next) => {
   if (principal.kind === 'person') {
     c.set('viewer', principal.viewer)
   } else {
-    if ('device' in access && access.device === 'act') {
+    const claimed = c.req.header(ACTING_HEADER)
+    if (claimed !== undefined && claimed !== principal.device.acting?.personId) {
+      return refuse(c, 409, 'acting_changed', 'Someone else is using this device now, so this was not saved.')
+    }
+    // A read is not an action: a page refreshing on its own must not keep a person's PIN entry alive.
+    if ('device' in access && access.device === 'act' && !SAFE_METHODS.has(c.req.method)) {
       principal.device.actingUntil = await keepActing(database(c.env), principal.device)
     }
     c.set('device', principal.device)

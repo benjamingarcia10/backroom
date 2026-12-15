@@ -22,11 +22,12 @@ export interface CallOptions {
   cookie?: string
   /** Set to null to send the request the way another site's page would, with no Origin. */
   origin?: string | null
+  headers?: Record<string, string>
 }
 
 export function call(path: string, options: CallOptions = {}): Promise<Response> {
   const { method = 'GET', body, cookie, origin = ORIGIN } = options
-  const headers = new Headers()
+  const headers = new Headers(options.headers)
   if (cookie) headers.set('cookie', cookie)
   if (origin) headers.set('origin', origin)
   if (body !== undefined) headers.set('content-type', 'application/json')

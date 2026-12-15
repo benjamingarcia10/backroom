@@ -1,11 +1,12 @@
 import { and, asc, between, eq, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
-import type { LogDayResponse, LogDayRow, LogEntryView, LogTodayResponse, LogTrendResponse, Viewer } from '../../shared/api.ts'
+import type { LogDayResponse, LogDayRow, LogEntryView, LogTodayResponse, LogTrendResponse } from '../../shared/api.ts'
 import { canEditLogOf, mayWorkOn, WORK_GRACE_MINUTES, workingDate } from '../../shared/domain.ts'
 import { MAX_LOG_TIMES, parseLogValue, REQUIRED_VALUE, TIMES_ONE_AT_A_TIME } from '../../shared/log.ts'
 import type { LogEntryInput, LogStampInput } from '../../shared/schemas.ts'
 import { addDays, formatDuration, todayIn, type IsoDate } from '../../shared/time.ts'
 import { auditIfChanged } from '../audit.ts'
+import type { Actor } from '../auth/acting.ts'
 import type { Database } from '../db/client.ts'
 import { location, logEntry, logField, person, scheduleWeek, shift } from '../db/schema.ts'
 import { done, mayWork, refused, type Clock, type Outcome } from '../tasks/outcome.ts'
@@ -14,7 +15,7 @@ import { fieldsQuery, fieldView } from './fields.ts'
 const NOT_ON_SHIFT = refused(
   403,
   'not_on_shift',
-  `Only people on shift here that day can fill in its log, until ${formatDuration(WORK_GRACE_MINUTES)} after their shift ends. A manager can fill it in for any day.`,
+  `Only people on shift here that day can fill in its log, until ${formatDuration(WORK_GRACE_MINUTES)} after their shift ends. A manager can fill it in for any day from their own phone or computer.`,
 )
 const NOT_YOURS = refused(403, 'not_yours', 'You can only fill in your own log. A manager can correct someone else’s.')
 const ARCHIVED = refused(409, 'archived', 'This field was archived, so it takes no new entries. Reload to see the current fields.')
@@ -81,23 +82,24 @@ function publishedShifts(db: Database, from: IsoDate, to: IsoDate, personId?: st
 
 /**
  * The log for the person on Today: the active fields, where they work on the
- * day Today shows, and what they have filled in. It only reads.
+ * day Today shows, and what they have filled in. It only reads. On a shared
+ * device it shows only the device's own location, the one place it may write.
  */
-export async function loadLogToday(db: Database, viewer: Viewer, timeZone: string, now = new Date()): Promise<LogTodayResponse> {
+export async function loadLogToday(db: Database, actor: Actor, timeZone: string, now = new Date()): Promise<LogTodayResponse> {
   const today = todayIn(timeZone, now)
   const yesterday = addDays(today, -1)
   const [fields, shifts, entries] = await db.batch([
     fieldsQuery(db, true),
-    publishedShifts(db, yesterday, today, viewer.personId),
-    entriesQuery(db, and(eq(logEntry.personId, viewer.personId), between(logEntry.date, yesterday, today))),
+    publishedShifts(db, yesterday, today, actor.personId),
+    entriesQuery(db, and(eq(logEntry.personId, actor.personId), between(logEntry.date, yesterday, today))),
   ])
   const date = workingDate(
-    viewer.role,
+    actor.role,
     shifts.filter((row) => row.date === yesterday),
     now,
     timeZone,
   )
-  const working = shifts.filter((row) => row.date === date)
+  const working = shifts.filter((row) => row.date === date && (!actor.device || row.locationId === actor.device.locationId))
   const placeIds = [...new Set(working.map((row) => row.locationId))]
   return {
     date,
@@ -108,7 +110,7 @@ export async function loadLogToday(db: Database, viewer: Viewer, timeZone: strin
       return {
         locationId,
         name: here[0]?.locationName ?? '',
-        canWrite: mayWorkOn({ role: viewer.role, shiftsThere: here }, date, now, timeZone),
+        canWrite: mayWorkOn({ role: actor.role, shiftsThere: here }, date, now, timeZone),
         shifts: here.map(({ starts, ends }) => ({ starts, ends })),
       }
     }),
@@ -175,7 +177,7 @@ interface Place {
  * The checks every write shares: the field, the place and the person exist,
  * the actor may write this person's log, and may work there that day by `mayWorkOn`.
  */
-async function writable(db: Database, actor: Viewer, clock: Clock, place: Place) {
+async function writable(db: Database, actor: Actor, clock: Clock, place: Place) {
   const personId = place.personId ?? actor.personId
   const [[field], [where], [who], [existing]] = await db.batch([
     db.select().from(logField).where(eq(logField.id, place.fieldId)),
@@ -204,7 +206,7 @@ async function readBack(db: Database, key: SQL) {
 }
 
 /** Saves one field's value. The same value again writes nothing, and an empty one clears the entry. */
-export async function saveEntry(db: Database, actor: Viewer, clock: Clock, input: LogEntryInput): Promise<Outcome<LogEntryView | null>> {
+export async function saveEntry(db: Database, actor: Actor, clock: Clock, input: LogEntryInput): Promise<Outcome<LogEntryView | null>> {
   const allowed = await writable(db, actor, clock, input)
   if (!allowed.ok) return allowed
   const { field, personId, key } = allowed.value
@@ -238,7 +240,7 @@ export async function saveEntry(db: Database, actor: Viewer, clock: Clock, input
  * statement, so two taps that arrive together both land. A moment already
  * there writes nothing.
  */
-export async function addStamp(db: Database, actor: Viewer, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
+export async function addStamp(db: Database, actor: Actor, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
   const allowed = await writable(db, actor, clock, input)
   if (!allowed.ok) return allowed
   const { field, personId, key, existing } = allowed.value
@@ -271,7 +273,7 @@ export async function addStamp(db: Database, actor: Viewer, clock: Clock, input:
  * lands at the same time stays. A moment that is not there writes nothing,
  * an emptied list clears the entry, and a required field keeps its last one.
  */
-export async function removeStamp(db: Database, actor: Viewer, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
+export async function removeStamp(db: Database, actor: Actor, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
   const allowed = await writable(db, actor, clock, input)
   if (!allowed.ok) return allowed
   const { field, personId, key } = allowed.value

@@ -122,8 +122,8 @@ export function dependentsOf(id: ModuleId): ModuleId[] {
 }
 
 /**
- * The modules a shared device shows: Today with its checklists and tasks, the
- * schedule, and the handbook. The Worker enforces the same limit route by
+ * The modules a shared device shows: Today with its checklists, tasks and the
+ * shift log of whoever entered their PIN, the schedule, and the handbook. The Worker enforces the same limit route by
  * route; this list only keeps the device's pages from asking for the rest.
  */
-export const DEVICE_MODULES: readonly ModuleId[] = ['schedule', 'tasks', 'handbook', 'shared_devices']
+export const DEVICE_MODULES: readonly ModuleId[] = ['schedule', 'tasks', 'shift_log', 'handbook', 'shared_devices']

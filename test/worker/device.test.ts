@@ -25,7 +25,9 @@ import {
  * Every route a shared device may call. Adding a route here is an access
  * decision: a device is the shop's tablet, usable by whoever is at the
  * counter, so it must never reach anything a manager or owner does,
- * settings, people, anyone's hours, or exports.
+ * settings, people, anyone's hours, or exports. Of the shift log it reaches
+ * only the acting person's own entries; trades are a personal decision made on
+ * one's own phone, so no trade route is here.
  */
 const DEVICE_ROUTES = {
   'GET /api/workplace': 'read',
@@ -35,8 +37,13 @@ const DEVICE_ROUTES = {
   'GET /api/tasks/today': 'read',
   'PUT /api/tasks/checklist-items/:id': 'act',
   'PUT /api/tasks/:id': 'act',
+  'GET /api/log/today': 'act',
+  'PUT /api/log/entries': 'act',
+  'POST /api/log/stamps': 'act',
+  'DELETE /api/log/stamps': 'act',
   'GET /api/device/people': 'device only',
   'POST /api/device/unlock': 'device only',
+  'POST /api/device/active': 'device only',
   'POST /api/device/lock': 'device only',
 } as const
 
@@ -107,6 +114,22 @@ describe('the route table for a shared device', () => {
     },
   )
 
+  it('refuses every trade route and the shift logâ€™s manager routes, even after an owner enters a PIN', async () => {
+    const boss = await personWithCookie('quinn@example.com', 'owner')
+    await publishShift(boss.id, today())
+    expect((await setPin(boss.cookie, '8251')).status).toBe(200)
+    await unlocked(device, boss.id, '8251')
+    const managerLog = ['/api/log/day', '/api/log/trend', '/api/log/fields', '/api/log/field-order']
+    const refused = routes.filter((route) => route.path.startsWith('/api/trades') || managerLog.some((path) => route.path.startsWith(path)))
+    expect(refused.length).toBeGreaterThanOrEqual(15)
+    for (const route of refused) {
+      const response = await request(route, device)
+      expect(response.status, key(route)).toBe(403)
+      expect(await errorCode(response), key(route)).toBe('device_forbidden')
+    }
+    await call('/api/device/lock', { method: 'POST', cookie: device })
+  })
+
   it('lets an act route through once a PIN is entered, and nothing else that was refused', async () => {
     await unlocked(device, casey.id, CASEY_PIN)
     for (const route of routes) {
@@ -125,7 +148,7 @@ describe('enrolling a device', () => {
     expect(response.status).toBe(403)
   })
 
-  it('sets a secure, HttpOnly, SameSite cookie, sends no token in the body, and ends the manager’s session on that browser', async () => {
+  it('sets a secure, HttpOnly, SameSite cookie, sends no token in the body, and ends the managerâ€™s session on that browser', async () => {
     const enrolled = await enrol('manager@example.com', MAIN, 'Back office tablet')
     expect(enrolled.header).toMatch(/HttpOnly/i)
     expect(enrolled.header).toMatch(/Secure/i)
@@ -155,7 +178,7 @@ describe('a device session', () => {
     const boot: BootstrapResponse = await (await call('/api/bootstrap', { cookie: device })).json()
     expect(boot.viewer).toBeNull()
     expect(boot.device).toMatchObject({ name: 'Counter tablet', locationId: MAIN, locationName: 'Main Street' })
-    expect(boot.business?.modules).toEqual(['schedule', 'tasks', 'handbook', 'shared_devices'])
+    expect(boot.business?.modules).toEqual(['schedule', 'tasks', 'shift_log', 'handbook', 'shared_devices'])
   })
 
   it('lists only the names of people who may work here today, and nothing else about them', async () => {
@@ -263,7 +286,7 @@ describe('ticking on a device', () => {
     expect(await errorCode(locked)).toBe('pin_required')
   })
 
-  it('gives a manager’s PIN only staff rights: no ticking or completing on a day they have no shift here', async () => {
+  it('gives a managerâ€™s PIN only staff rights: no ticking or completing on a day they have no shift here', async () => {
     const lead = await personWithCookie('avery@example.com', 'manager')
     await publishShift(lead.id, yesterday())
     expect((await setPin(lead.cookie, '7306')).status).toBe(200)
@@ -290,7 +313,7 @@ describe('ticking on a device', () => {
     }
   })
 
-  it('never asks for a PIN on a person’s own session', async () => {
+  it('never asks for a PIN on a personâ€™s own session', async () => {
     const response = await call(`/api/tasks/checklist-items/${item}`, { method: 'PUT', cookie: casey.cookie, body: { done: false } })
     expect(response.status).toBe(200)
   })
@@ -321,7 +344,7 @@ describe('revoking a device', () => {
   })
 })
 
-describe('a browser is a shared device or someone’s own, never both', () => {
+describe('a browser is a shared device or someoneâ€™s own, never both', () => {
   async function revokedTablet(name: string) {
     const enrolled = await enrol('manager@example.com', MAIN, name)
     await env.DB.prepare("UPDATE device SET revoked_at = '2031-01-01T00:00:00.000Z', token_hash = NULL WHERE name = ?").bind(name).run()

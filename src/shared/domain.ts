@@ -189,6 +189,12 @@ export const PIN_LOCK_MINUTES = 15
 export const PIN_SETS_PER_HOUR = 5
 /** A PIN entry on a shared device lasts this long after the last thing done with it. */
 export const PIN_IDLE_SECONDS = 60
+/**
+ * The person a shared device's page believes is acting when it sends a
+ * request. The Worker refuses the request when someone else is acting by the
+ * time it arrives, so a change made under one name never lands under another.
+ */
+export const ACTING_HEADER = 'x-backroom-acting'
 
 /** A PIN of one repeated digit, or digits that step up or down by one, such as 1234 or 9876. */
 export function isGuessablePin(pin: string): boolean {

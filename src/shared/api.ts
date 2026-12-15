@@ -634,6 +634,11 @@ export interface UnlockResponse {
   acting: ActingPerson
 }
 
+/** Whoever is acting on the device after it was told they are still at it, or null once nobody is. */
+export interface StillActingResponse {
+  acting: ActingPerson | null
+}
+
 /** A shared device as a manager sees it in the list. */
 export interface DeviceView {
   id: string

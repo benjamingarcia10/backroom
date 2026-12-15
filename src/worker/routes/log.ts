@@ -19,7 +19,8 @@ import { addField, loadFields, reorderFields, setArchived, updateField } from '.
 import type { Outcome, Refusal } from '../tasks/outcome.ts'
 import { body, query } from '../validate.ts'
 
-const staff = allow({ role: 'staff', module: 'shift_log' })
+/** A person's own log. On a shared device it is the log of whoever entered their PIN, with staff rights. */
+const ownLog = allow({ role: 'staff', module: 'shift_log', device: 'act' })
 const manager = allow({ role: 'manager', module: 'shift_log' })
 
 const refusal = (c: Context, { status, code, message, fields }: Refusal) => refuse(c, status, code, message, fields)
@@ -37,20 +38,20 @@ function entrySaved(c: Context, outcome: Outcome<LogEntrySaved['entry']>) {
 }
 
 export const log = router()
-  .get('/today', staff, async (c) => c.json(await loadLogToday(database(c.env), c.var.viewer, c.var.business.timeZone)))
+  .get('/today', ownLog, async (c) => c.json(await loadLogToday(database(c.env), actingPerson(c), c.var.business.timeZone)))
   .get('/day', manager, query(logDayQuerySchema), async (c) => c.json(await loadLogDay(database(c.env), c.req.valid('query').date)))
   .get('/trend', manager, query(logTrendQuerySchema), async (c) => {
     const outcome = await loadTrend(database(c.env), c.req.valid('query'))
     return outcome.ok ? c.json(outcome.value) : refusal(c, outcome.refusal)
   })
 
-  .put('/entries', staff, body(logEntrySchema), async (c) => {
+  .put('/entries', ownLog, body(logEntrySchema), async (c) => {
     return entrySaved(c, await saveEntry(database(c.env), actingPerson(c), { now: new Date(), timeZone: c.var.business.timeZone }, c.req.valid('json')))
   })
-  .post('/stamps', staff, body(logStampSchema), async (c) => {
+  .post('/stamps', ownLog, body(logStampSchema), async (c) => {
     return entrySaved(c, await addStamp(database(c.env), actingPerson(c), { now: new Date(), timeZone: c.var.business.timeZone }, c.req.valid('json')))
   })
-  .delete('/stamps', staff, body(logStampSchema), async (c) => {
+  .delete('/stamps', ownLog, body(logStampSchema), async (c) => {
     return entrySaved(c, await removeStamp(database(c.env), actingPerson(c), { now: new Date(), timeZone: c.var.business.timeZone }, c.req.valid('json')))
   })
 
