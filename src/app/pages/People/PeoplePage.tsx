@@ -301,6 +301,7 @@ function EditSheet({ sheet, actor }: { sheet: SheetState<PersonSummary>; actor: 
         }
       >
         <p>Their past shifts and records stay.</p>
+        <p>Their upcoming shifts stay on the schedule until you reassign or remove them, and any time-off or trade requests of theirs should be declined.</p>
       </Dialog>
     </>
   )

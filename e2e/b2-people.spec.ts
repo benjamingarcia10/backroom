@@ -108,6 +108,7 @@ test.describe('people', () => {
       await sheet.getByRole('button', { name: 'Remove from team' }).click()
       const confirm = page.getByRole('dialog', { name: 'Remove Priya Lark?' })
       await expect(confirm.getByRole('button', { name: 'Keep on team' })).toBeFocused()
+      await expect(confirm).toContainText('Their upcoming shifts stay on the schedule until you reassign or remove them')
       await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
       await expect(row(page, 'Priya Lark')).toHaveCount(0)
 
