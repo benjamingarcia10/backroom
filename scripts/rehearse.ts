@@ -198,6 +198,9 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
   let leftBehind: ShiftRef[] = []
   try {
     await getJson('/api/health')
+    if (options.writes && !(options.session && boot.body?.viewer)) {
+      check('writes', false, `refused: --writes needs a signed-in owner. ${options.session ? 'The session was not accepted; sign in again and copy it afresh.' : 'Set BACKROOM_SESSION (docs/deploy.md shows how) and run it again.'}`)
+    }
     if (options.session && boot.body?.viewer) {
       const today = new Date().toISOString().slice(0, 10)
       const place = await getJson<{ locations: Array<{ id: string }> }>('/api/workplace')
@@ -294,9 +297,17 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
         shown = tail.events.length
       }
     }
+  } catch (error) {
+    check('run', false, `stopped early: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    await tail?.stop()
-    if (wrote) leftBehind = await removeRehearsalShifts(getJson, wrote.locationId, wrote.personId)
+    // Nothing here may throw: the closing report below must always print.
+    await tail?.stop().catch(() => undefined)
+    if (wrote) {
+      const { locationId, personId } = wrote
+      leftBehind = await removeRehearsalShifts(getJson, locationId, personId).catch((error: unknown) => [
+        { id: `unknown: the cleanup failed (${error instanceof Error ? error.message : String(error)})`, personId, date: REHEARSAL_DATE, note: REHEARSAL_NOTE, version: 0 },
+      ])
+    }
   }
 
   if (wrote) {

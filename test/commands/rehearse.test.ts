@@ -12,6 +12,8 @@ interface FakeOptions {
   quietTail?: string | null
   failEdit?: boolean
   failDelete?: boolean
+  /** The network drops once the shift is added, for every request after it. */
+  dropAfterAdd?: boolean
 }
 
 /** A deployed Backroom that answers like the real one, keeps the shifts written to it, and has a tail that reports a CPU time for each request. */
@@ -25,6 +27,7 @@ function fakeDeployment(options: FakeOptions) {
   const lines: string[] = []
   const world: RehearseWorld = {
     async fetch(url, init) {
+      if (options.dropAfterAdd && made > 0) throw new TypeError('fetch failed')
       const parsed = new URL(url)
       const method = init?.method ?? 'GET'
       requests.push({ method, path: parsed.pathname })
@@ -159,6 +162,24 @@ describe('npm run rehearse', () => {
     const output = lines.join('\n')
     expect(output).toContain('- one shift on 2099-12-30: NOT removed (shift-1)')
     expect(output).toContain('left-behind')
+  })
+
+  it('fails --writes with a clear message when there is no session, instead of passing', async () => {
+    const { world, requests, lines } = fakeDeployment({ businessName: 'Rehearsal Shop', cron: true })
+    expect(await rehearse(world, { ...base, writes: true })).toBe(false)
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([])
+    expect(lines.join('\n')).toContain('FAIL writes: refused: --writes needs a signed-in owner. Set BACKROOM_SESSION')
+    expect(lines.at(-1)).toContain('writes')
+  })
+
+  it('still prints what it made and fails when the network drops during the writes and the cleanup', async () => {
+    const { world, lines, shifts } = fakeDeployment({ businessName: 'Rehearsal Shop', cron: true, dropAfterAdd: true })
+    expect(await rehearse(world, { ...base, session: 'good-session', writes: true })).toBe(false)
+    expect(shifts.size).toBe(1)
+    const output = lines.join('\n')
+    expect(output).toContain('What this rehearsal made:')
+    expect(output).toContain('NOT removed (unknown: the cleanup failed (fetch failed))')
+    expect(lines.at(-1)).toContain('left-behind')
   })
 
   it('asks for the actions to time while watching, an import among them', async () => {
