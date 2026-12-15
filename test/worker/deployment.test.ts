@@ -92,6 +92,14 @@ describe('the deployment fingerprint', () => {
     expect(() => rebindStatement("x'); DROP TABLE person; --")).toThrow()
   })
 
+  it('lets a copy with no SESSION_KEY use only a database nobody holds, and never claims for it', async () => {
+    const keyless = { DB: env.DB, SESSION_KEY: '' }
+    expect(await ownsDatabase(keyless)).toBe(false)
+    await env.DB.prepare('DELETE FROM deployment').run()
+    expect(await ownsDatabase(keyless)).toBe(true)
+    expect((await env.DB.prepare('SELECT count(*) AS n FROM deployment').first('n'))).toBe(0)
+  })
+
   it('reads the database once per isolate for a key, and never again', async () => {
     const counted = countingEnv()
     const isolate = { ...counted.env, SESSION_KEY: 'counted-copy-key' }

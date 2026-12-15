@@ -15,25 +15,30 @@ const owners = new Set<string>()
  * database that has no fingerprint; the insert and the read are one batch, so
  * of two first requests at once exactly one fingerprint is stored and both
  * read the same one back. Costs one HMAC and one D1 round trip the first time
- * in an isolate, and nothing after.
+ * in an isolate, and nothing after. A copy with no SESSION_KEY reads the
+ * database each time and is let in only while nobody holds it.
  */
 export async function ownsDatabase(env: Pick<Env, 'DB' | 'SESSION_KEY'>): Promise<boolean> {
-  if (owners.has(env.SESSION_KEY)) return true
-  const fingerprint = await deploymentFingerprint(env.SESSION_KEY)
-  let stored: D1Result<{ fingerprint: string }> | undefined
+  if (env.SESSION_KEY && owners.has(env.SESSION_KEY)) return true
+  const select = env.DB.prepare('SELECT fingerprint FROM deployment WHERE id = 1')
   try {
-    ;[, stored] = await env.DB.batch<{ fingerprint: string }>([
+    if (!env.SESSION_KEY) {
+      // A copy with no key yet, such as a clone before .dev.vars, can claim nothing; it may only use a database nobody holds.
+      return (await select.all<{ fingerprint: string }>()).results.length === 0
+    }
+    const fingerprint = await deploymentFingerprint(env.SESSION_KEY)
+    const [, stored] = await env.DB.batch<{ fingerprint: string }>([
       env.DB.prepare('INSERT INTO deployment (id, fingerprint) VALUES (1, ?) ON CONFLICT (id) DO NOTHING').bind(fingerprint),
-      env.DB.prepare('SELECT fingerprint FROM deployment WHERE id = 1'),
+      select,
     ])
+    const owned = stored?.results[0]?.fingerprint === fingerprint
+    if (owned) owners.add(env.SESSION_KEY)
+    return owned
   } catch (error) {
     // Not migrated yet, so there is nothing to protect. Not remembered: the next request claims it once migrated.
     if (error instanceof Error && error.message.includes('no such table: deployment')) return true
     throw error
   }
-  const owned = stored?.results[0]?.fingerprint === fingerprint
-  if (owned) owners.add(env.SESSION_KEY)
-  return owned
 }
 
 /** Runs before everything else under /api. The refusal names no detail of the database or of the copy that owns it. */
