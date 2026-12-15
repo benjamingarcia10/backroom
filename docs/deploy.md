@@ -34,12 +34,18 @@ For the button, make each random string with a password manager's generator (40 
 1. Open the Backroom repository's page on GitHub and press **Deploy to Cloudflare** in the README.
 2. Sign in to Cloudflare, or sign up, when it asks.
 3. Connect your GitHub account when it asks, and keep the suggested repository name. Cloudflare copies Backroom into your GitHub account, so later updates come from there.
-4. Cloudflare lists what it will create: a Worker and a D1 database, both suggested as `backroom`. On an account with no Backroom yet, keep both. For a second copy on the same account, give both a new name on this page, such as `corner-shop`. Change the database name too: if it stays `backroom`, the new copy is connected to the first copy's database and the two share every record.
+4. Cloudflare lists what it will create: a Worker and a D1 database, both suggested as `backroom`. On an account with no Backroom yet, keep both. For a second copy on the same account, see **A second copy on the same account**, below: give both a new name on this page.
 5. It asks for the five answers above, each with a short description. Paste them in.
 6. Press **Create and deploy**. Cloudflare builds the app, creates the database, applies every database migration (the repository's `deploy` script does that before it deploys), registers the once-a-minute schedule that sends calendar changes and prepares each day, and publishes the pages. This takes a few minutes.
 7. When it finishes it shows your address, such as `https://backroom.your-name.workers.dev`.
 
 Then go to **After either way**, below.
+
+### A second copy on the same account
+
+Give the second copy a **new database name** on Cloudflare's setup page, such as `corner-shop`, not only a new Worker name. If the database name stays `backroom`, Cloudflare connects the new copy to the first copy's database instead of making a new one.
+
+Backroom protects the first copy when that happens. The first copy to use a database stores a fingerprint of its own `SESSION_KEY` in it, and a copy whose key does not match is refused everything: its pages show **"This copy of Backroom cannot open its data. This database already belongs to another Backroom copy. Nothing was changed."**, every request to it is refused, and its once-a-minute job does nothing, so it cannot read or change the first copy's records or its Calendar connection. The first copy keeps working. To fix the second copy, delete only its Worker, `npx wrangler delete <the second copy's Worker name>`, and deploy it again with a new database name. **Do not delete the database:** it is the first copy's.
 
 ## Way 2: `npm run setup`
 
@@ -56,9 +62,9 @@ npm run setup
 Then it reads, before it changes anything:
 
 1. checks Node.js is 24 or newer and that `npm ci` has run;
-2. checks you are signed in to Cloudflare;
-3. asks Cloudflare whether a Worker with that name exists and which of the five answers it already has. If Cloudflare does not answer (no internet, a timeout, the wrong account), setup stops and changes nothing;
-4. looks for the database with that name;
+2. prints the Cloudflare account you are signed in to and asks to go on (`--yes` answers). If your sign-in reaches several accounts, set `CLOUDFLARE_ACCOUNT_ID` to the one you mean first;
+3. asks Cloudflare whether a Worker with that name exists and which of the five answers it already has. If Cloudflare does not answer (no internet, a timeout, the wrong account), setup stops and changes nothing. A Worker with that name that has none of Backroom's answers is some other app, and setup stops;
+4. looks for the database with that name. If it exists but no Worker of that name does, setup says whether it holds a business (nothing more from inside it) and asks before using it. The answer is no unless you type yes, `--yes` does not answer this question, and with nobody at a terminal setup stops;
 5. if a Worker with that name exists, asks before updating it (`--yes` answers for you). If that Worker exists but no database has its name, setup stops: it will not point a working copy at an empty database;
 6. asks for the owner's email and the Google client ID and secret, each only if the Worker does not have it;
 7. makes `SESSION_KEY` and `TOKEN_KEY` from random bytes, each only if Cloudflare said the Worker does not have it. A key that is set is never replaced.
@@ -73,7 +79,27 @@ Then it writes:
 
 To see the steps without doing anything, run `npm run setup -- --dry-run`. It contacts nobody. To answer without prompts, pass `--owner-email`, `--google-client-id`, `--google-client-secret` and, to update an existing copy, `--yes`.
 
-Running it again with the same name is safe. It reuses the database, applies only new migrations, and keeps every answer already set, so nobody is signed out and Calendar stays connected. To update Backroom later, `git pull`, then `npm run setup -- --name <your name>` again. Running it with another name makes a separate copy and never touches the first.
+Running it again with the same name is safe. It reuses the database, applies only new migrations, and keeps every answer already set, so nobody is signed out and Calendar stays connected. Running it with another name makes a separate copy and never touches the first.
+
+### Updating a copy later
+
+`git pull`, then either `npm run setup -- --name <name>` again or `npm run deploy -- --name <name>`. `npm run deploy` first prints the Worker and the database it is about to migrate and deploy, then builds, migrates and deploys, with the same name in all three. Without a name it updates the copy `wrangler.jsonc` names (`backroom`); but if `npm run setup` made named copies from this clone, it asks which one at a terminal, and anywhere else stops until you give `--name`.
+
+An exported `BACKROOM_NAME` is a name too: with `BACKROOM_NAME=corner-shop` in your environment, `npm run deploy` updates `corner-shop`, and `npm run build` builds `corner-shop`. Unset it to work on the default copy.
+
+`npx wrangler deploy` on its own does not build. It uploads whatever the last build in `dist/` was built for, so after building a named copy it would upload that copy's name. Use `npm run deploy`.
+
+### A new SESSION_KEY
+
+Changing `SESSION_KEY` changes the copy's fingerprint, so a key changed in the dashboard or with `wrangler secret put` leaves the copy refusing everything. The one way to change it is:
+
+```sh
+npm run setup -- --name <name> --new-session-key
+```
+
+It names the account, then asks you to type the copy's name; nothing else answers that question, and it will not run without a person at a terminal. It makes a new key, binds the copy's database to the new key's fingerprint through Wrangler, then installs the key. Everyone is signed out, every PIN and shared device must be set up again, and Google Calendar must be connected again. This is also the way back for a copy whose key was changed by hand. A second deployment never does any of this: the button and `npm run deploy` only ever claim a database that no copy holds yet.
+
+A database made before this protection existed has no fingerprint, and the first copy to serve it claims it. On your own computer, a local database claimed under one `.dev.vars` `SESSION_KEY` refuses another; reset the claim with `npx wrangler d1 execute DB --local --command "DELETE FROM deployment"` (local only).
 
 When setup stops, it says why and what to run next, with what Wrangler printed under it. A stop before step 8 has changed nothing.
 
@@ -146,7 +172,7 @@ To rehearse writes, or to try an update before the real copy gets it, deploy a s
    npx wrangler d1 delete backroom-rehearsal
    ```
 
-   Each asks you to confirm. Read the name in the question before you answer yes. Then remove this copy's two redirect addresses from the Google OAuth client, and run `npm run build` so the next plain `npx wrangler deploy` builds the default copy again.
+   Each asks you to confirm. Read the name in the question before you answer yes. Then remove this copy's two redirect addresses from the Google OAuth client. Update the live copy afterwards with `npm run deploy -- --name backroom` (or the name it has), never with a bare `npx wrangler deploy`, which uploads whatever was built last.
 
 ## Try it on your own computer first
 
@@ -172,6 +198,7 @@ Open the address it prints, press **Continue with Google**, and choose `owner@ex
 - **"The database changes did not apply"**: nothing was deployed. Run setup again with the same name; changes that applied are skipped. If it fails the same way, the message under it names the change.
 - **Google says the redirect URI does not match**: the two addresses in **After either way** are missing or have a typing difference, such as a slash at the end.
 - **The first visit shows the sign-in page, not the wizard**: that is right. Sign in with the owner email; the wizard follows.
+- **"This copy of Backroom cannot open its data"**: the copy is bound to a database another copy already holds, or its `SESSION_KEY` was changed by hand. See **A second copy on the same account** and **A new SESSION_KEY**.
 
 ## What has and has not been proven
 

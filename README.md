@@ -10,6 +10,8 @@ Backroom replaces the shared spreadsheet that most small shops run on. It covers
 
 The button copies this repository into your GitHub account, creates the database in your Cloudflare account, applies its migrations, asks for the five secrets below and deploys. Each business gets its own deployment and owns its data. [docs/deploy.md](docs/deploy.md) walks through it, and through the terminal way below.
 
+A second copy on the same Cloudflare account needs a **new database name** on Cloudflare's setup page, not only a new Worker name. If the database keeps the name `backroom`, the new copy is joined to the first copy's database; Backroom then refuses the new copy, whose pages say "This database already belongs to another Backroom copy. Nothing was changed.", and the first copy carries on untouched.
+
 | Secret | What it is |
 | --- | --- |
 | `OWNER_EMAIL` | The Google account email of the business owner. Only this account can run the first-time setup. |
@@ -63,8 +65,8 @@ To use the real Google instead, remove `GOOGLE_API_BASE` from `.dev.vars` and pu
 | `npm run db:migrate` | Applies new migrations to the deployed database. |
 | `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
 | `npm run fake-google` | Starts the local stand-in for Google sign-in and Calendar. |
-| `npm run deploy` | Builds, migrates the deployed database and deploys. |
-| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --name <name>` names the copy; `-- --dry-run` lists the steps and touches nothing. |
+| `npm run deploy` | Builds, migrates the deployed database and deploys, after printing which Worker and database. `-- --name <name>` (or an exported `BACKROOM_NAME`) updates a named copy; with named copies from `npm run setup` and no name, it asks which. Never use a bare `npx wrangler deploy`: it uploads whatever was built last. |
+| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --name <name>` names the copy; `-- --dry-run` lists the steps and touches nothing; `-- --name <name> --new-session-key` replaces a copy's `SESSION_KEY` on purpose. |
 | `npm run rehearse -- <address>` | Checks a deployment and prints the CPU time Cloudflare reports for each route. |
 | `npm run deploy-button -- <repository>` | Points the README's Deploy to Cloudflare button at your public copy. |
 | `npm run perf -- import` | Measures previewing and importing 750 rows of schedule history. |
