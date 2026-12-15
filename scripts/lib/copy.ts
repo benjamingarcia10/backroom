@@ -119,7 +119,7 @@ async function readDatabase(wrangler: Wrangler, reference: string, called: strin
 /** Cloudflare's codes for a token that may not do what was asked, as Wrangler prints them. */
 const denied = (output: string) => /\[code: (?:10000|9109|7403)\]/.test(output)
 
-type Live = { database: string } | { none: string } | { denied: string } | { unreadable: string; output: string }
+type Live = { database: string } | { none: string; deployed: boolean } | { denied: string } | { unreadable: string; output: string }
 
 /**
  * The id of the D1 database bound as DB in what Cloudflare is serving for
@@ -132,10 +132,10 @@ type Live = { database: string } | { none: string } | { denied: string } | { unr
 async function liveBinding(wrangler: Wrangler, name: string): Promise<Live> {
   const status = await wrangler(['deployments', 'status', '--name', name, '--json'])
   if (status.code !== 0 && denied(status.output)) return { denied: status.output }
-  if (status.code !== 0 && status.output.includes(`The Worker ${name} has no deployments`)) return { none: `${name} has no deployment yet` }
+  if (status.code !== 0 && status.output.includes(`The Worker ${name} has no deployments`)) return { none: `${name} has no deployment yet`, deployed: false }
   const versions = status.code === 0 ? parseJson<{ versions?: Array<{ version_id?: string }> }>(status.output)?.versions : undefined
   if (!Array.isArray(versions)) return { unreadable: `Cloudflare did not say which version of ${name} is live.`, output: status.output }
-  if (versions.length === 0) return { none: `${name} has no deployment yet` }
+  if (versions.length === 0) return { none: `${name} has no deployment yet`, deployed: false }
   const ids = new Set<string>()
   for (const { version_id: version } of versions) {
     if (!version) return { unreadable: `Cloudflare did not say which version of ${name} is live.`, output: status.output }
@@ -150,7 +150,7 @@ async function liveBinding(wrangler: Wrangler, name: string): Promise<Live> {
   }
   const [id, ...others] = ids
   if (others.length > 0) return { unreadable: `The live versions of ${name} are bound to different databases.`, output: '' }
-  return id ? { database: id } : { none: `the live version of ${name} has no database bound as DB` }
+  return id ? { database: id } : { none: `the live version of ${name} has no database bound as DB`, deployed: true }
 }
 
 export type Source = 'binding' | 'config' | 'flag' | 'new'
@@ -232,9 +232,6 @@ export async function resolveCopy(wrangler: Wrangler, input: ResolveInput): Prom
     const read = parseJson<Array<{ name: string }>>(listed.output)
     if (!Array.isArray(read)) throw new Stop(`Cloudflare answered, but the scripts could not read which secrets ${name} has. ${again}${tail(listed.output)}`)
     secrets = new Set(read.map((secret) => secret.name))
-    if (!BACKROOM_SECRETS.some((secret) => secrets?.has(secret))) {
-      throw new Stop(`A Worker called ${name} is on this account, but it has none of Backroom's settings, so it is some other app. Nothing was changed. Choose another name: npm run setup -- --name <another-name>`)
-    }
   } else if (workerMissing(listed.output, name)) secrets = null
   else if (lenient && denied(listed.output)) {
     secrets = new Set()
@@ -260,7 +257,14 @@ export async function resolveCopy(wrangler: Wrangler, input: ResolveInput): Prom
     return found ? { name: found.name, id: found.uuid } : { name: wanted, id: null }
   }
 
-  const live: Live = secrets === null ? { none: `there is no Worker called ${name} yet` } : await liveBinding(wrangler, name)
+  const live: Live = secrets === null ? { none: `there is no Worker called ${name} yet`, deployed: false } : await liveBinding(wrangler, name)
+  // A Worker that serves something and has none of Backroom's secrets is another app. One with nothing deployed is not
+  // serving anything, and inside Cloudflare's build the Worker is the one this repository is connected to.
+  const held = secrets
+  const serving = !('none' in live) || live.deployed
+  if (held !== null && serving && !lenient && !BACKROOM_SECRETS.some((secret) => held.has(secret))) {
+    throw new Stop(`A Worker called ${name} is on this account, but it has none of Backroom's settings, so it is some other app. Nothing was changed. Choose another name: npm run setup -- --name <another-name>`)
+  }
   const born = 'none' in live
   let database: ResolvedCopy['database']
   let source: Source

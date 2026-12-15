@@ -172,6 +172,18 @@ describe('npm run deploy', () => {
       }
     }
 
+    it('deploys on a Worker Cloudflare made with no secrets listed yet, which only its own build may take for this copy', async () => {
+      for (const placeholder of [false, true]) {
+        const cloud = fakeCloudflare()
+        cloud.madeByButton('shop', placeholder).secrets = {}
+        const made = cloud.create('shop-db')
+        const config = { worker: 'shop', database: 'shop-db', databaseId: made.id }
+        if (placeholder) expect(await stopped(cloud, { name: 'shop' }, { config })).toContain('it is some other app')
+        await deploy(fakeWorld(cloud, { config, interactive: false, env: BUILD }).world, {})
+        expect(made.owner).toBe('shop')
+      }
+    })
+
     it('makes the database when Cloudflare has not, for a Worker that exists and has never run', async () => {
       const cloud = fakeCloudflare()
       cloud.madeByButton('shop')
