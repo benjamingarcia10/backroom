@@ -21,8 +21,8 @@ export function prepareDayStatements(db: Database, date: IsoDate): Statement[] {
 /** The scheduled job: prepares today, in the business's own time zone. */
 export async function prepareToday(env: Env, now: Date): Promise<void> {
   const db = database(env)
-  const row = await db.select({ timeZone: business.timeZone }).from(business).get()
-  if (!row) return
+  const row = await db.select({ timeZone: business.timeZone, modules: business.modules }).from(business).get()
+  if (!row?.modules.includes('tasks')) return
   await db.batch(prepareDayStatements(db, todayIn(row.timeZone, now)) as [Statement, ...Statement[]])
 }
 

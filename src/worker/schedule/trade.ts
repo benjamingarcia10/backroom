@@ -324,8 +324,8 @@ export async function endLapsedTrades(db: Database, timeZone: string, now: Date)
 /** The scheduled job. */
 export async function endTradesOnTick(env: Env, now: Date): Promise<void> {
   const db = database(env)
-  const row = await db.select({ timeZone: business.timeZone }).from(business).get()
-  if (row) await endLapsedTrades(db, row.timeZone, now)
+  const row = await db.select({ timeZone: business.timeZone, modules: business.modules }).from(business).get()
+  if (row?.modules.includes('trades')) await endLapsedTrades(db, row.timeZone, now)
 }
 
 /** How long a closed trade stays in the lists of the people in it. */
