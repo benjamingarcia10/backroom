@@ -20,7 +20,7 @@ The button copies this repository into your GitHub account, creates the database
 
 The Google client ID and secret come from a Google Cloud project you make once. [docs/google-setup.md](docs/google-setup.md) walks through every click, including the Calendar sync settings.
 
-To set up from a terminal instead, clone the repository and run `npm ci`, `npx wrangler login` and `npm run setup`. It creates the database, applies the migrations, asks for what only you know, makes the random keys and deploys. It is safe to run again. `npm run rehearse -- <your address>` then checks the deployment and reads its real CPU times.
+To set up from a terminal instead, clone the repository and run `npm ci`, `npx wrangler login` and `npm run setup`. It asks for a name for this copy (`backroom` by default), creates the database, applies the migrations, asks for what only you know, makes the random keys and deploys. It is safe to run again; another name makes a separate copy. `npm run rehearse -- <your address>` then checks the deployment and reads its real CPU times.
 
 If you publish your own copy of this repository, run `npm run deploy-button -- https://github.com/<you>/backroom` once so the button above points at it.
 
@@ -64,7 +64,7 @@ To use the real Google instead, remove `GOOGLE_API_BASE` from `.dev.vars` and pu
 | `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
 | `npm run fake-google` | Starts the local stand-in for Google sign-in and Calendar. |
 | `npm run deploy` | Builds, migrates the deployed database and deploys. |
-| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --dry-run` lists the steps and touches nothing. |
+| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --name <name>` names the copy; `-- --dry-run` lists the steps and touches nothing. |
 | `npm run rehearse -- <address>` | Checks a deployment and prints the CPU time Cloudflare reports for each route. |
 | `npm run deploy-button -- <repository>` | Points the README's Deploy to Cloudflare button at your public copy. |
 | `npm run perf -- import` | Measures previewing and importing 750 rows of schedule history. |
