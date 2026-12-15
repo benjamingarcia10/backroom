@@ -665,9 +665,10 @@ describe('Ctrl+C in the real terminal', () => {
 })
 
 describe('npm run deploy-button', () => {
-  it('points the README button at a repository, and the README holds the only placeholder', async () => {
+  it('points the README button at a repository', async () => {
+    // Before and after the operator points it at their own repository.
     const readme = await readFile(path.join(repoRoot, 'README.md'), 'utf8')
-    expect(buttonRepository(readme)).toBe('https://github.com/OWNER/backroom')
+    expect(buttonRepository(readme)).toMatch(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/)
     const pointed = withRepositoryUrl(readme, 'https://github.com/example-shop/backroom.git')
     expect(buttonRepository(pointed)).toBe('https://github.com/example-shop/backroom')
     expect(() => withRepositoryUrl(readme, 'not a url')).toThrow(/GitHub repository/)
