@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeGoogleApp } from '../../scripts/fake-google-app.ts'
 import type { CalendarConnectStart, CalendarStatusResponse, ShiftSaved, ShiftSummary, TradeSaved } from '../../src/shared/api.ts'
 import { MODULES } from '../../src/shared/modules.ts'
-import { addDays } from '../../src/shared/time.ts'
+import { addDays, todayIn, zonedInstant } from '../../src/shared/time.ts'
 import { seal, unseal } from '../../src/worker/calendar/crypto.ts'
-import { eventIdFor } from '../../src/worker/calendar/outbox.ts'
+import { MAX_ATTEMPTS, drainOutbox, eventIdFor } from '../../src/worker/calendar/outbox.ts'
 import { addPerson, auditActions, call, cookieFor, migrate, seedBusiness, signIn } from './support.ts'
 import { ACCOUNT, calendarOf, eventOf, eventsOf, outboxCount, settle, useFakeGoogle } from './calendar-support.ts'
 
@@ -24,6 +24,13 @@ const cookies: Record<'owner' | 'manager' | 'staff' | 'taker' | 'otherOwner', st
 }
 const STAFF = 'per-staff@example.com'
 const TAKER = 'per-taker@example.com'
+/** Another Google account the owner might connect instead. */
+const OTHER_ACCOUNT = 'other-calendars@example.com'
+
+const staffEventId = (shiftId: string) => eventIdFor(shiftId, calendarOf(fake, 'staff@example.com')?.id ?? '')
+const queuedShifts = async () =>
+  (await env.DB.prepare("SELECT subject_id FROM sync_outbox WHERE kind = 'shift'").all<{ subject_id: string }>()).results.map((row) => row.subject_id)
+const liveGrants = (email: string) => Object.values(fake.state.grants).filter((grant) => grant.email === email && !grant.revoked)
 
 function cookieFrom(response: Response, name: string): string {
   for (const header of response.headers.getSetCookie()) {
@@ -183,6 +190,28 @@ describe('connecting the business account', () => {
     expect(Object.values(fake.state.grants).filter((grant) => !grant.revoked).length).toBeGreaterThanOrEqual(2)
   })
 
+  it('refuses an account that gives no lasting access, gives its token back, and keeps the connected account', async () => {
+    const logged = vi.spyOn(console, 'error')
+    fake.state.withholdRefreshToken = true
+    await fake.fetch(new Request('http://fake/_fail', { method: 'POST', body: JSON.stringify({ status: 500, path: '/revoke', times: 1 }) }))
+    const revokeFailed = await connectThroughGoogle({ email: OTHER_ACCOUNT })
+    const revoked = await connectThroughGoogle({ email: OTHER_ACCOUNT })
+    const sameAccount = await connectThroughGoogle({ email: ACCOUNT })
+    fake.state.withholdRefreshToken = false
+
+    for (const attempt of [revokeFailed, revoked, sameAccount]) {
+      expect(attempt.response.headers.get('location')).toBe('/settings?calendar=no_refresh#calendar')
+    }
+    const others = Object.values(fake.state.accessTokens).filter((token) => token.email === OTHER_ACCOUNT)
+    expect(others.length).toBeGreaterThan(0)
+    expect(others.every((token) => token.revoked)).toBe(true)
+    // Giving back a token of the connected account would end the connection too, so that one is kept.
+    expect(liveGrants(ACCOUNT).length).toBeGreaterThan(0)
+    expect((await status()).connection).toMatchObject({ email: ACCOUNT, state: 'connected' })
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('fake-')
+    logged.mockRestore()
+  })
+
   it('makes a calendar for each person and shares it read-only with them alone', async () => {
     await settle()
     const calendar = calendarOf(fake, 'staff@example.com')
@@ -208,7 +237,7 @@ describe('what reaches each calendar', () => {
     await publish(second)
     await settle()
     expect(eventOf(fake, 'staff@example.com', monday.id)).toEqual({
-      id: eventIdFor(monday.id),
+      id: staffEventId(monday.id),
       status: 'confirmed',
       summary: 'Shift at Main Street',
       location: 'Main Street, 1 Main Street',
@@ -227,7 +256,7 @@ describe('what reaches each calendar', () => {
     await settle()
     await editShift(shift, { starts: hour(11), ends: hour(15) })
     await settle()
-    const events = eventsOf(fake, 'staff@example.com').filter((event) => event.id === eventIdFor(shift.id))
+    const events = eventsOf(fake, 'staff@example.com').filter((event) => event.id === staffEventId(shift.id))
     expect(events).toHaveLength(1)
     expect(events[0]?.start?.dateTime).toBe('2031-09-10T16:00:00.000Z')
   })
@@ -314,6 +343,77 @@ describe('what reaches each calendar', () => {
   })
 })
 
+describe('settings that every event shows', () => {
+  const week = addDays(WEEK, 21)
+  const pastShift = 'per-past-shift'
+  let upcoming: ShiftSummary
+  const business = (fields: Record<string, unknown>) =>
+    call('/api/settings/business', {
+      method: 'PUT',
+      cookie: cookies.owner,
+      body: { name: 'Test Shop', timeZone: 'America/Chicago', weekStart: 1, payPeriod: 'biweekly', payPeriodAnchor: '2026-01-05', ...fields },
+    })
+  const mainStreet = (fields: Record<string, unknown>) =>
+    call('/api/settings/locations/loc-main', { method: 'PUT', cookie: cookies.owner, body: { name: 'Main Street', address: '1 Main Street', hours: [], ...fields } })
+
+  it('resend only the upcoming events of a renamed location', async () => {
+    upcoming = await addShift(STAFF, week)
+    await publish(week)
+    await settle()
+    // A published shift from two days ago, whose event was sent at the time.
+    const past = addDays(todayIn('America/Chicago'), -2)
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO schedule_week (id, location_id, week_start, state) VALUES (?1, 'loc-main', ?2, 'published')").bind(`loc-main_${past}`, past),
+      env.DB.prepare('INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES (?1, ?2, ?3, ?4, 540, 1020)').bind(pastShift, `loc-main_${past}`, STAFF, past),
+      env.DB.prepare("INSERT INTO calendar_event (shift_id, calendar_id, body) VALUES (?1, ?2, 'sent before')").bind(pastShift, calendarOf(fake, 'staff@example.com')?.id ?? ''),
+    ])
+
+    expect((await mainStreet({})).status).toBe(200)
+    expect(await outboxCount(), 'a save that changes nothing queues nothing').toBe(0)
+
+    expect((await mainStreet({ name: 'Main Street East', address: '2 Main Street' })).status).toBe(200)
+    const queued = await queuedShifts()
+    expect(queued).toContain(upcoming.id)
+    expect(queued).not.toContain(pastShift)
+    await settle()
+    expect(eventOf(fake, 'staff@example.com', upcoming.id)).toMatchObject({ summary: 'Shift at Main Street East', location: 'Main Street East, 2 Main Street' })
+
+    await mainStreet({})
+    await settle()
+  })
+
+  it('resend every upcoming event at its new time when the time zone changes', async () => {
+    expect((await business({})).status).toBe(200)
+    expect(await outboxCount(), 'a save that changes nothing queues nothing').toBe(0)
+
+    expect((await business({ timeZone: 'America/New_York' })).status).toBe(200)
+    const queued = await queuedShifts()
+    expect(queued).toContain(upcoming.id)
+    expect(queued).not.toContain(pastShift)
+    await settle()
+    expect(eventOf(fake, 'staff@example.com', upcoming.id)?.start).toEqual({
+      dateTime: zonedInstant(week, hour(9), 'America/New_York').toISOString(),
+      timeZone: 'America/New_York',
+    })
+
+    await business({})
+    await settle()
+    expect(eventOf(fake, 'staff@example.com', upcoming.id)?.start?.dateTime).toBe(zonedInstant(week, hour(9), 'America/Chicago').toISOString())
+  })
+
+  it('resend every upcoming event and rename each calendar when the business is renamed', async () => {
+    expect((await business({ name: 'Corner Shop' })).status).toBe(200)
+    expect(await queuedShifts()).not.toContain(pastShift)
+    await settle()
+    expect(eventOf(fake, 'staff@example.com', upcoming.id)?.description).toBe('Corner Shop')
+    expect(calendarOf(fake, 'staff@example.com')?.summary).toBe('Corner Shop shifts · staff')
+
+    await business({})
+    await settle()
+    expect(calendarOf(fake, 'staff@example.com')?.summary).toBe('Test Shop shifts · staff')
+  })
+})
+
 describe('resync and disconnect', () => {
   it('rebuilds a calendar its owner deleted at Google', async () => {
     const old = calendarOf(fake, 'staff@example.com')
@@ -339,6 +439,35 @@ describe('resync and disconnect', () => {
     expect((await connectThroughGoogle()).response.headers.get('location')).toBe('/settings?calendar=connected#calendar')
     await settle()
     expect(eventOf(fake, 'staff@example.com', shift.id)).toBeDefined()
+  })
+
+  it('shows a person whose calendar Google keeps refusing, and Resync tries again', async () => {
+    const invited = await call('/api/people', { method: 'POST', cookie: cookies.manager, body: { email: 'refused@example.com', displayName: 'Refused Person', role: 'staff' } })
+    expect(invited.status).toBe(201)
+    await fake.fetch(
+      new Request('http://fake/_fail', { method: 'POST', body: JSON.stringify({ status: 403, reason: 'forbidden', method: 'POST', path: '/calendars', body: 'Refused Person' }) }),
+    )
+    for (let run = 1; run <= MAX_ATTEMPTS; run += 1) await drainOutbox(env, { now: new Date(Date.now() + run * 2 * 60 * 60_000) })
+    const parked = await status()
+    expect(parked.people.find((entry) => entry.email === 'refused@example.com')).toMatchObject({ state: 'failed', problem: 'google_forbidden' })
+    expect(parked.failed).toBe(1)
+    expect(parked.pending).toBe(0)
+
+    await fake.fetch(new Request('http://fake/_recover', { method: 'POST' }))
+    expect((await call('/api/calendar/resync', { method: 'POST', cookie: cookies.owner })).status).toBe(200)
+    const retrying = await status()
+    expect(retrying.failed).toBe(0)
+    expect(retrying.people.find((entry) => entry.email === 'refused@example.com')?.state).toBe('waiting')
+    await settle()
+    expect((await status()).people.find((entry) => entry.email === 'refused@example.com')).toMatchObject({ state: 'linked', problem: null })
+  })
+
+  it('gives the previous account its token back when another account connects', async () => {
+    expect(liveGrants(ACCOUNT).length).toBeGreaterThan(0)
+    expect((await connectThroughGoogle({ email: OTHER_ACCOUNT })).response.headers.get('location')).toBe('/settings?calendar=connected#calendar')
+    expect(liveGrants(ACCOUNT)).toHaveLength(0)
+    expect(liveGrants(OTHER_ACCOUNT)).toHaveLength(1)
+    expect((await status()).connection).toMatchObject({ email: OTHER_ACCOUNT, state: 'connected' })
   })
 
   it('gives the token back to Google on disconnect, and then queues nothing', async () => {

@@ -34,8 +34,9 @@ const ACCOUNT = 'shop-calendars@example.com'
  * the median of the paired differences.
  *
  * Arrival is the wall time from the first of 40 edits to the moment the fake
- * holds all 40 new times, with one cron run fired after the edits, as the
- * five-minute tick would.
+ * holds all 40 new times, with cron ticks fired back to back after the edits.
+ * A tick sends at most 15 changes, so this takes three ticks, which the
+ * every-minute cron spreads over about three minutes.
  */
 export const sync: Probe = {
   name: 'sync',
@@ -152,19 +153,19 @@ export const sync: Probe = {
 
       const startedAt = performance.now()
       for (const id of ids) await edit(id)
-      await runCron()
-      const expected = new Map(ids.map((id) => [Buffer.from(id).toString('hex'), id]))
+      const expected = new Map(ids.map((id) => [`${Buffer.from(id).toString('hex')}v`, id]))
+      const shiftOf = (eventId: string) => expected.get(eventId.slice(0, eventId.indexOf('v') + 1))
       let arrived = 0
       while (performance.now() - startedAt < ARRIVAL_BUDGET_MS * 3) {
         const calendars = Object.values((await state()).calendars)
-        const latest = calendars.flatMap((calendar) => Object.values(calendar.events)).filter((event) => expected.has(event.id) && event.status === 'confirmed')
+        const latest = calendars.flatMap((calendar) => Object.values(calendar.events)).filter((event) => shiftOf(event.id) && event.status === 'confirmed')
         const fresh = latest.filter((event) => {
-          const id = expected.get(event.id) ?? ''
+          const id = shiftOf(event.id) ?? ''
           const date = addDays(WEEK, ids.indexOf(id) % 7)
           return event.start?.dateTime === zonedInstant(date, starts.get(id) ?? -1, demo.business.timeZone).toISOString()
         })
         if (fresh.length === CHANGES && (await drained())) break
-        await new Promise((resolve) => setTimeout(resolve, 100))
+        await runCron()
       }
       arrived = performance.now() - startedAt
       const calls = (await state()).requests.filter((request) => request.path.startsWith('/calendar/')).length
@@ -191,7 +192,7 @@ export const sync: Probe = {
           budget: ADDED_BUDGET_MS,
         },
         {
-          label: `${CHANGES} changes from the first edit to all of them in the fake Google, one cron run after the edits`,
+          label: `${CHANGES} changes from the first edit to all of them in the fake Google, cron ticks back to back after the edits`,
           value: arrived,
           unit: 'ms',
           budget: ARRIVAL_BUDGET_MS,

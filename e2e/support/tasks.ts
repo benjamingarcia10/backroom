@@ -14,9 +14,10 @@ export const OPENING = 'chk-demo-main-opening'
 /**
  * Runs the Worker's scheduled handler through the local runtime, as the cron
  * would at `at`. Keep `at` in the past: the same tick deletes sessions that
- * have expired by then.
+ * have expired by then. The default is the latest fifth minute, the tick that
+ * runs every job, not only the calendar's.
  */
-export async function runCron(at: Date = new Date()): Promise<void> {
+export async function runCron(at: Date = new Date(Math.floor(Date.now() / 300_000) * 300_000)): Promise<void> {
   const response = await fetch(`${APP_URL}/cdn-cgi/local/scheduled?time=${at.getTime()}`)
   if (!response.ok) throw new Error(`The scheduled handler answered ${response.status}: ${await response.text()}`)
 }

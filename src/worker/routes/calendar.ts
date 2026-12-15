@@ -1,4 +1,4 @@
-import { asc, eq, ne, sql } from 'drizzle-orm'
+import { asc, eq, ne, sql, type SQL } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
@@ -40,7 +40,10 @@ function pendingCookieOptions(c: Context) {
 
 const backToSettings = (c: Context, result: CalendarConnectResult) => c.redirect(`/settings?calendar=${result}#calendar`, 302)
 
-/** Problems a person can act on make the link fail; Google's own hiccups only keep it waiting while the app retries. */
+const KNOWN_ERRORS = new Set<string>(['google_unavailable', 'google_forbidden', 'event_conflict', 'calendar_missing'])
+const problemOf = (lastError: string): CalendarProblem => (KNOWN_ERRORS.has(lastError) ? (lastError as CalendarProblem) : 'google_rejected')
+
+/** A row that stopped, or an address Google refuses, needs the owner; anything else only waits while the app retries. */
 function personState(row: {
   email: string
   calendarId: string | null
@@ -49,14 +52,19 @@ function personState(row: {
   problem: 'address_refused' | null
   pending: number
   lastError: string | null
+  stoppedError: string | null
 }, account: string | null): Pick<CalendarPersonStatus, 'state' | 'problem'> {
   if (row.problem) return { state: 'failed', problem: row.problem }
-  const problem: CalendarProblem | null =
-    row.lastError === 'google_unavailable' ? 'google_unavailable' : row.lastError ? 'google_rejected' : null
+  if (row.stoppedError) return { state: 'failed', problem: problemOf(row.stoppedError) }
+  const problem = row.lastError ? problemOf(row.lastError) : null
   const shared = row.email.toLowerCase() === account || row.sharedWith === row.email.toLowerCase()
   const linked = row.calendarId !== null && row.accountEmail === account && shared && row.pending === 0
   return { state: linked ? 'linked' : 'waiting', problem }
 }
+
+/** The outbox rows about one person: their own row and their shifts'. */
+const rowsOf = (personId: SQL) => sql`((kind = 'person' AND subject_id = ${personId})
+  OR (kind = 'shift' AND subject_id IN (SELECT id FROM shift WHERE person_id = ${personId})))`
 
 export const calendar = router()
   .get('/', owner, async (c) => {
@@ -72,22 +80,26 @@ export const calendar = router()
           accountEmail: calendarLink.accountEmail,
           sharedWith: calendarLink.sharedWith,
           problem: calendarLink.problem,
-          pending: sql<number>`(SELECT count(*) FROM sync_outbox WHERE (kind = 'person' AND subject_id = ${person.id})
-            OR (kind = 'shift' AND subject_id IN (SELECT id FROM shift WHERE person_id = ${person.id})))`,
-          lastError: sql<string | null>`(SELECT max(last_error) FROM sync_outbox WHERE (kind = 'person' AND subject_id = ${person.id})
-            OR (kind = 'shift' AND subject_id IN (SELECT id FROM shift WHERE person_id = ${person.id})))`,
+          pending: sql<number>`(SELECT count(*) FROM sync_outbox WHERE failed_at IS NULL AND ${rowsOf(sql`${person.id}`)})`,
+          lastError: sql<string | null>`(SELECT max(last_error) FROM sync_outbox WHERE failed_at IS NULL AND ${rowsOf(sql`${person.id}`)})`,
+          // The person's own row first: when it stopped, its reason is the one the owner can act on.
+          stoppedError: sql<string | null>`(SELECT last_error FROM sync_outbox WHERE failed_at IS NOT NULL AND ${rowsOf(sql`${person.id}`)}
+            ORDER BY kind LIMIT 1)`,
         })
         .from(person)
         .leftJoin(calendarLink, eq(calendarLink.personId, person.id))
         .where(ne(person.state, 'removed'))
         .orderBy(asc(person.displayName)),
-      db.select({ count: sql<number>`count(*)` }).from(syncOutbox),
+      db
+        .select({ pending: sql<number>`count(*) FILTER (WHERE failed_at IS NULL)`, failed: sql<number>`count(*) FILTER (WHERE failed_at IS NOT NULL)` })
+        .from(syncOutbox),
     ])
     const connection = accounts[0] ?? null
     const account = connection?.email.toLowerCase() ?? null
     const body: CalendarStatusResponse = {
       connection,
-      pending: connection ? (pending[0]?.count ?? 0) : 0,
+      pending: connection ? (pending[0]?.pending ?? 0) : 0,
+      failed: connection ? (pending[0]?.failed ?? 0) : 0,
       people: people.map((row) => ({
         id: row.id,
         displayName: row.displayName,
@@ -149,14 +161,21 @@ export const calendar = router()
       await revokeToken(c.env, tokens.refresh_token ?? tokens.access_token)
       return backToSettings(c, 'scopes')
     }
-    if (!tokens.refresh_token) return backToSettings(c, 'no_refresh')
     const who = tokens.id_token ? emailFromIdToken(c.env, tokens.id_token, pending.nonce) : null
     if (!who?.ok) {
       console.error(JSON.stringify({ message: 'calendar connection failed', reason: who?.reason ?? 'no id_token' }))
       return backToSettings(c, 'google')
     }
-
     const db = database(c.env)
+    const previous = await db.select({ email: calendarAccount.email, refreshToken: calendarAccount.refreshToken }).from(calendarAccount).get()
+    // Google withdraws all of the app's access to an account when any one of its tokens is revoked,
+    // so a token of the connected account itself is never given back here: that would end the connection.
+    const sameAccount = previous?.email.toLowerCase() === who.email.toLowerCase()
+    if (!tokens.refresh_token) {
+      if (!sameAccount) await revokeToken(c.env, tokens.access_token)
+      return backToSettings(c, 'no_refresh')
+    }
+
     const now = new Date()
     const business = c.var.business
     const values = {
@@ -176,6 +195,10 @@ export const calendar = router()
       ...queueEverything(db, historyStart(business.timeZone, now), false),
       audit(db, c.var.viewer, { action: 'calendar.connected', entity: 'calendar_account', entityId: '1', detail: { email: who.email } }),
     ])
+    if (previous && !sameAccount) {
+      const token = await unseal(c.env.TOKEN_KEY, 'refresh', previous.refreshToken)
+      if (token) await revokeToken(c.env, token)
+    }
     return backToSettings(c, 'connected')
   })
 

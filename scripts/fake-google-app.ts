@@ -70,6 +70,7 @@ export interface AccessToken {
   email: string
   scopes: string[]
   expiresAt: number
+  revoked?: boolean
 }
 
 export interface FakeEvent {
@@ -98,6 +99,8 @@ export interface Failure {
   method?: string
   /** A substring of the path. */
   path?: string
+  /** A substring of the request body, to fail a request about one person only. */
+  body?: string
   times?: number
   until?: number
   reason?: string
@@ -123,6 +126,8 @@ export interface State {
   declinedScopes: string[]
   /** Addresses Google will not share a calendar with. */
   refusedAddresses: string[]
+  /** Leaves the refresh token out of the next code exchanges, as Google does for a consent it already holds. */
+  withholdRefreshToken: boolean
   serial: number
 }
 
@@ -139,6 +144,7 @@ function emptyState(): State {
     failures: [],
     declinedScopes: [],
     refusedAddresses: [],
+    withholdRefreshToken: false,
     serial: 0,
   }
 }
@@ -248,7 +254,7 @@ function caller(context: Context, scope: string): { email: string } | Reply {
   const header = context.request.headers.get('authorization') ?? ''
   const token = context.state.accessTokens[header.replace(/^Bearer /, '')]
   const grant = token?.grant ? context.state.grants[token.grant] : undefined
-  if (!token || token.expiresAt < Date.now() || !grant || grant.revoked) {
+  if (!token || token.revoked || token.expiresAt < Date.now() || !grant || grant.revoked) {
     return apiError(401, 'authError', 'Invalid Credentials')
   }
   if (!token.scopes.includes(scope)) return apiError(403, 'insufficientPermissions', 'Insufficient Permission')
@@ -318,6 +324,7 @@ export function createFakeGoogleApp() {
         const options = json(body)
         if (Array.isArray(options.declinedScopes)) state.declinedScopes = options.declinedScopes.map(String)
         if (Array.isArray(options.refusedAddresses)) state.refusedAddresses = options.refusedAddresses.map(String)
+        if (typeof options.withholdRefreshToken === 'boolean') state.withholdRefreshToken = options.withholdRefreshToken
         return { json: { ok: true } }
       },
     },
@@ -448,7 +455,7 @@ export function createFakeGoogleApp() {
         const consent = `${authorization.clientId} ${email}`
         let refreshToken: string | undefined
         // Google hands out a refresh token on the first consent, and later only when the app asks for consent again.
-        if (authorization.offline && (authorization.forceConsent || !state.consents.includes(consent))) {
+        if (authorization.offline && !state.withholdRefreshToken && (authorization.forceConsent || !state.consents.includes(consent))) {
           refreshToken = `fake-refresh-${crypto.randomUUID()}`
           state.grants[refreshToken] = { email, clientId: authorization.clientId, scopes: granted, revoked: false }
           if (!state.consents.includes(consent)) state.consents.push(consent)
@@ -470,9 +477,13 @@ export function createFakeGoogleApp() {
       path: '/revoke',
       handle: ({ body, url }) => {
         const token = new URLSearchParams(body).get('token') ?? url.searchParams.get('token') ?? ''
-        const grant = state.grants[token] ?? state.grants[state.accessTokens[token]?.grant ?? '']
-        if (!grant) return oauthError('invalid_token', 'Token expired or revoked')
-        grant.revoked = true
+        const access = state.accessTokens[token]
+        const grant = state.grants[token] ?? state.grants[access?.grant ?? '']
+        const email = grant?.email ?? access?.email
+        if (!email || grant?.revoked || access?.revoked) return oauthError('invalid_token', 'Token expired or revoked')
+        // As at Google, revoking any one token withdraws the app's whole access to that account.
+        for (const each of Object.values(state.grants)) if (each.email === email && (!grant || each.clientId === grant.clientId)) each.revoked = true
+        for (const each of Object.values(state.accessTokens)) if (each.email === email) each.revoked = true
         return { json: {} }
       },
     },
@@ -590,10 +601,13 @@ export function createFakeGoogleApp() {
   ]
 
   /** The failure a test asked for that matches this request, counted down as it is used. */
-  function injected(method: string, path: string): Reply | null {
+  function injected(method: string, path: string, body: string): Reply | null {
     const now = Date.now()
     state.failures = state.failures.filter((failure) => (failure.times === undefined || failure.times > 0) && (failure.until === undefined || failure.until > now))
-    const failure = state.failures.find((candidate) => (!candidate.method || candidate.method === method) && (!candidate.path || path.includes(candidate.path)))
+    const failure = state.failures.find(
+      (candidate) =>
+        (!candidate.method || candidate.method === method) && (!candidate.path || path.includes(candidate.path)) && (!candidate.body || body.includes(candidate.body)),
+    )
     if (!failure) return null
     if (failure.times !== undefined) failure.times -= 1
     const reply = apiError(failure.status, failure.reason ?? (failure.status >= 500 ? 'backendError' : 'failed'), 'Injected by the fake')
@@ -617,13 +631,14 @@ export function createFakeGoogleApp() {
     if (!control) state.requests.push({ method, path: path + url.search, at: new Date().toISOString() })
 
     let reply: Reply
-    const failure = control ? null : injected(method, path)
+    const body = method === 'GET' ? '' : await request.text()
+    const failure = control ? null : injected(method, path, body)
     if (failure) {
       reply = failure
     } else if (!route) {
       reply = { status: 404, json: { error: { code: 404, message: `The fake has no ${method} ${path}` } } }
     } else {
-      reply = await route.handle({ state, url, request, body: method === 'GET' ? '' : await request.text() }, match)
+      reply = await route.handle({ state, url, request, body }, match)
     }
 
     const payload = reply.json === undefined ? (reply.body ?? '') : JSON.stringify(reply.json)

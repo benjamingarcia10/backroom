@@ -5,23 +5,33 @@ import { prepareToday } from './tasks/day.ts'
 
 export interface CronJob {
   name: string
+  /** The job runs on ticks whose scheduled minute is a multiple of this. */
+  everyMinutes: 1 | 5
   run(env: Env, scheduledTime: Date): Promise<void>
 }
 
 /**
- * Every job runs on each five-minute tick. Add a job here to schedule it.
- * A job must be safe to run again for the same moment, because a tick can be
- * retried and the next tick repeats most of the work.
+ * The cron ticks every minute. Add a job here to schedule it. A job must be
+ * safe to run again for the same moment, because a tick can be retried and
+ * the next tick repeats most of the work.
+ *
+ * The free plan allows 50 subrequests a tick, and each D1 round trip and each
+ * Google call is one. The busiest tick is a fifth minute with a full calendar
+ * send: 6 for the other jobs (1 for sessions, 2 for today, 3 for trades when
+ * one ends), 4 D1 round trips for the calendar and its 15 Google calls (the
+ * token refresh among them), 25 in all.
  */
 const jobs: CronJob[] = [
-  { name: 'delete expired sessions', run: deleteExpiredSessions },
-  { name: "prepare today's checklists and recurring tasks", run: prepareToday },
-  { name: 'end trades whose shift has started or changed', run: endTradesOnTick },
-  { name: 'send calendar changes to Google', run: async (env, scheduledTime) => void (await drainOutbox(env, { now: scheduledTime })) },
+  { name: 'delete expired sessions', everyMinutes: 5, run: deleteExpiredSessions },
+  { name: "prepare today's checklists and recurring tasks", everyMinutes: 5, run: prepareToday },
+  { name: 'end trades whose shift has started or changed', everyMinutes: 5, run: endTradesOnTick },
+  { name: 'send calendar changes to Google', everyMinutes: 1, run: async (env, scheduledTime) => void (await drainOutbox(env, { now: scheduledTime })) },
 ]
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {
-  for (const job of jobs) {
+  // From the scheduled time, not a count kept in memory, so a retried or skipped tick decides the same way.
+  const minute = Math.floor(scheduledTime.getTime() / 60_000)
+  for (const job of jobs.filter((each) => minute % each.everyMinutes === 0)) {
     try {
       await job.run(env, scheduledTime)
     } catch (error) {

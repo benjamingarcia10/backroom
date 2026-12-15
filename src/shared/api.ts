@@ -515,16 +515,24 @@ export interface TradeCoworkersResponse {
   coworkers: TradePerson[]
 }
 
-/** How one person's Google calendar stands. `waiting` covers a calendar not made yet and changes not sent yet. */
+/**
+ * How one person's Google calendar stands. `waiting` covers a calendar not
+ * made yet and changes not sent yet, which the app keeps trying. `failed`
+ * needs the owner: a change stopped after its last attempt, or Google would
+ * not share with the person's address.
+ */
 export type CalendarLinkState = 'linked' | 'waiting' | 'failed'
 
 /**
  * Why a calendar is not up to date. `address_refused`: Google would not share
  * with the person's email, so it is probably not a Google account.
- * `google_unavailable` and `google_rejected`: Google failed an attempt, and
- * the app tries again by itself.
+ * `google_unavailable`: Google did not answer. `google_forbidden`: Google said
+ * the connected account lacks a permission. `event_conflict`: Google holds the
+ * shift's event id in a state the app cannot update. `calendar_missing`: the
+ * person's calendar is not there yet, or Google could not find it.
+ * `google_rejected`: Google refused a change for another reason.
  */
-export type CalendarProblem = 'address_refused' | 'google_unavailable' | 'google_rejected'
+export type CalendarProblem = 'address_refused' | 'google_unavailable' | 'google_forbidden' | 'event_conflict' | 'calendar_missing' | 'google_rejected'
 
 export interface CalendarPersonStatus {
   id: string
@@ -537,8 +545,10 @@ export interface CalendarPersonStatus {
 export interface CalendarStatusResponse {
   /** Null while no Google account is connected. `reconnect` means Google stopped accepting the app's access. */
   connection: { email: string; state: 'connected' | 'reconnect'; connectedAt: string } | null
-  /** Changes waiting to reach Google. */
+  /** Changes waiting to reach Google, which the app keeps trying. */
   pending: number
+  /** Changes that stopped after their last attempt. Resync tries them again. */
+  failed: number
   people: CalendarPersonStatus[]
 }
 

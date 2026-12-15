@@ -44,7 +44,9 @@ CREATE INDEX calendar_event_calendar_idx ON calendar_event (calendar_id);
 -- One row per person or shift whose calendar may be out of date. A later
 -- change to the same subject bumps generation instead of adding a row, so ten
 -- edits cost one call. next_attempt_at '' means due now. claim marks the run
--- that holds the row until next_attempt_at, its lease.
+-- that holds the row until next_attempt_at, its lease. failed_at is set when
+-- the row gave up after its last attempt: it is not sent again until a new
+-- change to its subject, a reconnect or the owner's Resync.
 CREATE TABLE sync_outbox (
   kind TEXT NOT NULL CHECK (kind IN ('person', 'shift')),
   subject_id TEXT NOT NULL,
@@ -54,6 +56,7 @@ CREATE TABLE sync_outbox (
   claim TEXT,
   last_error TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  failed_at TEXT,
   PRIMARY KEY (kind, subject_id)
 );
 

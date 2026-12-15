@@ -63,7 +63,47 @@ export function eventsOf(fake: FakeGoogle, email: string): FakeEvent[] {
 }
 
 export function eventOf(fake: FakeGoogle, email: string, shiftId: string): FakeEvent | undefined {
-  return eventsOf(fake, email).find((event) => event.id === eventIdFor(shiftId))
+  const calendar = calendarOf(fake, email)
+  return calendar ? eventsOf(fake, email).find((event) => event.id === eventIdFor(shiftId, calendar.id)) : undefined
+}
+
+/** Every outbox, event and calendar row, to show that a run changed nothing. */
+export async function syncTables(): Promise<unknown[]> {
+  return Promise.all(
+    ['sync_outbox', 'calendar_event', 'calendar_link', 'calendar_account'].map(async (table) => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all()).results),
+  )
+}
+
+/** The Worker's environment with a database that counts its round trips, each one a subrequest. */
+export function countingEnv(): { env: Env; roundTrips: () => number } {
+  let trips = 0
+  const inners = new WeakMap<object, D1PreparedStatement>()
+  const statement = (inner: D1PreparedStatement): D1PreparedStatement => {
+    const outer = new Proxy(inner, {
+      get(target, key) {
+        if (key === 'bind') return (...values: unknown[]) => statement(target.bind(...values))
+        if (key === 'all' || key === 'raw' || key === 'run' || key === 'first') trips += 1
+        const value: unknown = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    inners.set(outer, inner)
+    return outer
+  }
+  const db = new Proxy(env.DB, {
+    get(target, key) {
+      if (key === 'prepare') return (query: string) => statement(target.prepare(query))
+      if (key === 'batch') {
+        return (statements: D1PreparedStatement[]) => {
+          trips += 1
+          return target.batch(statements.map((each) => inners.get(each) ?? each))
+        }
+      }
+      const value: unknown = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { env: { ...env, DB: db }, roundTrips: () => trips }
 }
 
 /** Requests the Worker sent to Google's Calendar API and token endpoint. */

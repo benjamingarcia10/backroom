@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, Clock, TriangleAlert } from 'lucide-react'
-import type { CalendarConnectResult, CalendarConnectStart, CalendarPersonStatus, CalendarStatusResponse } from '../../../shared/api.ts'
+import type { CalendarConnectResult, CalendarConnectStart, CalendarPersonStatus, CalendarProblem, CalendarStatusResponse } from '../../../shared/api.ts'
 import { api } from '../../lib/api.ts'
 import { failureMessage } from '../../lib/form.ts'
 import { Badge, Button, Card, Dialog, List, ListRow, Skeleton, useToast } from '../../ui/index.ts'
@@ -20,10 +20,28 @@ const RESULTS: Record<CalendarConnectResult, { message: string; tone: 'success' 
   scopes: { message: 'Both calendar permissions are needed. Press Connect again and leave both ticked.', tone: 'danger' },
 }
 
+/** What stopped, and what the owner can do about it. */
+const STOPPED: Record<CalendarProblem, (person: CalendarPersonStatus) => string> = {
+  address_refused: (person) => `Google would not share with ${person.email}. Check it is a Google account, then press Resync.`,
+  google_forbidden: () => 'Google refused the connected account access. Disconnect, connect again with both permissions ticked, then press Resync.',
+  event_conflict: () => 'Google would not take a shift’s event. Press Resync. If it stays, delete that shift and add it again.',
+  calendar_missing: () => 'Google could not find this person’s calendar. Press Resync to make it again.',
+  google_unavailable: () => 'Google did not answer after many tries. Press Resync to try again.',
+  google_rejected: () => 'Google kept refusing a change. Press Resync to try again.',
+}
+
+/** What is happening while the app still retries by itself. */
+const RETRYING: Partial<Record<CalendarProblem, string>> = {
+  google_unavailable: 'Google did not answer. The app tries again by itself.',
+  google_forbidden: 'Google refused access. The app tries a few more times.',
+  calendar_missing: 'Their calendar is being made. Their shifts follow.',
+  google_rejected: 'Google refused a change. The app tries again by itself.',
+  event_conflict: 'Google refused a shift’s event. The app tries again by itself.',
+}
+
 function reasonFor(person: CalendarPersonStatus): string {
-  if (person.problem === 'address_refused') return `Google would not share with ${person.email}. Check it is a Google account, then press Resync.`
-  if (person.problem === 'google_unavailable') return 'Google did not answer. The app tries again by itself.'
-  if (person.problem === 'google_rejected') return 'Google refused a change. The app tries again; press Resync if it stays.'
+  if (person.state === 'failed' && person.problem) return STOPPED[person.problem](person)
+  if (person.problem && RETRYING[person.problem]) return RETRYING[person.problem] ?? ''
   if (person.state === 'waiting') return 'Changes are on their way to Google.'
   return person.email
 }
@@ -134,6 +152,15 @@ export function CalendarCard() {
               <p className={styles.warning}>
                 <TriangleAlert aria-hidden="true" />
                 <span>Google stopped accepting the app’s access, so calendars are not updating. Reconnect to send the waiting changes.</span>
+              </p>
+            )}
+            {data.failed > 0 && (
+              <p className={styles.warning}>
+                <TriangleAlert aria-hidden="true" />
+                <span>
+                  {data.failed === 1 ? '1 change' : `${data.failed} changes`} could not reach Google after many tries. Press Resync every calendar to try
+                  again.
+                </span>
               </p>
             )}
             <p className={styles.note} aria-live="polite">

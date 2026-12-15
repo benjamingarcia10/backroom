@@ -402,6 +402,7 @@ export const syncOutbox = sqliteTable(
     claim: text('claim'),
     lastError: text('last_error'),
     createdAt: text('created_at').notNull().default(utcNow),
+    failedAt: text('failed_at'),
   },
   (table) => [primaryKey({ columns: [table.kind, table.subjectId] }), index('sync_outbox_due_idx').on(table.nextAttemptAt)],
 )

@@ -10,8 +10,10 @@ import { APP_URL, expect, hasNoHorizontalScroll, resetDatabase, shellReady, sql,
 /** The business's own Google account, which owns every person's calendar. */
 const ACCOUNT = 'shop-calendars@example.com'
 const NINE_TO_FIVE = { starts: 9 * 60, ends: 17 * 60 }
-/** The event id the app gives a shift: its id's bytes in hex, which Google accepts. */
-const eventIdFor = (shiftId: string) => Buffer.from(shiftId).toString('hex')
+/** The start of every event id the app gives a shift: its id's bytes in hex, then `v` and the calendar's id in hex. */
+const eventIdPrefix = (shiftId: string) => `${Buffer.from(shiftId).toString('hex')}v`
+/** The most Google calls one cron tick makes. */
+const TICK_CALLS = 15
 const emailOf = (person: PersonKey) => demo.people.find((entry) => entry.id === PEOPLE[person].id)?.email ?? ''
 
 async function fake(path: string, body?: unknown): Promise<void> {
@@ -63,7 +65,7 @@ async function openCalendarSettings(page: Page) {
 
 /** The live events of one shift, in the calendar shared with this address. */
 async function eventsOfShift(email: string, shiftId: string): Promise<FakeEvent[]> {
-  return (await eventsOf(email)).filter((event) => event.id === eventIdFor(shiftId))
+  return (await eventsOf(email)).filter((event) => event.id.startsWith(eventIdPrefix(shiftId)))
 }
 
 /** The owner connects the business's Google account through the fake's consent page. */
@@ -134,7 +136,6 @@ test.describe('Google Calendar sync', () => {
     const teo = await eventsOfShift(emailOf('teo'), 'b6-pub-teo')
     expect(teo).toHaveLength(1)
     expect(teo[0]).toMatchObject({
-      id: eventIdFor('b6-pub-teo'),
       start: { dateTime: zonedInstant(dayOf(0), 9 * 60, ZONE).toISOString(), timeZone: ZONE },
       end: { dateTime: zonedInstant(dayOf(0), 17 * 60, ZONE).toISOString(), timeZone: ZONE },
     })
@@ -239,7 +240,7 @@ test.describe('Google Calendar sync', () => {
     expect(Number((await sql('SELECT min(attempts) FROM sync_outbox'))[0]?.[0])).toBeGreaterThan(0)
 
     await fake('/_recover')
-    // The next tick after the retry time, as the five-minute cron would reach it.
+    // A tick after the retry time.
     await runCron(new Date(Date.now() + 5 * 60_000))
     await syncAll()
     const teo = await eventsOfShift(emailOf('teo'), 'b6-retry-a')
@@ -253,8 +254,8 @@ test.describe('Google Calendar sync', () => {
     await page.screenshot({ path: testInfo.outputPath('sync-retry.png') })
   })
 
-  // Lane 8. 120 shifts published at once: no run makes more than 40 Google calls, and three runs send them all.
-  test('a week of 120 shifts reaches Google within three runs of at most 40 calls each', async ({ page, isMobile }, testInfo) => {
+  // Lane 8. 120 shifts published at once: no one-minute tick makes more than 15 Google calls, and they all arrive within twelve ticks.
+  test('a week of 120 shifts reaches Google in one-minute ticks of at most 15 calls each', async ({ page, isMobile }, testInfo) => {
     test.skip(isMobile, 'laptop lane')
     const people: PersonKey[] = ['rowan', 'imani', 'teo', 'priya', 'jonah']
     await seedWeek(
@@ -273,18 +274,18 @@ test.describe('Google Calendar sync', () => {
     await untilNothingHeld()
 
     const perRun: number[] = []
-    for (let run = 0; run < 3; run += 1) {
+    for (let run = 0; run < 12 && (await outbox()) > 0; run += 1) {
       const before = await calendarRequests()
       await runCron()
       await untilNothingHeld()
       perRun.push((await calendarRequests()) - before)
     }
-    expect(Math.max(...perRun)).toBeLessThanOrEqual(40)
+    expect(Math.max(...perRun)).toBeLessThanOrEqual(TICK_CALLS)
     expect(await outbox()).toBe(0)
     const state = await fakeState()
-    const bulk = new Set(Array.from({ length: 120 }, (_, index) => eventIdFor(`b6-bulk-${index}`)))
+    const bulk = Array.from({ length: 120 }, (_, index) => eventIdPrefix(`b6-bulk-${index}`))
     const live = Object.values(state.calendars).flatMap((calendar) =>
-      Object.values(calendar.events).filter((event) => event.status === 'confirmed' && bulk.has(event.id)),
+      Object.values(calendar.events).filter((event) => event.status === 'confirmed' && bulk.some((prefix) => event.id.startsWith(prefix))),
     )
     expect(live).toHaveLength(120)
     await openCalendarSettings(page)

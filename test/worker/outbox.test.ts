@@ -2,11 +2,24 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { shiftSchema, shiftUpdateSchema } from '../../src/shared/schemas.ts'
 import { addDays } from '../../src/shared/time.ts'
-import { RUN_CALLS, drainOutbox, eventIdFor } from '../../src/worker/calendar/outbox.ts'
+import { MAX_ATTEMPTS, RUN_CALLS, drainOutbox, eventIdFor } from '../../src/worker/calendar/outbox.ts'
 import { database } from '../../src/worker/db/client.ts'
 import { createShift, publishWeek, updateShift } from '../../src/worker/schedule/shifts.ts'
 import { addPerson, migrate, seedBusiness } from './support.ts'
-import { ACCOUNT, calendarOf, connectDirectly, eventOf, eventsOf, googleCalls, outboxCount, settle, useFakeGoogle, type FakeGoogle } from './calendar-support.ts'
+import {
+  ACCOUNT,
+  calendarOf,
+  connectDirectly,
+  countingEnv,
+  eventOf,
+  eventsOf,
+  googleCalls,
+  outboxCount,
+  settle,
+  syncTables,
+  useFakeGoogle,
+  type FakeGoogle,
+} from './calendar-support.ts'
 
 const MAIN = 'loc-main'
 /** A Monday far ahead, and the business week starts on Monday. */
@@ -36,7 +49,36 @@ async function publish(weekStart = WEEK) {
 async function row(kind: string, subjectId: string) {
   return env.DB.prepare('SELECT * FROM sync_outbox WHERE kind = ?1 AND subject_id = ?2')
     .bind(kind, subjectId)
-    .first<{ generation: number; attempts: number; next_attempt_at: string; last_error: string | null; claim: string | null }>()
+    .first<{ generation: number; attempts: number; next_attempt_at: string; last_error: string | null; claim: string | null; failed_at: string | null }>()
+}
+
+async function failAtGoogle(failure: Record<string, unknown>) {
+  await fake.fetch(new Request('http://fake/_fail', { method: 'POST', body: JSON.stringify(failure) }))
+}
+
+/** Teo's event id for a shift, in the calendar shared with him. */
+function teoEventId(shiftId: string): string {
+  const calendar = calendarOf(fake, 'teo@example.com')
+  if (!calendar) throw new Error('Teo has no calendar')
+  return eventIdFor(shiftId, calendar.id)
+}
+
+/** Shifts written straight to a draft week, then published, which queues them all. */
+async function publishBulk(weekStart: string, count: number, personOf: (index: number) => string, prefix: string) {
+  await env.DB.prepare("INSERT INTO schedule_week (id, location_id, week_start) VALUES (?1, 'loc-main', ?2) ON CONFLICT DO NOTHING")
+    .bind(`loc-main_${weekStart}`, weekStart)
+    .run()
+  for (let index = 0; index < count; index += 1) {
+    await env.DB.prepare('INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .bind(`${prefix}-${index}`, `loc-main_${weekStart}`, personOf(index), addDays(weekStart, index % 7), (index % 20) * 60, (index % 20) * 60 + 30)
+      .run()
+  }
+  await publish(weekStart)
+}
+
+/** Runs the outbox once at each of `times` later moments, each past any retry time a run can set. */
+async function runLater(times: number) {
+  for (let index = 1; index <= times; index += 1) await drainOutbox(env, { now: new Date(Date.now() + index * 2 * 60 * 60_000) })
 }
 
 /** Teo and Nina have calendars, and Teo has one published shift waiting to be sent. */
@@ -97,25 +139,15 @@ describe('sending the outbox', () => {
     expect(eventOf(fake, 'teo@example.com', shift.id)?.start?.dateTime).toBe('2031-06-02T18:00:00.000Z')
   })
 
-  it('never makes more than its limit of calls, and three runs send 120 shifts', async () => {
+  it('never makes more than its limit of calls, and eight runs send 120 shifts', async () => {
     await connectDirectly(fake)
     await settle()
-    const nextWeek = addDays(WEEK, 7)
-    for (let index = 0; index < 120; index += 1) {
-      await env.DB.prepare(
-        `INSERT INTO schedule_week (id, location_id, week_start) VALUES (?1, 'loc-main', ?2) ON CONFLICT DO NOTHING`,
-      )
-        .bind(`loc-main_${nextWeek}`, nextWeek)
-        .run()
-      await env.DB.prepare('INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
-        .bind(`shift-bulk-${index}`, `loc-main_${nextWeek}`, index % 2 ? teoId : ninaId, addDays(nextWeek, index % 7), (index % 20) * 60, (index % 20) * 60 + 30)
-        .run()
-    }
-    await publish(nextWeek)
+    await publishBulk(addDays(WEEK, 7), 120, (index) => (index % 2 ? teoId : ninaId), 'shift-bulk')
     expect(await outboxCount()).toBe(120)
 
-    const runs = [await drainOutbox(env), await drainOutbox(env), await drainOutbox(env)]
-    expect(runs.map((run) => run.calls)).toEqual([RUN_CALLS, RUN_CALLS, RUN_CALLS])
+    const runs = []
+    for (let run = 0; run < 120 / RUN_CALLS; run += 1) runs.push(await drainOutbox(env))
+    expect(runs.map((run) => run.calls)).toEqual(runs.map(() => RUN_CALLS))
     expect(eventsOf(fake, 'teo@example.com').length + eventsOf(fake, 'nina@example.com').length).toBe(120)
     expect(await outboxCount()).toBe(0)
   })
@@ -147,7 +179,7 @@ describe('sending the outbox', () => {
     if (!calendar) throw new Error('Teo has no calendar')
     // The crashed run had recorded the event and inserted it, then died before storing what it sent.
     await env.DB.prepare('INSERT INTO calendar_event (shift_id, calendar_id) VALUES (?1, ?2)').bind(shift.id, calendar.id).run()
-    calendar.events[eventIdFor(shift.id)] = { id: eventIdFor(shift.id), status: 'confirmed', summary: 'Half sent' }
+    calendar.events[teoEventId(shift.id)] = { id: teoEventId(shift.id), status: 'confirmed', summary: 'Half sent' }
 
     await drainOutbox(env)
     expect(eventsOf(fake, 'teo@example.com')).toHaveLength(1)
@@ -157,11 +189,11 @@ describe('sending the outbox', () => {
 
 interface FailureCase {
   name: string
-  failure: Record<string, unknown>
+  failure: Record<string, unknown> | null
+  /** An event already in Teo's calendar under the shift's id. */
+  existing?: 'confirmed' | 'cancelled'
   /** What the run should leave behind. */
   expectAfter: (shiftId: string) => Promise<void>
-  /** Whether the shift's event exists once Google recovers and the retry time has passed. */
-  recovers: boolean
 }
 
 const failures: FailureCase[] = [
@@ -173,7 +205,6 @@ const failures: FailureCase[] = [
       expect(waiting).toMatchObject({ attempts: 1, last_error: 'google_unavailable', claim: null })
       expect(new Date(waiting?.next_attempt_at ?? 0).getTime()).toBeGreaterThan(Date.now())
     },
-    recovers: true,
   },
   {
     name: 'a 503 with Retry-After waits at least that long',
@@ -182,7 +213,6 @@ const failures: FailureCase[] = [
       const waiting = await row('shift', shiftId)
       expect(new Date(waiting?.next_attempt_at ?? 0).getTime()).toBeGreaterThan(Date.now() + 14 * 60_000)
     },
-    recovers: true,
   },
   {
     name: 'a 429 stops the run and keeps the row for the time Google names, without counting an attempt',
@@ -192,38 +222,130 @@ const failures: FailureCase[] = [
       expect(waiting?.attempts).toBe(0)
       expect(new Date(waiting?.next_attempt_at ?? 0).getTime()).toBeGreaterThan(Date.now() + 60_000)
     },
-    recovers: true,
   },
   {
     name: 'a 403 rate limit is treated as a 429',
     failure: { status: 403, reason: 'rateLimitExceeded', times: 1 },
     expectAfter: async (shiftId) => expect((await row('shift', shiftId))?.attempts).toBe(0),
-    recovers: true,
+  },
+  {
+    name: 'a 403 that is not a rate limit counts an attempt with its reason, and the calendar is kept',
+    failure: { status: 403, reason: 'forbidden', method: 'POST', path: '/events', times: 1 },
+    expectAfter: async (shiftId) => {
+      expect(await row('shift', shiftId)).toMatchObject({ attempts: 1, last_error: 'google_forbidden', claim: null })
+      expect(Object.keys(fake.state.calendars)).toHaveLength(2)
+      expect(await outboxCount()).toBe(1)
+    },
   },
   {
     name: 'a 409 on insert means the event exists, so it is updated in place',
     failure: { status: 409, method: 'POST', path: '/events', times: 1 },
+    existing: 'confirmed',
     expectAfter: async (shiftId) => expect(await row('shift', shiftId)).toBeNull(),
-    recovers: true,
+  },
+  {
+    name: 'an id deleted earlier answers 409 on insert, and the update brings the event back',
+    failure: null,
+    existing: 'cancelled',
+    expectAfter: async (shiftId) => {
+      expect(await row('shift', shiftId)).toBeNull()
+      expect(eventOf(fake, 'teo@example.com', shiftId)?.status).toBe('confirmed')
+    },
+  },
+  {
+    name: 'a 409 on insert and then a 404 on update counts an attempt as a conflict over the id',
+    failure: { status: 404, method: 'PUT', path: '/events', times: 1 },
+    existing: 'cancelled',
+    expectAfter: async (shiftId) => expect(await row('shift', shiftId)).toMatchObject({ attempts: 1, last_error: 'event_conflict', claim: null }),
   },
 ]
 
-describe.each(failures)('when Google answers with a failure: $name', ({ failure, expectAfter, recovers }) => {
+describe.each(failures)('when Google answers with a failure: $name', ({ failure, existing, expectAfter }) => {
   it('keeps every change and sends it exactly once after recovery', async () => {
     const shift = await oneShiftWaiting()
-    if (failure.status === 409) {
-      // The insert is refused as a duplicate only when the event is already there.
-      const calendar = calendarOf(fake, 'teo@example.com')
-      if (calendar) calendar.events[eventIdFor(shift.id)] = { id: eventIdFor(shift.id), status: 'confirmed', summary: 'Old' }
-    }
-    await fake.fetch(new Request('http://fake/_fail', { method: 'POST', body: JSON.stringify(failure) }))
+    const calendar = calendarOf(fake, 'teo@example.com')
+    if (existing && calendar) calendar.events[teoEventId(shift.id)] = { id: teoEventId(shift.id), status: existing, summary: 'Old' }
+    if (failure) await failAtGoogle(failure)
     await drainOutbox(env)
     await expectAfter(shift.id)
 
     await fake.fetch(new Request('http://fake/_recover', { method: 'POST' }))
     await settle(LATER())
-    expect(eventsOf(fake, 'teo@example.com').filter((event) => event.id === eventIdFor(shift.id))).toHaveLength(recovers ? 1 : 0)
+    expect(eventsOf(fake, 'teo@example.com').filter((event) => event.id === teoEventId(shift.id))).toHaveLength(1)
     expect(eventOf(fake, 'teo@example.com', shift.id)?.summary).toBe('Shift at Main Street')
+  })
+})
+
+describe('rows that cannot make progress', () => {
+  it('never hold up another person, and a run with nothing due writes nothing', async () => {
+    // Google refuses to make Teo a calendar, so his shifts wait on it.
+    await failAtGoogle({ status: 403, reason: 'forbidden', method: 'POST', path: '/calendars', body: 'teo' })
+    await connectDirectly(fake)
+    await settle()
+    expect(calendarOf(fake, 'nina@example.com')).toBeDefined()
+    expect(calendarOf(fake, 'teo@example.com')).toBeUndefined()
+    expect(await row('person', teoId)).toMatchObject({ attempts: 1, last_error: 'google_forbidden' })
+
+    await publishBulk(addDays(WEEK, 7), RUN_CALLS + 5, () => teoId, 'shift-blocked')
+    await drainOutbox(env)
+    await drainOutbox(env)
+    const waiting = await env.DB.prepare("SELECT count(*) AS n FROM sync_outbox WHERE kind = 'shift' AND next_attempt_at > ?1")
+      .bind(new Date().toISOString())
+      .first('n')
+    expect(waiting, 'every blocked row waits for a later time').toBe(RUN_CALLS + 5)
+
+    const nina = await addShift(ninaId)
+    await publish()
+    await drainOutbox(env)
+    expect(eventOf(fake, 'nina@example.com', nina.id)).toBeDefined()
+
+    const before = await syncTables()
+    const counted = countingEnv()
+    const idle = await drainOutbox(counted.env)
+    expect(idle).toMatchObject({ rows: 0, calls: 0 })
+    expect(counted.roundTrips(), 'an idle run reads once').toBe(1)
+    expect(await syncTables()).toEqual(before)
+  })
+
+  it('shows why a person has no calendar, and stops after its last attempt until the owner acts', async () => {
+    await failAtGoogle({ status: 403, reason: 'forbidden', method: 'POST', path: '/calendars', body: 'teo' })
+    await connectDirectly(fake)
+    await settle()
+    await runLater(MAX_ATTEMPTS)
+    const parked = await row('person', teoId)
+    expect(parked).toMatchObject({ attempts: MAX_ATTEMPTS, last_error: 'google_forbidden', claim: null })
+    expect(parked?.failed_at).not.toBeNull()
+
+    const calls = googleCalls(fake)
+    await runLater(3)
+    expect(googleCalls(fake), 'a parked row is not sent again by itself').toBe(calls)
+  })
+
+  it('stops retrying an event Google keeps refusing, and says why', async () => {
+    const shift = await oneShiftWaiting()
+    await failAtGoogle({ status: 400, method: 'POST', path: '/events' })
+    await runLater(MAX_ATTEMPTS + 2)
+    const parked = await row('shift', shift.id)
+    expect(parked).toMatchObject({ attempts: MAX_ATTEMPTS, last_error: 'google_rejected_400' })
+    expect(parked?.failed_at).not.toBeNull()
+  })
+
+  it('reads once and writes nothing when the calendar is not connected or the module is off', async () => {
+    for (const setUp of [
+      async () => undefined,
+      async () => {
+        await connectDirectly(fake)
+        await env.DB.prepare("UPDATE business SET modules = (SELECT json_group_array(value) FROM json_each(business.modules) WHERE value <> 'calendar_sync')").run()
+      },
+    ]) {
+      await setUp()
+      const before = await syncTables()
+      const counted = countingEnv()
+      expect(await drainOutbox(counted.env)).toMatchObject({ rows: 0, calls: 0 })
+      expect(counted.roundTrips()).toBe(1)
+      expect(await syncTables()).toEqual(before)
+    }
+    await seedBusiness()
   })
 })
 
@@ -270,13 +392,26 @@ describe('tokens and calendars that go away', () => {
     const shift = await oneShiftWaiting()
     await settle()
     const calendar = calendarOf(fake, 'teo@example.com')
-    const event = calendar?.events[eventIdFor(shift.id)]
+    const event = calendar?.events[teoEventId(shift.id)]
     if (event) event.status = 'cancelled'
     const outcome = await updateShift(db(), actor(), shift.id, shiftUpdateSchema.parse({ ...shift, personId: ninaId }))
     expect(outcome.ok).toBe(true)
     await settle()
     expect(eventOf(fake, 'nina@example.com', shift.id)).toBeDefined()
     expect(await outboxCount()).toBe(0)
+  })
+
+  it('gives a shift that moves to someone else an id of its own in their calendar', async () => {
+    const shift = await oneShiftWaiting()
+    await settle()
+    const inTeos = teoEventId(shift.id)
+    const outcome = await updateShift(db(), actor(), shift.id, shiftUpdateSchema.parse({ ...shift, personId: ninaId }))
+    expect(outcome.ok).toBe(true)
+    await settle()
+    const moved = eventOf(fake, 'nina@example.com', shift.id)
+    expect(moved?.id).toBeDefined()
+    expect(moved?.id).not.toBe(inTeos)
+    expect(calendarOf(fake, 'teo@example.com')?.events[inTeos]?.status).toBe('cancelled')
   })
 
   it('marks a person whose address Google will not share with, and still keeps their calendar', async () => {

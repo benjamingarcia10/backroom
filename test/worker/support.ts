@@ -155,13 +155,10 @@ export async function cookieFor(actor: Actor): Promise<string | undefined> {
  * The refusal code in any answer, for a check that covers every route. Every
  * refusal is JSON. A body that is not JSON, such as a CSV file, must be a
  * success, so a text or HTML error page fails here instead of passing as a file.
- * A redirect with somewhere to go counts as a success, as a route that ends at
- * a page answers, such as an OAuth callback.
  */
 export async function codeOf(response: Response): Promise<string | undefined> {
   if (response.headers.get('content-type')?.includes('application/json')) return errorCode(response)
-  const redirect = response.status >= 300 && response.status < 400 && response.headers.has('location')
-  expect(redirect || response.status < 300, `a body that is not JSON came with status ${response.status}`).toBe(true)
+  expect(response.status, `a body that is not JSON came with status ${response.status}`).toBeLessThan(300)
   return undefined
 }
 

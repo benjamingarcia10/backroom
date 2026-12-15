@@ -1,6 +1,7 @@
 import { and, count, eq, isNull, ne } from 'drizzle-orm'
 import type { SettingsResponse } from '../../shared/api.ts'
 import { normalizeModules } from '../../shared/modules.ts'
+import { todayIn } from '../../shared/time.ts'
 import {
   businessSchema,
   locationSchema,
@@ -11,6 +12,7 @@ import {
 import { refuse, router } from '../app.ts'
 import { audit } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
+import { queueBusinessChange, queueLocationChange } from '../calendar/outbox.ts'
 import { database, type Database } from '../db/client.ts'
 import { business, location, shiftTemplate, specialDay } from '../db/schema.ts'
 import { body } from '../validate.ts'
@@ -45,7 +47,12 @@ export const settings = router()
     const input = c.req.valid('json')
     const db = database(c.env)
     const before = businessSummary(c.var.business)
+    const today = [todayIn(before.timeZone), todayIn(input.timeZone)].toSorted()[0] ?? todayIn(input.timeZone)
+    const [queueShifts, queuePeople] = queueBusinessChange(db, { name: input.name, timeZone: input.timeZone }, today)
     await db.batch([
+      // Before the update, so the calendar statements compare with the values it replaces.
+      queueShifts,
+      queuePeople,
       db.update(business).set({ ...input, updatedAt: now() }),
       audit(db, c.var.viewer, {
         action: 'business.updated',
@@ -101,6 +108,7 @@ export const settings = router()
     }
     const [insert, ...rest] = locationStatements(db, id, input)
     await db.batch([
+      queueLocationChange(db, id, { name: input.name, address: input.address }, todayIn(c.var.business.timeZone)),
       // The row exists, so only the upsert's update half runs and the position stays.
       insert,
       ...rest,
