@@ -19,7 +19,7 @@ export type ImportMapping = Record<ImportField, number | null>
 export const MAX_IMPORT_BYTES = 2_000_000
 export const MAX_IMPORT_ROWS = 5_000
 /** Rows per request, for the preview and the import alike. Keeps each request well inside the free plan's CPU and row-write limits. */
-export const IMPORT_CHUNK_ROWS = 80
+export const IMPORT_CHUNK_ROWS = 40
 export const MAX_IMPORT_COLUMNS = 50
 const MAX_CELL = 500
 

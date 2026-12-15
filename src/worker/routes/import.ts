@@ -16,7 +16,7 @@ const owner = allow({ role: 'owner', module: 'schedule' })
 
 /** A full part of a real file is a few kilobytes. This stops an oversized request before it is parsed. */
 const limited = bodyLimit({
-  maxSize: 256 * 1024,
+  maxSize: 128 * 1024,
   onError: (c: Context) => refuse(c, 413, 'too_large', 'That part of the file is too large. Keep each cell short and try again.'),
 })
 

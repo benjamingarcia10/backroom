@@ -31,9 +31,9 @@ const measurements = await probe.run()
 let over = false
 for (const measurement of measurements) {
   const passed = measurement.value <= measurement.budget
-  over ||= !passed
+  if (!measurement.informational) over ||= !passed
   console.log(
-    `${passed ? 'PASS' : 'FAIL'}  ${measurement.label}: ${measurement.value.toFixed(1)} ${measurement.unit} (budget ${measurement.budget} ${measurement.unit})`,
+    `${measurement.informational ? 'INFO' : passed ? 'PASS' : 'FAIL'}  ${measurement.label}: ${measurement.value.toFixed(1)} ${measurement.unit} (budget ${measurement.budget} ${measurement.unit})`,
   )
   if (measurement.detail) console.log(`      ${measurement.detail}`)
 }
