@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ImportCommitResponse, ImportContextResponse } from '../../shared/api.ts'
-import { importChunkSchema } from '../../shared/schemas.ts'
+import { importChunkSchema } from '../../shared/importFormat.ts'
 import { todayIn } from '../../shared/time.ts'
 import { refuse, router } from '../app.ts'
 import { allow } from '../auth/guard.ts'
