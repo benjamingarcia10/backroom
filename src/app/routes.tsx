@@ -44,7 +44,7 @@ function Gate({ stage, children }: { stage: Stage; children: ReactNode }) {
 
   if (isPending) return null
   if (error instanceof ApiRequestError && error.code === DATABASE_CLAIMED) return <DatabaseClaimedPage />
-  if (error instanceof ApiRequestError && error.code === NOT_CONFIGURED) return <NotConfiguredPage />
+  if (error instanceof ApiRequestError && error.code === NOT_CONFIGURED) return <NotConfiguredPage message={error.message} />
   if (isError || !data) {
     return (
       <EmptyState title="The app could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>
@@ -97,7 +97,10 @@ export const router = createBrowserRouter([
       ...sections,
       { path: MORE_PATH, ...page('More', () => import('./pages/MorePage.tsx')) },
       { path: '/day/:date', ...page('Day', () => import('./pages/Today/DayPage.tsx')) },
-      { path: '/dev/ui', ...page('Components', () => import('./pages/ComponentsPage.tsx')) },
+      // The browser tests build with `--mode e2e` and exercise the shared components here; production leaves the page out.
+      ...(import.meta.env.DEV || import.meta.env.MODE === 'e2e'
+        ? [{ path: '/dev/ui', ...page('Components', () => import('./pages/ComponentsPage.tsx')) }]
+        : []),
       { path: '*', element: <NotFoundPage />, handle: { title: 'Page not found' } },
     ],
   },

@@ -56,13 +56,17 @@ test.describe('a copy that cannot open its database', () => {
     await shot(page, isMobile ? 'database-claimed-phone' : 'database-claimed')
   })
 
-  test('names both keys and where to set them on a copy whose key is missing, short or an example value', async ({ page, isMobile }) => {
-    await refuseBootstrap(page, 503, NOT_CONFIGURED, notConfiguredMessage({ secret: 'SESSION_KEY', problem: 'placeholder' }))
+  test('names only the key the Worker refused, where to set it, and warns a working copy off changing SESSION_KEY', async ({ page, isMobile }) => {
+    const message = notConfiguredMessage({ secret: 'TOKEN_KEY', problem: 'short' })
+    await refuseBootstrap(page, 503, NOT_CONFIGURED, message)
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1, name: 'This copy of Backroom is not set up yet' })).toBeVisible()
-    await expect(page.getByRole('main')).toContainText('SESSION_KEY and TOKEN_KEY, are each set to a new random value of 32 characters or more')
+    await expect(page.getByText(message)).toBeVisible()
+    await expect(page.getByRole('main')).not.toContainText('SESSION_KEY and TOKEN_KEY')
     await expect(page.getByRole('main')).toContainText('Variables and Secrets')
     await expect(page.getByRole('main')).toContainText('npm run setup keeps the keys a Worker has')
+    await expect(page.getByRole('main')).toContainText('If this copy was working before, do not change SESSION_KEY')
+    await expect(page.getByRole('main').locator('code')).toHaveText('npm run setup -- --name <this-copy-name> --new-session-key')
     expect(await hasNoHorizontalScroll(page)).toBe(true)
     await shot(page, isMobile ? 'missing-key-phone' : 'missing-key')
   })

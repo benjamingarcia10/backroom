@@ -40,18 +40,23 @@ export function DatabaseClaimedPage() {
   )
 }
 
-/** What a copy shows when either of its two keys will not do. Which one, and why, is in the Worker's answer; the page covers both. */
-export function NotConfiguredPage() {
+/**
+ * What a copy shows when one of its two keys will not do. The Worker's message
+ * names that one key, so only it is replaced: a new SESSION_KEY on a copy that
+ * was working would also lock it out of its own database.
+ */
+export function NotConfiguredPage({ message }: { message: string }) {
   return (
     <main className={styles.page}>
-      <PageHeader
-        title="This copy of Backroom is not set up yet"
-        description={`It serves nothing until its two secret keys, SESSION_KEY and TOKEN_KEY, are each set to a new random value of ${MIN_KEY_LENGTH} characters or more. One of them is missing, too short, or an example value.`}
-      />
-      <Card title="Set the keys">
+      <PageHeader title="This copy of Backroom is not set up yet" description={message} />
+      <Card title="Set the key">
         <p className={styles.text}>
-          In the Cloudflare dashboard, open Workers &amp; Pages and select this copy’s Worker. Open Settings, then Variables and Secrets, and give SESSION_KEY and TOKEN_KEY each a new random value. A password manager’s generator makes one. A value that is already there is replaced only here: npm run setup keeps the keys a Worker has.
+          In the Cloudflare dashboard, open Workers &amp; Pages and select this copy’s Worker. Open Settings, then Variables and Secrets, and give only the secret named above a new random value of {MIN_KEY_LENGTH} characters or more. A password manager’s generator makes one. A value that is already there is replaced only here: npm run setup keeps the keys a Worker has.
         </p>
+        <p className={styles.text}>If this copy was working before, do not change SESSION_KEY. Run this instead, on the computer where Backroom was set up, with the copy’s Worker name in place of &lt;this-copy-name&gt;:</p>
+        <pre className={styles.command}>
+          <code>{REBIND_COMMAND}</code>
+        </pre>
         <p className={styles.text}>On your own computer, npm run dev-vars makes both keys for local development.</p>
         <p className={styles.guide}>Guide: docs/deploy.md in the Backroom repository, section “The five answers”.</p>
       </Card>
