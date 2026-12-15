@@ -160,6 +160,18 @@ test.describe('Google Calendar sync', () => {
       expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44)
     }
     await page.screenshot({ path: testInfo.outputPath('calendar-phone.png'), fullPage: true })
+
+    // After a switch of account, the owner is told where the old calendars stayed, still without sideways scrolling.
+    await sql(`UPDATE calendar_account SET left_behind = '["former-shop-calendars-account@example.com"]'`)
+    await openCalendarSettings(page)
+    const notice = card.getByText(/former-shop-calendars-account@example\.com were left in that Google account/)
+    await expect(notice).toBeVisible()
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+    const done = card.getByRole('button', { name: 'I deleted them' })
+    expect((await done.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await page.screenshot({ path: testInfo.outputPath('calendar-left-behind-phone.png'), fullPage: true })
+    await done.click()
+    await expect(notice).toHaveCount(0)
   })
 
   // Lane 4. Editing a synced shift changes its one event.

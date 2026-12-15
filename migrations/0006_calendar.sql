@@ -2,7 +2,10 @@
 -- most, and none while the calendar is not connected. Both tokens are sealed
 -- with AES-GCM under a key derived from TOKEN_KEY, never stored in the clear.
 -- state 'reconnect' means Google refused the refresh token: sync waits for the
--- owner to connect again.
+-- owner to connect again. paused_until is set while Google is down or rate
+-- limiting, so ticks before it send nothing. left_behind is a JSON array of
+-- accounts replaced by this one, whose calendars stay in those accounts until
+-- the owner deletes them there.
 CREATE TABLE calendar_account (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   email TEXT NOT NULL,
@@ -11,7 +14,9 @@ CREATE TABLE calendar_account (
   access_expires_at TEXT,
   state TEXT NOT NULL DEFAULT 'connected' CHECK (state IN ('connected', 'reconnect')),
   connected_by TEXT REFERENCES person (id) ON DELETE SET NULL,
-  connected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  connected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  paused_until TEXT,
+  left_behind TEXT NOT NULL DEFAULT '[]'
 );
 
 -- One person's calendar, made by the account named in account_email.
@@ -60,4 +65,5 @@ CREATE TABLE sync_outbox (
   PRIMARY KEY (kind, subject_id)
 );
 
-CREATE INDEX sync_outbox_due_idx ON sync_outbox (next_attempt_at);
+-- Rows that stopped are left out, so a tick never reads them.
+CREATE INDEX sync_outbox_due_idx ON sync_outbox (next_attempt_at) WHERE failed_at IS NULL;

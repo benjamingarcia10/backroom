@@ -107,6 +107,11 @@ export function CalendarCard() {
     },
     onError: (error) => toast({ message: failureMessage(error), tone: 'danger' }),
   })
+  const clearLeftBehind = useMutation({
+    mutationFn: () => api('/calendar/left-behind/clear', { method: 'POST' }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: calendarKey }),
+    onError: (error) => toast({ message: failureMessage(error), tone: 'danger' }),
+  })
   const disconnect = useMutation({
     mutationFn: () => api('/calendar/disconnect', { method: 'POST' }),
     onSuccess: () => {
@@ -153,6 +158,22 @@ export function CalendarCard() {
                 <TriangleAlert aria-hidden="true" />
                 <span>Google stopped accepting the app’s access, so calendars are not updating. Reconnect to send the waiting changes.</span>
               </p>
+            )}
+            {connection.leftBehind.length > 0 && (
+              <div className={styles.notice}>
+                <p className={styles.warning}>
+                  <TriangleAlert aria-hidden="true" />
+                  <span>
+                    The staff calendars made by {connection.leftBehind.join(' and ')} were left in that Google account, still shared and no longer
+                    updated. Sign in to Google Calendar as that account and delete each one under My calendars, Settings and sharing.
+                  </span>
+                </p>
+                <div className={styles.actions}>
+                  <Button loading={clearLeftBehind.isPending} onClick={() => clearLeftBehind.mutate()}>
+                    I deleted them
+                  </Button>
+                </div>
+              </div>
             )}
             {data.failed > 0 && (
               <p className={styles.warning}>

@@ -543,8 +543,11 @@ export interface CalendarPersonStatus {
 }
 
 export interface CalendarStatusResponse {
-  /** Null while no Google account is connected. `reconnect` means Google stopped accepting the app's access. */
-  connection: { email: string; state: 'connected' | 'reconnect'; connectedAt: string } | null
+  /**
+   * Null while no Google account is connected. `reconnect` means Google stopped accepting the app's access.
+   * `leftBehind` lists accounts this one replaced: their staff calendars stay there, shared and no longer updated.
+   */
+  connection: { email: string; state: 'connected' | 'reconnect'; connectedAt: string; leftBehind: string[] } | null
   /** Changes waiting to reach Google, which the app keeps trying. */
   pending: number
   /** Changes that stopped after their last attempt. Resync tries them again. */

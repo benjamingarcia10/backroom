@@ -190,6 +190,22 @@ describe('connecting the business account', () => {
     expect(Object.values(fake.state.grants).filter((grant) => !grant.revoked).length).toBeGreaterThanOrEqual(2)
   })
 
+  it('keeps the connection working when the same account reconnects with a calendar permission unticked', async () => {
+    const live = liveGrants(ACCOUNT).length
+    fake.state.declinedScopes = ['https://www.googleapis.com/auth/calendar.acls']
+    const { response } = await connectThroughGoogle({ email: ACCOUNT })
+    fake.state.declinedScopes = []
+    expect(response.headers.get('location')).toBe('/settings?calendar=scopes#calendar')
+    expect(liveGrants(ACCOUNT).length).toBeGreaterThanOrEqual(live)
+    expect((await status()).connection).toMatchObject({ email: ACCOUNT, state: 'connected' })
+
+    // The stored token still works: a run that must refresh it is not refused.
+    await fake.fetch(new Request('http://fake/_expire', { method: 'POST' }))
+    await env.DB.prepare("INSERT INTO sync_outbox (kind, subject_id) VALUES ('person', 'per-staff@example.com') ON CONFLICT DO NOTHING").run()
+    expect((await drainOutbox(env)).stopped).not.toBe('revoked')
+    expect((await status()).connection?.state).toBe('connected')
+  })
+
   it('refuses an account that gives no lasting access, gives its token back, and keeps the connected account', async () => {
     const logged = vi.spyOn(console, 'error')
     fake.state.withholdRefreshToken = true
@@ -467,7 +483,13 @@ describe('resync and disconnect', () => {
     expect((await connectThroughGoogle({ email: OTHER_ACCOUNT })).response.headers.get('location')).toBe('/settings?calendar=connected#calendar')
     expect(liveGrants(ACCOUNT)).toHaveLength(0)
     expect(liveGrants(OTHER_ACCOUNT)).toHaveLength(1)
-    expect((await status()).connection).toMatchObject({ email: OTHER_ACCOUNT, state: 'connected' })
+    expect((await status()).connection).toMatchObject({ email: OTHER_ACCOUNT, state: 'connected', leftBehind: [ACCOUNT] })
+
+    // Reconnecting the same account leaves nothing new behind, and the owner can put the notice away.
+    await connectThroughGoogle({ email: OTHER_ACCOUNT })
+    expect((await status()).connection?.leftBehind).toEqual([ACCOUNT])
+    expect((await call('/api/calendar/left-behind/clear', { method: 'POST', cookie: cookies.owner })).status).toBe(200)
+    expect((await status()).connection?.leftBehind).toEqual([])
   })
 
   it('gives the token back to Google on disconnect, and then queues nothing', async () => {

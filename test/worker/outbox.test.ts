@@ -276,6 +276,43 @@ describe.each(failures)('when Google answers with a failure: $name', ({ failure,
   })
 })
 
+describe('a long outage at Google', () => {
+  it('never stops a change, stays cheap while it lasts, and sends everything once after', async () => {
+    await connectDirectly(fake)
+    await settle()
+    await publishBulk(addDays(WEEK, 7), 20, (index) => (index % 2 ? teoId : ninaId), 'shift-outage')
+    await failAtGoogle({ status: 503, path: '/calendar/' })
+
+    const start = Date.now()
+    const ticks = 8 * 12
+    let busyTicks = 0
+    let calls = 0
+    for (let tick = 1; tick <= ticks; tick += 1) {
+      const run = await drainOutbox(env, { now: new Date(start + tick * 5 * 60_000) })
+      if (run.rows > 0) busyTicks += 1
+      calls += run.calls
+    }
+    const attempts = await env.DB.prepare('SELECT sum(attempts) AS total, count(failed_at) AS parked FROM sync_outbox').first<{ total: number; parked: number }>()
+    expect(attempts?.parked, 'a change waiting on Google never stops').toBe(0)
+    // Eight hours of ticks every five minutes. Backoff grows to an hour, so only a handful of ticks reach Google.
+    expect(busyTicks).toBeLessThanOrEqual(16)
+    expect(calls).toBeLessThanOrEqual(busyTicks * 3)
+    expect(attempts?.total, 'rows a paused run leaves alone count no attempt').toBeLessThanOrEqual(busyTicks * 3)
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM sync_outbox WHERE last_error = 'google_unavailable'").first('n')).toBeGreaterThan(0)
+
+    await fake.fetch(new Request('http://fake/_recover', { method: 'POST' }))
+    const before = fake.state.requests.length
+    await settle(new Date(start + 10 * 60 * 60_000))
+    expect(await outboxCount()).toBe(0)
+    expect(eventsOf(fake, 'teo@example.com').length + eventsOf(fake, 'nina@example.com').length).toBe(20)
+    const inserts = fake.state.requests.slice(before).filter((request) => request.method === 'POST' && request.path.endsWith('/events'))
+    expect(inserts.length, 'no event is inserted twice').toBeLessThanOrEqual(20)
+    const all = Object.values(fake.state.calendars).flatMap((calendar) => Object.values(calendar.events))
+    expect(all.filter((event) => event.status === 'confirmed')).toHaveLength(20)
+    expect(new Set(all.map((event) => event.id)).size).toBe(all.length)
+  })
+})
+
 describe('rows that cannot make progress', () => {
   it('never hold up another person, and a run with nothing due writes nothing', async () => {
     // Google refuses to make Teo a calendar, so his shifts wait on it.
@@ -321,6 +358,20 @@ describe('rows that cannot make progress', () => {
     expect(googleCalls(fake), 'a parked row is not sent again by itself').toBe(calls)
   })
 
+  it('keeps a shift waiting on a person whose own row stopped, and stops it too', async () => {
+    await failAtGoogle({ status: 403, reason: 'forbidden', method: 'POST', path: '/calendars', body: 'teo' })
+    await connectDirectly(fake)
+    await settle()
+    await runLater(MAX_ATTEMPTS)
+    expect((await row('person', teoId))?.failed_at).not.toBeNull()
+    const shift = await addShift(teoId)
+    await publish()
+    await drainOutbox(env)
+    const waiting = await row('shift', shift.id)
+    expect(waiting).toMatchObject({ last_error: 'calendar_missing' })
+    expect(waiting?.failed_at, 'no calendar is coming until the owner acts').not.toBeNull()
+  })
+
   it('stops retrying an event Google keeps refusing, and says why', async () => {
     const shift = await oneShiftWaiting()
     await failAtGoogle({ status: 400, method: 'POST', path: '/events' })
@@ -328,6 +379,27 @@ describe('rows that cannot make progress', () => {
     const parked = await row('shift', shift.id)
     expect(parked).toMatchObject({ attempts: MAX_ATTEMPTS, last_error: 'google_rejected_400' })
     expect(parked?.failed_at).not.toBeNull()
+  })
+
+  it('never reads a stopped row on an idle tick', async () => {
+    await connectDirectly(fake)
+    await settle()
+    await env.DB.prepare(
+      "INSERT INTO sync_outbox (kind, subject_id, attempts, last_error, failed_at) SELECT 'shift', 'parked-' || value, 10, 'google_forbidden', '2031-01-01T00:00:00.000Z' FROM json_each(?1)",
+    )
+      .bind(JSON.stringify(Array.from({ length: 500 }, (_, index) => index)))
+      .run()
+    const plan = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN SELECT 1 FROM sync_outbox WHERE failed_at IS NULL AND next_attempt_at <= ?1
+        AND EXISTS (SELECT 1 FROM calendar_account WHERE state = 'connected' AND (paused_until IS NULL OR paused_until <= ?1))
+        AND EXISTS (SELECT 1 FROM business, json_each(business.modules) WHERE json_each.value = 'calendar_sync') LIMIT 1`,
+    )
+      .bind(new Date().toISOString())
+      .all<{ detail: string }>()
+    expect(plan.results.map((step) => step.detail).join('\n')).toMatch(/SEARCH sync_outbox USING (COVERING )?INDEX sync_outbox_due_idx/)
+    const counted = countingEnv()
+    expect(await drainOutbox(counted.env)).toMatchObject({ rows: 0, calls: 0 })
+    expect(counted.roundTrips()).toBe(1)
   })
 
   it('reads once and writes nothing when the calendar is not connected or the module is off', async () => {

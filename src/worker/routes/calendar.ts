@@ -70,7 +70,9 @@ export const calendar = router()
   .get('/', owner, async (c) => {
     const db = database(c.env)
     const [accounts, people, pending] = await db.batch([
-      db.select({ email: calendarAccount.email, state: calendarAccount.state, connectedAt: calendarAccount.connectedAt }).from(calendarAccount),
+      db
+        .select({ email: calendarAccount.email, state: calendarAccount.state, connectedAt: calendarAccount.connectedAt, leftBehind: calendarAccount.leftBehind })
+        .from(calendarAccount),
       db
         .select({
           id: person.id,
@@ -156,21 +158,24 @@ export const calendar = router()
       return backToSettings(c, 'google')
     }
     const tokens = exchanged.tokens
-    const granted = new Set((tokens.scope ?? '').split(' '))
-    if (!CALENDAR_SCOPES.slice(2).every((scope) => granted.has(scope))) {
-      await revokeToken(c.env, tokens.refresh_token ?? tokens.access_token)
-      return backToSettings(c, 'scopes')
-    }
     const who = tokens.id_token ? emailFromIdToken(c.env, tokens.id_token, pending.nonce) : null
     if (!who?.ok) {
       console.error(JSON.stringify({ message: 'calendar connection failed', reason: who?.reason ?? 'no id_token' }))
       return backToSettings(c, 'google')
     }
     const db = database(c.env)
-    const previous = await db.select({ email: calendarAccount.email, refreshToken: calendarAccount.refreshToken }).from(calendarAccount).get()
+    const previous = await db
+      .select({ email: calendarAccount.email, refreshToken: calendarAccount.refreshToken, leftBehind: calendarAccount.leftBehind })
+      .from(calendarAccount)
+      .get()
     // Google withdraws all of the app's access to an account when any one of its tokens is revoked,
-    // so a token of the connected account itself is never given back here: that would end the connection.
+    // so a token of the connected account itself is never given back here: a failed reconnect would end a working connection.
     const sameAccount = previous?.email.toLowerCase() === who.email.toLowerCase()
+    const granted = new Set((tokens.scope ?? '').split(' '))
+    if (!CALENDAR_SCOPES.slice(2).every((scope) => granted.has(scope))) {
+      if (!sameAccount) await revokeToken(c.env, tokens.refresh_token ?? tokens.access_token)
+      return backToSettings(c, 'scopes')
+    }
     if (!tokens.refresh_token) {
       if (!sameAccount) await revokeToken(c.env, tokens.access_token)
       return backToSettings(c, 'no_refresh')
@@ -186,6 +191,10 @@ export const calendar = router()
       state: 'connected' as const,
       connectedBy: c.var.viewer.personId,
       connectedAt: now.toISOString(),
+      pausedUntil: null,
+      // The app cannot delete calendars in an account it no longer holds, so the owner is told which account keeps them.
+      leftBehind:
+        previous && !sameAccount ? [...new Set([...previous.leftBehind, previous.email])].filter((email) => email !== who.email) : (previous?.leftBehind ?? []),
     }
     await db.batch([
       db
@@ -208,8 +217,15 @@ export const calendar = router()
     if (!account) return refuse(c, 409, 'not_connected', 'Connect a Google account first.')
     await db.batch([
       audit(db, c.var.viewer, { action: 'calendar.resynced', entity: 'calendar_account', entityId: '1' }),
+      db.update(calendarAccount).set({ pausedUntil: null }),
       ...queueEverything(db, historyStart(c.var.business.timeZone, new Date()), true),
     ])
+    return c.json({ ok: true })
+  })
+
+  .post('/left-behind/clear', owner, async (c) => {
+    const db = database(c.env)
+    await db.update(calendarAccount).set({ leftBehind: [] })
     return c.json({ ok: true })
   })
 

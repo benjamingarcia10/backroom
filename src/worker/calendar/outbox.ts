@@ -37,8 +37,8 @@ const FAILURES_BEFORE_PAUSE = 3
 // ---- Writing rows -------------------------------------------------------
 
 const connected = sql`EXISTS (SELECT 1 FROM calendar_account)`
-/** Sending happens only while Google accepts the app and the module is on. */
-const sending = sql`EXISTS (SELECT 1 FROM calendar_account WHERE state = 'connected')
+/** Sending happens only while Google accepts the app, is not paused for an outage or a rate limit, and the module is on. */
+const sendingAt = (now: string) => sql`EXISTS (SELECT 1 FROM calendar_account WHERE state = 'connected' AND (paused_until IS NULL OR paused_until <= ${now}))
   AND EXISTS (SELECT 1 FROM business, json_each(business.modules) WHERE json_each.value = 'calendar_sync')`
 
 /**
@@ -300,6 +300,8 @@ const rejected = (status: number) => new Rejected(status === 403 ? 'google_forbi
 
 /** Why a row waits for its person's calendar, as `last_error`. */
 const CALENDAR_MISSING = 'calendar_missing'
+/** Why a row waits for Google to answer again, as `last_error`. Such a row never stops. */
+const GOOGLE_UNAVAILABLE = 'google_unavailable'
 
 function backoff(now: Date, attempts: number, retryAfterSeconds: number | null): string {
   const minutes = Math.min(60, 2 ** attempts)
@@ -323,6 +325,7 @@ export async function drainOutbox(env: Env, options: DrainOptions = {}): Promise
   const run = crypto.randomUUID()
   const claimedRows = sql`SELECT subject_id FROM sync_outbox WHERE claim = ${run}`
   const due = sql`failed_at IS NULL AND next_attempt_at <= ${now.toISOString()}`
+  const sending = sendingAt(now.toISOString())
 
   // Most ticks find nothing to send: one read, and no write.
   const anything = await db.select({ one: sql<number>`1` }).from(syncOutbox).where(sql`${due} AND ${sending}`).limit(1)
@@ -368,6 +371,7 @@ export async function drainOutbox(env: Env, options: DrainOptions = {}): Promise
         summary: calendarLink.summary,
         sharedWith: calendarLink.sharedWith,
         problem: calendarLink.problem,
+        stopped: sql<number>`EXISTS (SELECT 1 FROM sync_outbox WHERE kind = 'person' AND subject_id = ${person.id} AND failed_at IS NOT NULL)`,
       })
       .from(person)
       .leftJoin(calendarLink, eq(calendarLink.personId, person.id))
@@ -550,48 +554,64 @@ export async function drainOutbox(env: Env, options: DrainOptions = {}): Promise
     return 'done'
   }
 
-  /** Once Google stops the run, or fails too often, the rest of the rows wait without counting an attempt. */
-  const progress = { failuresInARow: 0, stop: null as SyncStop | null, pauseUntil: null as string | null }
+  /** Once Google stops the run, or is down too often in a row, the rest of the rows wait without counting an attempt. */
+  const progress = { outagesInARow: 0, stop: null as SyncStop | null, pauseUntil: null as string | null }
   /** When each person row of this run is due again, so a shift waiting on that person does not come back sooner. */
   const personDue = new Map<string, string>()
+  /** People whose own row has stopped: no calendar comes for them until the owner acts. */
+  const personStopped = new Set(people.filter((row) => row.stopped).map((row) => row.id))
 
-  /** Every attempt that fails counts, with its reason, and the last one parks the row. A stop counts nothing. */
-  function retry(row: Claimed, at: string, error: string | null) {
-    const park = error !== null && row.attempts + 1 >= MAX_ATTEMPTS
+  /**
+   * Every failed attempt counts, with its reason, which also grows the backoff. Only a failure that waiting
+   * cannot heal stops the row after its last attempt; Google being down keeps it retrying at the cap for
+   * as long as it takes. A stop counts nothing.
+   */
+  function retry(row: Claimed, at: string, error: string | null, heals: boolean) {
+    const park = error !== null && !heals && row.attempts + 1 >= MAX_ATTEMPTS
     results.retries.push({ k: row.kind, i: row.subjectId, at, inc: error === null ? 0 : 1, err: error, park: park ? 1 : 0 })
-    if (row.kind === 'person') personDue.set(row.subjectId, at)
+    if (row.kind === 'person') {
+      personDue.set(row.subjectId, at)
+      if (park) personStopped.add(row.subjectId)
+    }
     if (error !== null) result.retried += 1
   }
 
   async function attempt(row: Claimed, work: () => Promise<Outcome>) {
     const waitUntil = progress.stop ? (progress.stop.retryAt?.toISOString() ?? '') : progress.pauseUntil
-    if (waitUntil !== null) return retry(row, waitUntil, null)
+    if (waitUntil !== null) return retry(row, waitUntil, null, true)
     try {
       const outcome = await work()
-      progress.failuresInARow = 0
+      progress.outagesInARow = 0
       if (outcome === 'done') {
         results.done.push({ k: row.kind, i: row.subjectId, g: row.generation })
         result.synced += 1
       } else {
         const own = backoff(clock, row.attempts, null)
         const theirs = personDue.get(outcome.waitFor) ?? ''
-        retry(row, theirs > own ? theirs : own, CALENDAR_MISSING)
+        const stopped = personStopped.has(outcome.waitFor)
+        // A shift whose person's row stopped stops at once; one whose calendar is merely on its way waits.
+        results.retries.push({ k: row.kind, i: row.subjectId, at: theirs > own ? theirs : own, inc: 1, err: CALENDAR_MISSING, park: stopped ? 1 : 0 })
+        result.retried += 1
       }
     } catch (error) {
       if (error instanceof SyncStop) {
         progress.stop = error
         result.stopped = error.kind
-        return retry(row, error.retryAt?.toISOString() ?? '', null)
+        return retry(row, error.retryAt?.toISOString() ?? '', null, true)
       }
-      const unavailable = error instanceof Unavailable
-      if (!unavailable && !(error instanceof Rejected)) throw error
-      const at = backoff(clock, row.attempts, unavailable ? error.retryAfterSeconds : null)
-      retry(row, at, error.message)
-      progress.failuresInARow += 1
-      if (progress.failuresInARow >= FAILURES_BEFORE_PAUSE) {
-        progress.pauseUntil = at
-        result.stopped = 'paused'
+      if (error instanceof Unavailable) {
+        const at = backoff(clock, row.attempts, error.retryAfterSeconds)
+        retry(row, at, GOOGLE_UNAVAILABLE, true)
+        progress.outagesInARow += 1
+        if (progress.outagesInARow >= FAILURES_BEFORE_PAUSE) {
+          progress.pauseUntil = at
+          result.stopped = 'paused'
+        }
+        return
       }
+      if (!(error instanceof Rejected)) throw error
+      progress.outagesInARow = 0
+      retry(row, backoff(clock, row.attempts, null), error.message, false)
     }
   }
 
@@ -621,17 +641,17 @@ export async function drainOutbox(env: Env, options: DrainOptions = {}): Promise
   }
 
   result.calls = api.calls
-  const accountUpdate =
-    progress.stop?.kind === 'revoked'
-      ? db.update(calendarAccount).set({ state: 'reconnect' })
-      : api.refreshed
-        ? db.update(calendarAccount).set({
-            accessToken: await seal(env.TOKEN_KEY, 'access', api.refreshed.token),
-            accessExpiresAt: api.refreshed.expiresAt.toISOString(),
-          })
-        : null
+  const accountChange: Partial<typeof calendarAccount.$inferInsert> = {}
+  if (progress.stop?.kind === 'revoked') accountChange.state = 'reconnect'
+  else if (api.refreshed) {
+    accountChange.accessToken = await seal(env.TOKEN_KEY, 'access', api.refreshed.token)
+    accountChange.accessExpiresAt = api.refreshed.expiresAt.toISOString()
+  }
+  // While Google is down or rate limiting, ticks before this time read once and send nothing.
+  const pausedUntil = progress.pauseUntil ?? (progress.stop?.kind === 'rate_limited' ? (progress.stop.retryAt?.toISOString() ?? null) : null)
+  if (pausedUntil) accountChange.pausedUntil = pausedUntil
   const statements: Statement[] = [...storeResults(db, run, results, historyStart(info.timeZone, now))]
-  if (accountUpdate) statements.push(accountUpdate)
+  if (Object.keys(accountChange).length > 0) statements.push(db.update(calendarAccount).set(accountChange))
   statements.push(release(db, run))
   await db.batch(statements as [Statement, ...Statement[]])
   return result

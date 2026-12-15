@@ -367,6 +367,9 @@ export const calendarAccount = sqliteTable('calendar_account', {
   state: text('state').$type<'connected' | 'reconnect'>().notNull().default('connected'),
   connectedBy: text('connected_by').references(() => person.id, { onDelete: 'set null' }),
   connectedAt: text('connected_at').notNull().default(utcNow),
+  pausedUntil: text('paused_until'),
+  /** Accounts this one replaced, whose calendars were left in them. */
+  leftBehind: text('left_behind', { mode: 'json' }).$type<string[]>().notNull().default([]),
 })
 
 export const calendarLink = sqliteTable('calendar_link', {
@@ -404,5 +407,5 @@ export const syncOutbox = sqliteTable(
     createdAt: text('created_at').notNull().default(utcNow),
     failedAt: text('failed_at'),
   },
-  (table) => [primaryKey({ columns: [table.kind, table.subjectId] }), index('sync_outbox_due_idx').on(table.nextAttemptAt)],
+  (table) => [primaryKey({ columns: [table.kind, table.subjectId] }), index('sync_outbox_due_idx').on(table.nextAttemptAt).where(sql`failed_at IS NULL`)],
 )
