@@ -34,6 +34,7 @@ import {
   Badge,
   Button,
   Card,
+  Dialog,
   EmptyState,
   Field,
   FormSheet,
@@ -395,38 +396,59 @@ function LocationSheet({
   const errors = useFormErrors()
   const save = useSave({ errors, saved: existing?.archived ? 'Location restored.' : 'Saved.', onDone: sheet.hide })
   const archive = useSave({ saved: 'Location archived.', onDone: sheet.hide })
+  const [confirming, setConfirming] = useState(false)
 
   return (
-    <FormSheet
-      open={sheet.open}
-      onClose={sheet.hide}
-      title={existing ? existing.name : 'Add a location'}
-      submitLabel={existing?.archived ? 'Restore location' : existing ? 'Save changes' : 'Add location'}
-      busy={save.isPending}
-      onSubmit={() => {
-        const body = errors.check(locationSchema, toLocationInput(form))
-        if (!body) return
-        save.mutate(
-          existing ? { path: `/locations/${existing.id}`, method: 'PUT', body } : { path: '/locations', method: 'POST', body },
-        )
-      }}
-      danger={
-        existing && !existing.archived && canArchive ? (
-          <Button
-            variant="ghost"
-            className={styles.dangerText}
-            loading={archive.isPending}
-            onClick={() => archive.mutate({ path: `/locations/${existing.id}`, method: 'DELETE' })}
-          >
-            Archive location
-          </Button>
-        ) : undefined
-      }
-    >
-      <div ref={errors.ref}>
-        <LocationFields form={form} onChange={setForm} errors={errors} weekStart={weekStart} focusFirst={!existing} />
-      </div>
-    </FormSheet>
+    <>
+      <FormSheet
+        open={sheet.open}
+        onClose={sheet.hide}
+        title={existing ? existing.name : 'Add a location'}
+        submitLabel={existing?.archived ? 'Restore location' : existing ? 'Save changes' : 'Add location'}
+        busy={save.isPending}
+        onSubmit={() => {
+          const body = errors.check(locationSchema, toLocationInput(form))
+          if (!body) return
+          save.mutate(
+            existing ? { path: `/locations/${existing.id}`, method: 'PUT', body } : { path: '/locations', method: 'POST', body },
+          )
+        }}
+        danger={
+          existing && !existing.archived && canArchive ? (
+            <Button variant="ghost" className={styles.dangerText} onClick={() => setConfirming(true)}>
+              Archive location
+            </Button>
+          ) : undefined
+        }
+      >
+        <div ref={errors.ref}>
+          <LocationFields form={form} onChange={setForm} errors={errors} weekStart={weekStart} focusFirst={!existing} />
+        </div>
+      </FormSheet>
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Archive ${existing?.name}?`}
+        footer={
+          <>
+            <Button data-autofocus onClick={() => setConfirming(false)}>
+              Keep location
+            </Button>
+            <Button
+              variant="danger"
+              loading={archive.isPending}
+              onClick={() =>
+                existing && archive.mutate({ path: `/locations/${existing.id}`, method: 'DELETE' }, { onSettled: () => setConfirming(false) })
+              }
+            >
+              Archive
+            </Button>
+          </>
+        }
+      >
+        <p>It leaves the schedule and the lists people choose from. Its past shifts and hours are kept, and you can restore it here.</p>
+      </Dialog>
+    </>
   )
 }
 
@@ -436,40 +458,61 @@ function ShiftSheet({ sheet, locations }: { sheet: SheetState<ShiftTemplateSumma
   const errors = useFormErrors()
   const save = useSave({ errors, saved: 'Saved.', onDone: sheet.hide })
   const remove = useSave({ saved: 'Shift removed.', onDone: sheet.hide })
+  const [confirming, setConfirming] = useState(false)
 
   return (
-    <FormSheet
-      open={sheet.open}
-      onClose={sheet.hide}
-      title={existing ? existing.name : 'Add a shift'}
-      submitLabel={existing ? 'Save changes' : 'Add shift'}
-      busy={save.isPending}
-      onSubmit={() => {
-        const body = errors.check(shiftTemplateSchema, toShiftTemplateInput(form))
-        if (!body) return
-        save.mutate(
-          existing
-            ? { path: `/shift-templates/${existing.id}`, method: 'PUT', body }
-            : { path: '/shift-templates', method: 'POST', body },
-        )
-      }}
-      danger={
-        existing ? (
-          <Button
-            variant="ghost"
-            className={styles.dangerText}
-            loading={remove.isPending}
-            onClick={() => remove.mutate({ path: `/shift-templates/${existing.id}`, method: 'DELETE' })}
-          >
-            Remove shift
-          </Button>
-        ) : undefined
-      }
-    >
-      <div ref={errors.ref}>
-        <ShiftTemplateFields form={form} onChange={setForm} errors={errors} locations={locations} focusFirst={!existing} />
-      </div>
-    </FormSheet>
+    <>
+      <FormSheet
+        open={sheet.open}
+        onClose={sheet.hide}
+        title={existing ? existing.name : 'Add a shift'}
+        submitLabel={existing ? 'Save changes' : 'Add shift'}
+        busy={save.isPending}
+        onSubmit={() => {
+          const body = errors.check(shiftTemplateSchema, toShiftTemplateInput(form))
+          if (!body) return
+          save.mutate(
+            existing
+              ? { path: `/shift-templates/${existing.id}`, method: 'PUT', body }
+              : { path: '/shift-templates', method: 'POST', body },
+          )
+        }}
+        danger={
+          existing ? (
+            <Button variant="ghost" className={styles.dangerText} onClick={() => setConfirming(true)}>
+              Remove shift
+            </Button>
+          ) : undefined
+        }
+      >
+        <div ref={errors.ref}>
+          <ShiftTemplateFields form={form} onChange={setForm} errors={errors} locations={locations} focusFirst={!existing} />
+        </div>
+      </FormSheet>
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Remove ${existing?.name}?`}
+        footer={
+          <>
+            <Button data-autofocus onClick={() => setConfirming(false)}>
+              Keep shift
+            </Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={() =>
+                existing && remove.mutate({ path: `/shift-templates/${existing.id}`, method: 'DELETE' }, { onSettled: () => setConfirming(false) })
+              }
+            >
+              Remove
+            </Button>
+          </>
+        }
+      >
+        <p>It is no longer offered when you add a shift. Shifts already on the schedule keep their times.</p>
+      </Dialog>
+    </>
   )
 }
 
@@ -487,77 +530,98 @@ function SpecialDaySheet({
   const errors = useFormErrors()
   const save = useSave({ errors, saved: 'Saved.', onDone: sheet.hide })
   const remove = useSave({ saved: 'Special day removed.', onDone: sheet.hide })
+  const [confirming, setConfirming] = useState(false)
   const set = <Key extends keyof typeof form>(key: Key, value: (typeof form)[Key]) => {
     errors.clear(key)
     setForm({ ...form, [key]: value })
   }
 
   return (
-    <FormSheet
-      open={sheet.open}
-      onClose={sheet.hide}
-      title={existing ? existing.label : 'Add a special day'}
-      submitLabel={existing ? 'Save changes' : 'Add special day'}
-      busy={save.isPending}
-      onSubmit={() => {
-        const body = errors.check(specialDaySchema, toSpecialDayInput(form))
-        if (!body) return
-        save.mutate(
-          existing ? { path: `/special-days/${existing.id}`, method: 'PUT', body } : { path: '/special-days', method: 'POST', body },
-        )
-      }}
-      danger={
-        existing ? (
-          <Button
-            variant="ghost"
-            className={styles.dangerText}
-            loading={remove.isPending}
-            onClick={() => remove.mutate({ path: `/special-days/${existing.id}`, method: 'DELETE' })}
-          >
-            Remove special day
-          </Button>
-        ) : undefined
-      }
-    >
-      <div ref={errors.ref} className={formStyles.stack}>
-        <Field label="What is the day?" hint="Such as Holiday hours or Closed for inventory." error={errors.error('label')} required>
-          <Input
-            name="label"
-            value={form.label}
-            onChange={(event) => set('label', event.target.value)}
-            autoComplete="off"
-            maxLength={60}
-            required
-            data-autofocus={!existing || undefined}
-          />
-        </Field>
-        <Field label="Date" error={errors.error('date')} required>
-          <Input type="date" name="date" value={form.date} onChange={(event) => set('date', event.target.value)} required />
-        </Field>
-        {locations.length > 1 && (
-          <Field label="Location" error={errors.error('locationId')}>
-            <Select name="locationId" value={form.locationId} onChange={(event) => set('locationId', event.target.value)}>
-              <option value="">Every location</option>
-              {locations.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </Select>
+    <>
+      <FormSheet
+        open={sheet.open}
+        onClose={sheet.hide}
+        title={existing ? existing.label : 'Add a special day'}
+        submitLabel={existing ? 'Save changes' : 'Add special day'}
+        busy={save.isPending}
+        onSubmit={() => {
+          const body = errors.check(specialDaySchema, toSpecialDayInput(form))
+          if (!body) return
+          save.mutate(
+            existing ? { path: `/special-days/${existing.id}`, method: 'PUT', body } : { path: '/special-days', method: 'POST', body },
+          )
+        }}
+        danger={
+          existing ? (
+            <Button variant="ghost" className={styles.dangerText} onClick={() => setConfirming(true)}>
+              Remove special day
+            </Button>
+          ) : undefined
+        }
+      >
+        <div ref={errors.ref} className={formStyles.stack}>
+          <Field label="What is the day?" hint="Such as Holiday hours or Closed for inventory." error={errors.error('label')} required>
+            <Input
+              name="label"
+              value={form.label}
+              onChange={(event) => set('label', event.target.value)}
+              autoComplete="off"
+              maxLength={60}
+              required
+              data-autofocus={!existing || undefined}
+            />
           </Field>
-        )}
-        <Switch checked={form.closed} onChange={(closed) => set('closed', closed)} label="Closed all day" name="closed" />
-        {!form.closed && (
-          <div className={formStyles.pair}>
-            <Field label="Opens" error={errors.error('opens')} required>
-              <Input type="time" name="opens" value={form.opens} onChange={(event) => set('opens', event.target.value)} required />
+          <Field label="Date" error={errors.error('date')} required>
+            <Input type="date" name="date" value={form.date} onChange={(event) => set('date', event.target.value)} required />
+          </Field>
+          {locations.length > 1 && (
+            <Field label="Location" error={errors.error('locationId')}>
+              <Select name="locationId" value={form.locationId} onChange={(event) => set('locationId', event.target.value)}>
+                <option value="">Every location</option>
+                {locations.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </Select>
             </Field>
-            <Field label="Closes" error={errors.error('closes')} required>
-              <Input type="time" name="closes" value={form.closes} onChange={(event) => set('closes', event.target.value)} required />
-            </Field>
-          </div>
-        )}
-      </div>
-    </FormSheet>
+          )}
+          <Switch checked={form.closed} onChange={(closed) => set('closed', closed)} label="Closed all day" name="closed" />
+          {!form.closed && (
+            <div className={formStyles.pair}>
+              <Field label="Opens" error={errors.error('opens')} required>
+                <Input type="time" name="opens" value={form.opens} onChange={(event) => set('opens', event.target.value)} required />
+              </Field>
+              <Field label="Closes" error={errors.error('closes')} required>
+                <Input type="time" name="closes" value={form.closes} onChange={(event) => set('closes', event.target.value)} required />
+              </Field>
+            </div>
+          )}
+        </div>
+      </FormSheet>
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Remove ${existing?.label}?`}
+        footer={
+          <>
+            <Button data-autofocus onClick={() => setConfirming(false)}>
+              Keep special day
+            </Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={() =>
+                existing && remove.mutate({ path: `/special-days/${existing.id}`, method: 'DELETE' }, { onSettled: () => setConfirming(false) })
+              }
+            >
+              Remove
+            </Button>
+          </>
+        }
+      >
+        <p>The day goes back to the usual opening hours. Shifts already on that day stay on the schedule.</p>
+      </Dialog>
+    </>
   )
 }

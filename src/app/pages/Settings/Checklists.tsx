@@ -5,7 +5,7 @@ import { checklistTemplateSchema } from '../../../shared/schemas.ts'
 import { weekdayName, weekdaysFrom } from '../../../shared/time.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import { useSheet, type SheetState } from '../../lib/useSheet.ts'
-import { Button, Card, EmptyState, Field, FormSheet, IconButton, Input, List, ListRow, ReorderList, Select, Skeleton, useToast } from '../../ui/index.ts'
+import { Button, Card, Dialog, EmptyState, Field, FormSheet, IconButton, Input, List, ListRow, ReorderList, Select, Skeleton, useToast } from '../../ui/index.ts'
 import { useTemplateChanges, useTemplates } from '../Today/data.ts'
 import { newKey } from './forms/drafts.ts'
 import formStyles from './forms/forms.module.css'
@@ -117,6 +117,7 @@ function TemplateSheet({ sheet, locations, weekStart }: { sheet: SheetState<Chec
   const existing = sheet.target && sheet.target !== 'new' ? sheet.target : null
   const [form, setForm] = useState(() => formFor(sheet.target, locations))
   const [draft, setDraft] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const errors = useFormErrors()
   const toast = useToast()
   const changes = useTemplateChanges()
@@ -149,134 +150,154 @@ function TemplateSheet({ sheet, locations, weekStart }: { sheet: SheetState<Chec
     )
   }
 
+  function remove(id: string) {
+    changes.remove.mutateAsync(id).then(
+      () => {
+        setConfirming(false)
+        toast({ message: 'Checklist removed. Days it already ran keep their copy.' })
+        sheet.hide()
+      },
+      (error: unknown) => {
+        setConfirming(false)
+        toast({ message: failureMessage(error), tone: 'danger' })
+      },
+    )
+  }
+
   return (
-    <FormSheet
-      open={sheet.open}
-      onClose={sheet.hide}
-      title={existing ? existing.name : 'Add a checklist'}
-      description="A day that already has its checklist keeps the steps it started with. Changes apply from the next one."
-      submitLabel={existing ? 'Save checklist' : 'Add checklist'}
-      busy={changes.save.isPending}
-      onSubmit={save}
-      danger={
-        existing ? (
-          <Button
-            variant="ghost"
-            className={styles.dangerText}
-            loading={changes.remove.isPending}
-            onClick={() =>
-              changes.remove.mutateAsync(existing.id).then(
-                () => {
-                  toast({ message: 'Checklist removed. Days it already ran keep their copy.' })
-                  sheet.hide()
-                },
-                (error: unknown) => toast({ message: failureMessage(error), tone: 'danger' }),
-              )
-            }
-          >
-            Remove checklist
-          </Button>
-        ) : undefined
-      }
-    >
-      <div ref={errors.ref} className={formStyles.stack}>
-        <Field label="Name" hint="Such as Opening or Closing." error={errors.error('name')} required>
-          <Input
-            name="name"
-            value={form.name}
-            onChange={(event) => {
-              errors.clear('name')
-              set({ name: event.target.value })
-            }}
-            maxLength={40}
-            autoComplete="off"
-            enterKeyHint="next"
-            required
-            data-autofocus={!existing || undefined}
-          />
-        </Field>
-        {locations.length > 1 && (
-          <Field label="Location" error={errors.error('locationId')} required>
-            <Select name="locationId" value={form.locationId} onChange={(event) => set({ locationId: event.target.value })}>
-              {locations.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        <WeekdayPicker
-          legend="Runs on"
-          value={form.weekdays}
-          onChange={(weekdays) => {
-            errors.clear('weekdays')
-            set({ weekdays })
-          }}
-          weekStart={weekStart}
-          error={errors.error('weekdays')}
-        />
-        <fieldset className={formStyles.group}>
-          <legend className={formStyles.legend}>Steps, in order</legend>
-          {form.steps.length > 0 ? (
-            <ReorderList
-              label="Steps"
-              items={form.steps}
-              getKey={(step) => step.key}
-              getName={(step, index) => step.label.trim() || `Step ${index + 1}`}
-              onReorder={(steps) => set({ steps })}
-              renderItem={(step, index) => (
-                <div className={styles.step}>
-                  <Input
-                    aria-label={`Step ${index + 1}`}
-                    aria-invalid={errors.error(`items.${index}.label`) ? true : undefined}
-                    value={step.label}
-                    maxLength={120}
-                    autoComplete="off"
-                    onKeyDown={holdEnter}
-                    onChange={(event) => {
-                      errors.clear(`items.${index}.label`)
-                      set({ steps: form.steps.map((other) => (other.key === step.key ? { ...other, label: event.target.value } : other)) })
-                    }}
-                  />
-                  <IconButton label={`Remove step ${index + 1}`} size="sm" onClick={() => set({ steps: form.steps.filter((other) => other.key !== step.key) })}>
-                    <X aria-hidden="true" />
-                  </IconButton>
-                </div>
-              )}
-            />
-          ) : (
-            <p className={formStyles.note}>No steps yet. A checklist with no steps does not show up on Today.</p>
-          )}
-          {Object.entries(errors.errors)
-            .filter(([path]) => path.startsWith('items'))
-            .slice(0, 1)
-            .map(([path, message]) => (
-              <p key={path} className={formStyles.error} role="alert">
-                {message}
-              </p>
-            ))}
-          <div className={styles.addStep}>
-            <Input
-              aria-label="New step"
-              placeholder="Add a step"
-              value={draft}
-              maxLength={120}
-              autoComplete="off"
-              enterKeyHint="enter"
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                addStep()
-              }}
-            />
-            <Button icon={<Plus aria-hidden="true" />} onClick={addStep}>
-              Add step
+    <>
+      <FormSheet
+        open={sheet.open}
+        onClose={sheet.hide}
+        title={existing ? existing.name : 'Add a checklist'}
+        description="A day that already has its checklist keeps the steps it started with. Changes apply from the next one."
+        submitLabel={existing ? 'Save checklist' : 'Add checklist'}
+        busy={changes.save.isPending}
+        onSubmit={save}
+        danger={
+          existing ? (
+            <Button variant="ghost" className={styles.dangerText} onClick={() => setConfirming(true)}>
+              Remove checklist
             </Button>
-          </div>
-        </fieldset>
-      </div>
-    </FormSheet>
+          ) : undefined
+        }
+      >
+        <div ref={errors.ref} className={formStyles.stack}>
+          <Field label="Name" hint="Such as Opening or Closing." error={errors.error('name')} required>
+            <Input
+              name="name"
+              value={form.name}
+              onChange={(event) => {
+                errors.clear('name')
+                set({ name: event.target.value })
+              }}
+              maxLength={40}
+              autoComplete="off"
+              enterKeyHint="next"
+              required
+              data-autofocus={!existing || undefined}
+            />
+          </Field>
+          {locations.length > 1 && (
+            <Field label="Location" error={errors.error('locationId')} required>
+              <Select name="locationId" value={form.locationId} onChange={(event) => set({ locationId: event.target.value })}>
+                {locations.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <WeekdayPicker
+            legend="Runs on"
+            value={form.weekdays}
+            onChange={(weekdays) => {
+              errors.clear('weekdays')
+              set({ weekdays })
+            }}
+            weekStart={weekStart}
+            error={errors.error('weekdays')}
+          />
+          <fieldset className={formStyles.group}>
+            <legend className={formStyles.legend}>Steps, in order</legend>
+            {form.steps.length > 0 ? (
+              <ReorderList
+                label="Steps"
+                items={form.steps}
+                getKey={(step) => step.key}
+                getName={(step, index) => step.label.trim() || `Step ${index + 1}`}
+                onReorder={(steps) => set({ steps })}
+                renderItem={(step, index) => (
+                  <div className={styles.step}>
+                    <Input
+                      aria-label={`Step ${index + 1}`}
+                      aria-invalid={errors.error(`items.${index}.label`) ? true : undefined}
+                      value={step.label}
+                      maxLength={120}
+                      autoComplete="off"
+                      onKeyDown={holdEnter}
+                      onChange={(event) => {
+                        errors.clear(`items.${index}.label`)
+                        set({ steps: form.steps.map((other) => (other.key === step.key ? { ...other, label: event.target.value } : other)) })
+                      }}
+                    />
+                    <IconButton label={`Remove step ${index + 1}`} size="sm" onClick={() => set({ steps: form.steps.filter((other) => other.key !== step.key) })}>
+                      <X aria-hidden="true" />
+                    </IconButton>
+                  </div>
+                )}
+              />
+            ) : (
+              <p className={formStyles.note}>No steps yet. A checklist with no steps does not show up on Today.</p>
+            )}
+            {Object.entries(errors.errors)
+              .filter(([path]) => path.startsWith('items'))
+              .slice(0, 1)
+              .map(([path, message]) => (
+                <p key={path} className={formStyles.error} role="alert">
+                  {message}
+                </p>
+              ))}
+            <div className={styles.addStep}>
+              <Input
+                aria-label="New step"
+                placeholder="Add a step"
+                value={draft}
+                maxLength={120}
+                autoComplete="off"
+                enterKeyHint="enter"
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return
+                  event.preventDefault()
+                  addStep()
+                }}
+              />
+              <Button icon={<Plus aria-hidden="true" />} onClick={addStep}>
+                Add step
+              </Button>
+            </div>
+          </fieldset>
+        </div>
+      </FormSheet>
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Remove ${existing?.name}?`}
+        footer={
+          <>
+            <Button data-autofocus onClick={() => setConfirming(false)}>
+              Keep checklist
+            </Button>
+            <Button variant="danger" loading={changes.remove.isPending} onClick={() => existing && remove(existing.id)}>
+              Remove
+            </Button>
+          </>
+        }
+      >
+        <p>It stops appearing on new days. Days it already ran keep their copy and what was ticked.</p>
+      </Dialog>
+    </>
   )
 }
