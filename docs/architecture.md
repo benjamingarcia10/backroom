@@ -70,7 +70,7 @@ State machines live in one module each. A route asks the module for a transition
 
 - The README carries a "Deploy to Cloudflare" button. Cloudflare clones the repo into the deployer's GitHub account, creates the D1 database and runs the `deploy` script.
 - The button needs a public GitHub repository. No business data may ever be committed.
-- Secrets are listed in `.dev.vars.example` with descriptions in `package.json` under `cloudflare.bindings`. They are `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_KEY` and `TOKEN_KEY`.
+- Secrets are listed by name, with no values, in `.dev.vars.example`, with descriptions in `package.json` under `cloudflare.bindings`. They are `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_KEY` and `TOKEN_KEY`.
 - `npm run setup` is the scripted path for people who prefer a terminal. It creates the database, sets the secrets and deploys.
 
 ## Free plan limits that shape the code

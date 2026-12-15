@@ -1,5 +1,6 @@
 import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
+import { ownership } from './deployment.ts'
 import { announcements } from './routes/announcements.ts'
 import { auth } from './routes/auth.ts'
 import { availability } from './routes/availability.ts'
@@ -8,6 +9,7 @@ import { bootstrap } from './routes/bootstrap.ts'
 import { handbook } from './routes/handbook.ts'
 import { health } from './routes/health.ts'
 import { hours } from './routes/hours.ts'
+import { importer } from './routes/import.ts'
 import { log } from './routes/log.ts'
 import { people } from './routes/people.ts'
 import { schedule } from './routes/schedule.ts'
@@ -22,11 +24,12 @@ import { pin } from './routes/pin.ts'
 import { manifest } from './routes/manifest.ts'
 
 /**
- * Every API route is mounted here, one line each. The guard runs first and
- * holds each route to the access it declared with `allow(...)`.
+ * Every API route is mounted here, one line each. The database's owner check
+ * runs first, then the guard, which holds each route to the access it declared with `allow(...)`.
  */
 export const api = router()
   .basePath('/api')
+  .use('*', ownership)
   .use('*', guard)
   .route('/health', health)
   .route('/bootstrap', bootstrap)
@@ -49,6 +52,7 @@ export const api = router()
   .route('/pin', pin)
   .route('/manifest', manifest)
   .route('/calendar', calendar)
+  .route('/import', importer)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

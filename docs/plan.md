@@ -779,23 +779,25 @@ Each live lane runs in its own git worktree at the PR head. Drive the browser th
 
 **Depends on.** B6, B7, B9, B10 and B11.
 
-**Files.**
+**Operator decision, 2026-12-14.** The importer is a standard of the app and is not related to any particular spreadsheet. It understands one format, and a one-off converter outside the app turns a particular sheet into it. This replaces the earlier wording below where they differ.
 
-- [ ] Create `src/worker/import/schedule.ts`, `src/worker/import/people.ts` and `src/worker/routes/import.ts`.
-- [ ] Create `src/app/pages/Settings/Import.tsx`.
-- [ ] Create `scripts/setup.ts` and `scripts/sheet-to-csv.ts`.
-- [ ] Create `docs/deploy.md` and `docs/import.md`.
-- [ ] Edit `README.md`.
+**Files, as built.**
 
-**Build.**
+- [x] `src/shared/importFormat.ts`: the standard format in one Zod schema (`importRowSchema`), the column mapping, the CSV reader and the one pure parser for dates and times. The page and the Worker share it.
+- [x] `src/worker/import/schedule.ts` plans one part of a file against the app; `src/worker/import/people.ts` matches names and locations; `src/worker/routes/import.ts` serves `GET /api/import`, `POST /api/import/preview` and `POST /api/import/commit`, owner only and refused on shared devices.
+- [x] `importShifts` in `src/worker/schedule/shifts.ts` is the one write, through `commit`, with `queueImportedShifts` in `src/worker/calendar/outbox.ts`.
+- [x] `src/app/pages/Settings/Import.tsx` at `/settings/import`.
+- [x] `scripts/examples/sheet-to-csv.ts`, the example converter for one block-style layout. Nothing under `src/` imports it.
+- [x] `scripts/setup.ts`, `scripts/rehearse.ts`, `scripts/deploy-button.ts` and `scripts/perf/import.ts`.
+- [x] `docs/deploy.md`, `docs/import.md`, `README.md`, and `docs/handoff.md` reorganised into one ordered list.
 
-- [ ] Parse a schedule CSV with date, person, start and end columns in `schedule.ts`. The user maps columns and name spellings on screen.
-- [ ] Make the import a preview first. It lists rows it will create, rows it cannot read and rows that already exist.
-- [ ] Key imported shifts by date, person and start so a second import creates nothing.
-- [ ] Write `scripts/setup.ts`, which creates the database, prompts for secrets and deploys.
-- [ ] Write `scripts/sheet-to-csv.ts`, which turns a date-block schedule tab into the import CSV on the user's machine.
-- [ ] Write `docs/deploy.md` for both the button and the script, and `docs/import.md` for the importer.
-- [ ] Deploy to a fresh Cloudflare account with the button and record every manual step in `docs/deploy.md`.
+**Build, as built.**
+
+- [x] The owner maps their own columns to date, person, start, end (or one column with both times), location and note. The mapping goes with every request, and the Worker reads each row with it.
+- [x] The preview lists rows to add, rows already there, rows it cannot read with their row numbers, names and locations to match, skipped rows and flagged rows. Nothing is saved until the owner confirms.
+- [x] Imported shifts are keyed by person, date and start, checked inside the insert, so a second import or a retried part adds nothing.
+- [x] The page sends the file in parts of 40 rows, for the preview and the import, each part one request inside the free plan's CPU, subrequest, bound-value and row-write limits.
+- [ ] Deploy to a fresh Cloudflare account with the button and record every manual step. Not done: deploying is the operator's. `docs/deploy.md` describes both ways and `docs/handoff.md` lists what only a real deployment proves.
 
 **You see.**
 

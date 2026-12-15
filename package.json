@@ -8,6 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev-vars": "node scripts/dev-vars.ts",
+    "predev": "node scripts/dev-vars.ts",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
@@ -22,8 +24,10 @@
     "seed": "node scripts/seed.ts",
     "fake-google": "node scripts/fake-google.ts",
     "perf": "node scripts/perf.ts",
-    "predeploy": "npm run build",
-    "deploy": "npm run db:migrate && wrangler deploy"
+    "deploy": "node scripts/deploy.ts",
+    "setup": "node scripts/setup.ts",
+    "deploy-button": "node scripts/deploy-button.ts",
+    "rehearse": "node scripts/rehearse.ts"
   },
   "cloudflare": {
     "bindings": {
@@ -31,16 +35,16 @@
         "description": "The Google account email of the business owner. Only this account can run the first-time setup."
       },
       "GOOGLE_CLIENT_ID": {
-        "description": "The OAuth client ID from your Google Cloud project. docs/google-setup.md in the repository walks through every step."
+        "description": "The OAuth client ID from your Google Cloud project. docs/google-setup.md and docs/deploy.md in the repository walk through every step."
       },
       "GOOGLE_CLIENT_SECRET": {
         "description": "The OAuth client secret that belongs to the client ID above."
       },
       "SESSION_KEY": {
-        "description": "A random string that signs sign-in sessions. Generate one with `openssl rand -hex 32`."
+        "description": "A random string of 32 characters or more that protects sign-in and PINs and marks this copy's database as its own. Make a new one for every copy with a password manager's generator or `openssl rand -hex 32`. The copy serves nothing with a shorter value or an example value. Never reuse one from another copy. Changing it later signs everyone out, stops every PIN and shared device, and leaves the copy refusing its own data until you follow docs/deploy.md, A new SESSION_KEY."
       },
       "TOKEN_KEY": {
-        "description": "A random string that encrypts the stored Google Calendar token. Generate one with `openssl rand -hex 32`."
+        "description": "A second random string of 32 characters or more, different from the first and new for every copy, that locks the stored Google Calendar permission. Make it the same way. The copy serves nothing with a shorter value or an example value. Changing it later means connecting Calendar again."
       }
     }
   },

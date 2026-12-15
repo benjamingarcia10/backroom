@@ -6,7 +6,7 @@
  * `findConflicts` is pure. The Worker runs it before a save and for every
  * shift of a week it answers, and a page can run it on what it already holds.
  */
-import { shiftsOverlap, type ShiftTimes } from './schedule.ts'
+import { overlapWindow, shiftsOverlap, type ShiftTimes } from './schedule.ts'
 import {
   addDays,
   daysBetween,
@@ -105,7 +105,10 @@ export function findConflicts(subjects: readonly ConflictShift[], context: Confl
   const found: Conflict[] = []
   for (const subject of subjects) {
     const { id: shiftId, personId } = subject
+    // A shift is shorter than a day, so only shifts dated the day before, of or after can overlap it. ISO dates compare as text.
+    const window = overlapWindow(subject.date)
     for (const other of shifts.get(personId) ?? []) {
+      if (other.date < window.from || other.date > window.to) continue
       if (other.id !== shiftId && shiftsOverlap(subject, other)) found.push({ kind: 'double_booking', shiftId, personId, other })
     }
     for (const off of timeOff.get(personId) ?? []) {

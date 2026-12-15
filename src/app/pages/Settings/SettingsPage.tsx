@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Route, Routes, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import type {
@@ -64,6 +65,8 @@ import {
 import formStyles from './forms/forms.module.css'
 import { LocationFields } from './forms/LocationFields.tsx'
 import { ModuleSwitches } from './forms/ModuleSwitches.tsx'
+import NotFoundPage from '../NotFoundPage.tsx'
+import ImportPage from './Import.tsx'
 import { PayPeriodFields } from './forms/PayPeriodFields.tsx'
 import { ShiftTemplateFields } from './forms/ShiftTemplateFields.tsx'
 import styles from './SettingsPage.module.css'
@@ -121,6 +124,17 @@ function hoursSummary(location: LocationSummary, weekStart: number): string {
 }
 
 export default function SettingsPage() {
+  return (
+    <Routes>
+      <Route index element={<SettingsHome />} />
+      <Route path="import" element={<ImportPage />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  )
+}
+
+function SettingsHome() {
+  const navigate = useNavigate()
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: settingsKey,
     queryFn: () => api<SettingsResponse>('/settings'),
@@ -257,6 +271,18 @@ export default function SettingsPage() {
         {data.business.modules.includes('shift_log') && <LogFieldsCard />}
 
         {data.business.modules.includes('calendar_sync') && <CalendarCard />}
+
+        {data.business.modules.includes('schedule') && (
+          <Card
+            title="Schedule history"
+            description="Bring past shifts in from a spreadsheet saved as CSV, so hours and the schedule start complete."
+            actions={
+              <Button variant="secondary" onClick={() => navigate('/settings/import')}>
+                Import from a spreadsheet
+              </Button>
+            }
+          />
+        )}
 
         <Card title="Features" description="Switch off what you do not use. It disappears for everyone until you turn it back on.">
           <Modules modules={data.business.modules} />

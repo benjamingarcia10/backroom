@@ -62,6 +62,9 @@ const CALENDAR_ROUTES_REFUSED = [
   'POST /api/calendar/disconnect',
 ]
 
+/** Importing schedule history is the owner's, on their own browser. Every import route is refused on a device. */
+const IMPORT_ROUTES_REFUSED = ['GET /api/import', 'POST /api/import/preview', 'POST /api/import/commit']
+
 const routes = declaredRoutes(api)
 const key = (route: { method: string; path: string }) => `${route.method} ${route.path}`
 const declaredFor = (route: { method: string; path: string }) => DEVICE_ROUTES[key(route) as keyof typeof DEVICE_ROUTES]
@@ -204,6 +207,21 @@ describe('the route table for a shared device', () => {
     if (!boss) throw new Error('No owner on the schedule')
     await unlocked(device, boss.id, '8251')
     for (const route of routes.filter((each) => CALENDAR_ROUTES_REFUSED.includes(key(each)))) {
+      expect(route.access && ('device' in route.access || 'deviceOnly' in route.access) ? key(route) : null).toBeNull()
+      const response = await request(route, device, as(boss.id))
+      expect(response.status, key(route)).toBe(403)
+      expect(await errorCode(response), key(route)).toBe('device_forbidden')
+    }
+    await call('/api/device/lock', { method: 'POST', cookie: device })
+  })
+
+  it('refuses every import route, even after an owner enters a PIN', async () => {
+    const importRoutes = routes.filter((route) => route.path.startsWith('/api/import')).map(key)
+    expect(importRoutes.toSorted()).toEqual(IMPORT_ROUTES_REFUSED.toSorted())
+    const boss = await env.DB.prepare("SELECT id FROM person WHERE email = 'quinn@example.com'").first<{ id: string }>()
+    if (!boss) throw new Error('No owner on the schedule')
+    await unlocked(device, boss.id, '8251')
+    for (const route of routes.filter((each) => IMPORT_ROUTES_REFUSED.includes(key(each)))) {
       expect(route.access && ('device' in route.access || 'deviceOnly' in route.access) ? key(route) : null).toBeNull()
       const response = await request(route, device, as(boss.id))
       expect(response.status, key(route)).toBe(403)

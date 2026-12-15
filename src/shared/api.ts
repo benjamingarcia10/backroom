@@ -706,3 +706,72 @@ export type CalendarConnectResult = 'connected' | 'cancelled' | 'expired' | 'goo
 export interface CalendarConnectStart {
   url: string
 }
+
+/** What the import page offers for matching: everyone, those who have left included, and every location. */
+export interface ImportContextResponse {
+  people: Array<{ id: string; name: string; email: string; state: PersonState }>
+  locations: Array<{ id: string; name: string; archived: boolean }>
+  today: IsoDate
+  /** True while a Google account is connected, so upcoming imported shifts in published weeks reach calendars. */
+  calendarConnected: boolean
+}
+
+/** How a value in the file found its person or location: as written, ignoring case and spaces, by email, or by the owner's choice. */
+export type ImportMatch = 'exact' | 'loose' | 'email' | 'chosen' | 'skipped' | 'ambiguous' | 'none'
+
+export interface ImportValueMatch {
+  value: string
+  id: string | null
+  how: ImportMatch
+}
+
+/** The state of the week an imported shift goes into. A week that does not exist yet is made published when it is over, and draft otherwise. */
+export type ImportWeekState = 'published' | 'draft'
+
+/**
+ * What staff see once the shift is imported. `visible`: today or later in a
+ * week that is already published, so staff see it straight away. `draft`: in
+ * a draft week, seen by nobody but managers until it is published.
+ * `history`: before today in a published week.
+ */
+export type ImportLanding = 'visible' | 'draft' | 'history'
+
+export type ImportRowResult =
+  | {
+      line: number
+      status: 'create'
+      date: IsoDate
+      personId: string
+      locationId: string
+      starts: Minutes
+      ends: Minutes
+      week: ImportWeekState
+      lands: ImportLanding
+      /** What it meets in the app: another shift, time off, or (for an upcoming shift) availability. It is imported all the same, and flagged. */
+      conflicts: Conflict['kind'][]
+      /** True when it is upcoming, in a published week, with a calendar connected: the one kind of imported shift that reaches a calendar. */
+      toCalendar: boolean
+    }
+  /** The person already has a shift starting then that day, or the file lists the same shift on an earlier row. */
+  | { line: number; status: 'exists'; repeatOf: number | null }
+  | { line: number; status: 'unreadable'; problems: string[] }
+  /** A name or location the owner has not matched yet. */
+  | { line: number; status: 'unmatched'; person: string | null; location: string | null }
+  /** The owner chose to skip this name or location, or the app cannot take the shift. */
+  | { line: number; status: 'skipped'; reason: string }
+
+export interface ImportPreviewResponse {
+  rows: ImportRowResult[]
+  people: ImportValueMatch[]
+  locations: ImportValueMatch[]
+}
+
+export interface ImportCommitResponse {
+  created: number
+  existing: number
+  flagged: number
+  /** Rows that were unreadable, unmatched or skipped in this part of the file. */
+  notImported: number
+  /** The shifts added, by what staff see of them, as they landed. A week published since the check moves shifts from draft to visible. */
+  lands: Record<ImportLanding, number>
+}

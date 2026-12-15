@@ -5,6 +5,8 @@ export interface Measurement {
   /** The run fails when the value is above this. */
   budget: number
   detail?: string
+  /** Reported against its budget without failing the run, for a number the local runtime cannot settle. */
+  informational?: boolean
 }
 
 export interface Probe {
