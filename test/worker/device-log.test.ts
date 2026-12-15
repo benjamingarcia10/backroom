@@ -89,10 +89,16 @@ describe('the shift log on a shared device', () => {
   })
 
   it('shows the acting person’s own log at the device’s location only', async () => {
+    expect((await entry(blair.cookie, { locationId: SIDE, value: 8 })).status).toBe(200)
     await unlocked(device, blair.id, BLAIR_PIN)
     const log: LogTodayResponse = await (await call('/api/log/today', { cookie: device })).json()
     expect(log.places.map((place) => place.locationId)).toEqual([MAIN])
+    expect(log.entries.length).toBeGreaterThan(0)
     expect(log.entries.every((row) => row.personId === blair.id)).toBe(true)
+    expect(log.entries.map((row) => row.locationId)).not.toContain(SIDE)
+
+    const own: LogTodayResponse = await (await call('/api/log/today', { cookie: blair.cookie })).json()
+    expect(own.entries.map((row) => row.locationId)).toContain(SIDE)
     await lock()
   })
 

@@ -99,7 +99,8 @@ export async function loadLogToday(db: Database, actor: Actor, timeZone: string,
     now,
     timeZone,
   )
-  const working = shifts.filter((row) => row.date === date && (!actor.device || row.locationId === actor.device.locationId))
+  const atDevice = (row: { locationId: string }) => !actor.device || row.locationId === actor.device.locationId
+  const working = shifts.filter((row) => row.date === date && atDevice(row))
   const placeIds = [...new Set(working.map((row) => row.locationId))]
   return {
     date,
@@ -114,7 +115,7 @@ export async function loadLogToday(db: Database, actor: Actor, timeZone: string,
         shifts: here.map(({ starts, ends }) => ({ starts, ends })),
       }
     }),
-    entries: entries.filter((row) => row.date === date).map(entryView),
+    entries: entries.filter((row) => row.date === date && atDevice(row)).map(entryView),
   }
 }
 
