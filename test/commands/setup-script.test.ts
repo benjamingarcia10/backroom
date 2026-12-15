@@ -1,47 +1,73 @@
-import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { buttonRepository, withRepositoryUrl } from '../../scripts/deploy-button.ts'
 import { repoRoot, runNode, type RunResult } from '../../scripts/lib/run.ts'
-import { setup, Stop, type SetupWorld } from '../../scripts/setup.ts'
+import { deploymentName, setup, Stop, type SetupOptions, type SetupWorld } from '../../scripts/setup.ts'
 
 const ok = (output = ''): RunResult => ({ code: 0, output })
+
+interface Worker {
+  secrets: Record<string, string>
+  deploys: number
+}
 
 interface Account {
   loggedIn: boolean
   databases: string[]
-  secrets: string[]
-  deploys: Array<{ args: string[]; secrets: Record<string, string> | null }>
+  workers: Record<string, Worker>
+  /** Stands in for what `wrangler secret list` prints when Cloudflare cannot answer. */
+  secretList?: RunResult
+  migrations?: RunResult
 }
 
-/** A stand-in for Cloudflare that records what setup asked of it. */
+const WRITES = ['d1 create', 'd1 migrations', 'deploy']
+
+/** A stand-in for one Cloudflare account that records what setup asked of it. */
 function fakeWorld(account: Account, answers: string[] = []) {
   const calls: string[][] = []
   const lines: string[] = []
+  const built: string[] = []
   let files: Record<string, Record<string, string>> = {}
   let keys = 0
+  const named = (args: string[]) => args[args.indexOf('--name') + 1] ?? ''
   const world: SetupWorld = {
     async wrangler(args) {
       calls.push(args)
       const command = args.slice(0, 2).join(' ')
-      if (command === 'whoami') return account.loggedIn ? ok('You are logged in with an API Token') : { code: 1, output: 'You are not authenticated.' }
+      if (command === 'whoami') return account.loggedIn ? ok('You are logged in with an OAuth Token') : { code: 1, output: 'You are not authenticated.' }
       if (command === 'd1 list') return ok(JSON.stringify(account.databases.map((name) => ({ name, uuid: `id-${name}` }))))
       if (command === 'd1 create') {
         account.databases.push(args[2] ?? '')
         return ok('Created')
       }
-      if (command === 'd1 migrations') return ok('Migrations applied')
-      if (command === 'secret list') return account.deploys.length === 0 ? { code: 1, output: 'Worker not found' } : ok(JSON.stringify(account.secrets.map((name) => ({ name, type: 'secret_text' }))))
+      if (command === 'd1 migrations') {
+        if (account.migrations) return account.migrations
+        return account.databases.includes(args[3] ?? '') ? ok('Migrations applied') : { code: 1, output: `✘ [ERROR] Couldn't find a D1 DB named '${args[3]}'` }
+      }
+      if (command === 'secret list') {
+        if (account.secretList) return account.secretList
+        const worker = account.workers[named(args)]
+        if (!worker) return { code: 1, output: `✘ [ERROR] Worker "${named(args)}" not found.\n\nIf this is a new Worker, run \`wrangler deploy\` first to create it.` }
+        return ok(JSON.stringify(Object.keys(worker.secrets).map((name) => ({ name, type: 'secret_text' }))))
+      }
       if (args[0] === 'deploy') {
-        const file = args[args.indexOf('--secrets-file') + 1]
-        const secrets = args.includes('--secrets-file') && file ? (files[file] ?? null) : null
-        account.deploys.push({ args, secrets })
-        account.secrets.push(...Object.keys(secrets ?? {}))
-        return ok('Uploaded backroom\nDeployed backroom triggers\n  https://backroom.shop-name.workers.dev\n  schedule: * * * * *')
+        const name = named(args)
+        const file = args.includes('--secrets-file') ? args[args.indexOf('--secrets-file') + 1] : undefined
+        const worker = (account.workers[name] ??= { secrets: {}, deploys: 0 })
+        Object.assign(worker.secrets, file ? files[file] : {})
+        worker.deploys += 1
+        return ok(`Uploaded ${name}\nDeployed ${name} triggers\n  https://${name}.shop-name.workers.dev\n  schedule: * * * * *`)
       }
       throw new Error(`Unexpected wrangler ${args.join(' ')}`)
     },
-    build: async () => ok('built'),
+    build: async (name) => {
+      built.push(name)
+      return ok('built')
+    },
     ask: async (question) => {
       const answer = answers.shift()
       if (answer === undefined) throw new Error(`Asked with no answer left: ${question}`)
@@ -52,73 +78,208 @@ function fakeWorld(account: Account, answers: string[] = []) {
       files = { ...files, [file]: values }
       return { file, remove: async () => void delete files[file] }
     },
+    builtConfig: async () => (built.length > 0 ? 'dist/backroom/wrangler.json' : null),
     randomKey: () => `random-${++keys}`,
     nodeMajor: 24,
     hasPackages: true,
     log: (line) => lines.push(line),
   }
-  return { world, calls, lines, files: () => files }
+  const writes = () => calls.filter((args) => WRITES.some((write) => args.join(' ').startsWith(write)))
+  return { world, calls, writes, lines, built, files: () => files, keysMade: () => keys }
 }
 
-const newAccount = (): Account => ({ loggedIn: true, databases: [], secrets: [], deploys: [] })
+const newAccount = (): Account => ({ loggedIn: true, databases: [], workers: {} })
+const OWNER_ANSWERS = { 'owner-email': 'owner@example.com', 'google-client-id': 'client-id', 'google-client-secret': 'client-secret' }
+const run = (name?: string, extra: Partial<SetupOptions> = {}): SetupOptions => ({ dryRun: false, yes: false, answers: OWNER_ANSWERS, ...(name ? { name } : {}), ...extra })
+
+/** An account where a first setup under this name has already finished. */
+async function deployed(name = 'backroom') {
+  const account = newAccount()
+  await setup(fakeWorld(account).world, run(name))
+  return account
+}
+
+describe('the deployment name', () => {
+  it('accepts what Cloudflare accepts for a Worker and refuses the rest', () => {
+    for (const good of ['backroom', 'corner-shop', 'shop2', 'a'.repeat(63)]) expect(deploymentName(good)).toBe(good)
+    for (const bad of ['', 'Corner-Shop', 'corner_shop', '-shop', 'shop-', 'corner shop', 'a'.repeat(64), 'shop.example']) expect(deploymentName(bad)).toBeNull()
+  })
+})
 
 describe('npm run setup', () => {
-  it('lists every step on a dry run and calls nothing', async () => {
+  it('lists every step on a dry run, names the copy, and calls nothing', async () => {
     const { world, calls, lines } = fakeWorld(newAccount())
-    expect(await setup(world, { dryRun: true, answers: {} })).toBeNull()
+    expect(await setup(world, { ...run('corner-shop'), dryRun: true })).toBeNull()
     expect(calls).toEqual([])
-    const steps = lines.filter((line) => /^\n\d+\. /.test(line))
-    expect(steps).toHaveLength(11)
-    expect(lines.join('\n')).toContain('wrangler d1 migrations apply backroom --remote')
+    expect(lines.filter((line) => /^\n\d+\. /.test(line))).toHaveLength(13)
+    const output = lines.join('\n')
+    expect(output).toContain('wrangler d1 migrations apply corner-shop --remote --config')
+    expect(output).toContain('wrangler deploy --name corner-shop')
   })
 
-  it('runs as a command with --dry-run, exits 0 and names every step', async () => {
-    const run = await runNode(path.join(repoRoot, 'scripts', 'setup.ts'), ['--dry-run'])
-    expect(run.code, run.output).toBe(0)
-    for (let step = 1; step <= 11; step += 1) expect(run.output).toContain(`\n${step}. `)
+  it('runs as a command with --dry-run, exits 0, names every step and touches no Cloudflare', async () => {
+    const result = await runNode(path.join(repoRoot, 'scripts', 'setup.ts'), ['--dry-run', '--name', 'rehearsal-copy'])
+    expect(result.code, result.output).toBe(0)
+    for (let step = 1; step <= 13; step += 1) expect(result.output).toContain(`\n${step}. `)
+    expect(result.output).toContain('rehearsal-copy')
   })
 
-  it('creates the database, asks once for what only the owner knows, makes the keys and deploys with them', async () => {
+  it('refuses a name Cloudflare would refuse, before doing anything', async () => {
+    const result = await runNode(path.join(repoRoot, 'scripts', 'setup.ts'), ['--dry-run', '--name', 'Corner_Shop'])
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('lowercase letters, numbers and dashes')
+  })
+
+  it('on a fresh account makes the database, asks once, makes each key once and deploys under the name', async () => {
     const account = newAccount()
-    const { world, lines, files } = fakeWorld(account, ['not an email', 'owner@example.com', 'client-id', 'client-secret'])
-    const address = await setup(world, { dryRun: false, answers: {} })
-    expect(address).toBe('https://backroom.shop-name.workers.dev')
+    const { world, lines, built, files, keysMade } = fakeWorld(account, ['', 'not an email', 'owner@example.com', 'client-id', 'client-secret'])
+    expect(await setup(world, run(undefined, { answers: {} }))).toBe('https://backroom.shop-name.workers.dev')
     expect(account.databases).toEqual(['backroom'])
-    expect(account.deploys).toHaveLength(1)
-    expect(account.deploys[0]?.secrets).toEqual({
-      OWNER_EMAIL: 'owner@example.com',
-      GOOGLE_CLIENT_ID: 'client-id',
-      GOOGLE_CLIENT_SECRET: 'client-secret',
-      SESSION_KEY: 'random-1',
-      TOKEN_KEY: 'random-2',
+    expect(built).toEqual(['backroom'])
+    expect(account.workers.backroom).toEqual({
+      deploys: 1,
+      secrets: { OWNER_EMAIL: 'owner@example.com', GOOGLE_CLIENT_ID: 'client-id', GOOGLE_CLIENT_SECRET: 'client-secret', SESSION_KEY: 'random-1', TOKEN_KEY: 'random-2' },
     })
+    expect(keysMade()).toBe(2)
     expect(files()).toEqual({})
     expect(lines).toContain('       https://backroom.shop-name.workers.dev/api/auth/google/callback')
   })
 
-  it('is safe to run twice: it reuses the database and keeps every secret already set', async () => {
-    const account = newAccount()
-    await setup(fakeWorld(account, ['owner@example.com', 'id', 'secret']).world, { dryRun: false, answers: {} })
-    const second = fakeWorld(account)
-    await setup(second.world, { dryRun: false, answers: {} })
-    expect(second.calls.filter((args) => args[1] === 'create')).toEqual([])
+  it('run again on a working deployment, it asks before updating, makes no key and replaces no secret', async () => {
+    const account = await deployed()
+    const before = structuredClone(account.workers.backroom?.secrets)
+    const second = fakeWorld(account, ['y'])
+    await setup(second.world, run('backroom', { answers: {} }))
+    expect(second.keysMade()).toBe(0)
+    expect(account.workers.backroom?.secrets).toEqual(before)
+    expect(account.workers.backroom?.deploys).toBe(2)
     expect(account.databases).toEqual(['backroom'])
-    expect(account.deploys[1]?.args).toEqual(['deploy'])
+    expect(second.calls.filter((args) => args[0] === 'deploy')).toEqual([['deploy', '--name', 'backroom']])
+    expect(second.calls.filter((args) => args[1] === 'migrations')).toEqual([['d1', 'migrations', 'apply', 'backroom', '--remote', '--config', 'dist/backroom/wrangler.json']])
   })
 
-  it('takes answers from flags without asking', async () => {
+  it('changes nothing when the owner does not confirm the update', async () => {
+    const account = await deployed()
+    const second = fakeWorld(account, ['n'])
+    await expect(setup(second.world, run('backroom'))).rejects.toBeInstanceOf(Stop)
+    expect(second.writes()).toEqual([])
+    expect(account.workers.backroom?.deploys).toBe(1)
+  })
+
+  it('stops and changes nothing when Cloudflare cannot say which secrets are set', async () => {
+    const account = await deployed()
+    account.secretList = { code: 1, output: '✘ [ERROR] A request to the Cloudflare API failed.\nfetch failed: getaddrinfo ENOTFOUND api.cloudflare.com' }
+    const second = fakeWorld(account, ['y'])
+    await expect(setup(second.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(second.keysMade()).toBe(0)
+    expect(second.writes()).toEqual([])
+    expect(second.built).toEqual([])
+    expect(second.lines.at(-1)).toContain('Nothing was changed')
+    expect(second.lines.at(-1)).toContain('internet connection')
+  })
+
+  it('stops when the list succeeds but cannot be read, rather than guessing', async () => {
+    const account = await deployed()
+    account.secretList = ok('something that is not JSON')
+    const second = fakeWorld(account)
+    await expect(setup(second.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(second.keysMade()).toBe(0)
+    expect(second.writes()).toEqual([])
+  })
+
+  it('makes the keys once when Cloudflare says the Worker does not exist, by its not found code too', async () => {
     const account = newAccount()
-    const { world } = fakeWorld(account)
-    await setup(world, { dryRun: false, answers: { 'owner-email': 'owner@example.com', 'google-client-id': 'id', 'google-client-secret': 'secret' } })
-    expect(account.deploys[0]?.secrets?.OWNER_EMAIL).toBe('owner@example.com')
+    account.secretList = { code: 1, output: 'X [ERROR] A request to the Cloudflare API failed. This Worker does not exist on your account. [code: 10007]' }
+    const { world, keysMade } = fakeWorld(account)
+    await setup(world, run('backroom'))
+    expect(keysMade()).toBe(2)
+    expect(account.workers.backroom?.secrets.SESSION_KEY).toBe('random-1')
+    expect(account.workers.backroom?.secrets.TOKEN_KEY).toBe('random-2')
+  })
+
+  it('makes only the key the Worker is missing, and keeps the one it has', async () => {
+    const account = await deployed()
+    const worker = account.workers.backroom
+    if (!worker) throw new Error('not deployed')
+    delete worker.secrets.TOKEN_KEY
+    const session = worker.secrets.SESSION_KEY
+    const second = fakeWorld(account)
+    await setup(second.world, run('backroom', { yes: true }))
+    expect(second.keysMade()).toBe(1)
+    expect(worker.secrets.SESSION_KEY).toBe(session)
+    expect(worker.secrets.TOKEN_KEY).toBe('random-1')
+  })
+
+  it('under another name makes a separate copy and never touches the first', async () => {
+    const account = await deployed('backroom')
+    const first = structuredClone(account.workers.backroom)
+    const second = fakeWorld(account)
+    expect(await setup(second.world, run('rehearsal-copy'))).toBe('https://rehearsal-copy.shop-name.workers.dev')
+    expect(account.databases).toEqual(['backroom', 'rehearsal-copy'])
+    expect(account.workers.backroom).toEqual(first)
+    expect(account.workers['rehearsal-copy']?.deploys).toBe(1)
+    expect(second.built).toEqual(['rehearsal-copy'])
+    expect(second.calls.every((args) => !args.includes('backroom'))).toBe(true)
+  })
+
+  it('stops without changing anything when the Worker exists but its database is not called by the same name', async () => {
+    const account = await deployed('backroom')
+    account.databases = ['another-database']
+    const second = fakeWorld(account)
+    await expect(setup(second.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(second.writes()).toEqual([])
+    expect(second.lines.at(-1)).toContain('no database called backroom')
+  })
+
+  it('says what to do when the new database cannot be found for its migrations, and deploys nothing', async () => {
+    const account = newAccount()
+    account.migrations = { code: 1, output: "✘ [ERROR] Couldn't find a D1 DB named 'backroom' (bound as 'backroom') in the API." }
+    const { world, calls, lines } = fakeWorld(account)
+    await expect(setup(world, run('backroom'))).rejects.toBeInstanceOf(Stop)
+    expect(calls.some((args) => args[0] === 'deploy')).toBe(false)
+    expect(lines.join('\n')).toContain('Wait a minute, then run npm run setup -- --name backroom again')
+  })
+
+  it('says what to do when a migration fails, and deploys nothing', async () => {
+    const account = newAccount()
+    account.migrations = { code: 1, output: '✘ [ERROR] Migration 0007_tasks.sql failed with the following errors: no such table' }
+    const { world, calls, lines } = fakeWorld(account)
+    await expect(setup(world, run('backroom'))).rejects.toBeInstanceOf(Stop)
+    expect(calls.some((args) => args[0] === 'deploy')).toBe(false)
+    expect(lines.join('\n')).toContain('Nothing was deployed')
+    expect(lines.join('\n')).toContain('Migration 0007_tasks.sql failed')
   })
 
   it('stops with the command to run when nobody is signed in to Cloudflare', async () => {
     const account = { ...newAccount(), loggedIn: false }
     const { world, lines, calls } = fakeWorld(account)
-    await expect(setup(world, { dryRun: false, answers: {} })).rejects.toBeInstanceOf(Stop)
+    await expect(setup(world, run('backroom'))).rejects.toBeInstanceOf(Stop)
     expect(lines.at(-1)).toContain('npx wrangler login')
     expect(calls).toEqual([['whoami']])
+  })
+
+  it('deletes the temporary secrets file when interrupted with Ctrl+C', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'backroom-interrupt-'))
+    try {
+      const script = path.join(folder, 'interrupt.ts')
+      await writeFile(
+        script,
+        [
+          `import { realWorld } from ${JSON.stringify(pathToFileURL(path.join(repoRoot, 'scripts', 'setup.ts')).href)}`,
+          `const { file } = await realWorld().writeSecretsFile({ SESSION_KEY: 'x' })`,
+          'console.log(file)',
+          `process.emit('SIGINT', 'SIGINT')`,
+          'await new Promise((resolve) => setTimeout(resolve, 5_000))',
+        ].join('\n'),
+      )
+      const result = await runNode(script, [])
+      const file = result.output.trim().split(/\r?\n/)[0] ?? ''
+      expect(file).toMatch(/secrets\.json$/)
+      expect(result.code).toBe(130)
+      expect(existsSync(file)).toBe(false)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
   })
 })
 
