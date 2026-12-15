@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { createBrowserRouter, Navigate, useLocation, type RouteObject } from 'react-router'
+import { DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE } from '../shared/fingerprint.ts'
+import { ApiRequestError } from './lib/api.ts'
 import { useBootstrap } from './lib/bootstrap.ts'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import { AppShell } from './shell/AppShell.tsx'
@@ -35,10 +37,17 @@ const HOME: Record<Stage, string> = { signed_out: '/sign-in', setup: '/setup', a
  * wizard, and everyone else goes to the app.
  */
 function Gate({ stage, children }: { stage: Stage; children: ReactNode }) {
-  const { data, isPending, isError, refetch } = useBootstrap()
+  const { data, isPending, isError, error, refetch } = useBootstrap()
   const location = useLocation()
 
   if (isPending) return null
+  if (error instanceof ApiRequestError && error.code === DATABASE_CLAIMED) {
+    return (
+      <EmptyState title="This copy of Backroom cannot open its data">
+        {DATABASE_CLAIMED_MESSAGE} Whoever set this copy up needs to give it a database of its own: docs/deploy.md, under “A second copy on the same account”, shows how.
+      </EmptyState>
+    )
+  }
   if (isError || !data) {
     return (
       <EmptyState title="The app could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>

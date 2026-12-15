@@ -1,5 +1,6 @@
 import { deleteExpiredSessions } from './auth/session.ts'
 import { drainOutbox } from './calendar/outbox.ts'
+import { ownsDatabase } from './deployment.ts'
 import { endTradesOnTick } from './schedule/trade.ts'
 import { prepareToday } from './tasks/day.ts'
 
@@ -19,7 +20,8 @@ export interface CronJob {
  * Google call is one. The busiest tick is a fifth minute with a full calendar
  * send: 6 for the other jobs (1 for sessions, 2 for today, 3 for trades when
  * one ends), 4 D1 round trips for the calendar and its 15 Google calls (the
- * token refresh among them), 25 in all.
+ * token refresh among them), 25 in all, and one more for the owner check on
+ * the first tick an isolate runs.
  */
 const jobs: CronJob[] = [
   { name: 'delete expired sessions', everyMinutes: 5, run: deleteExpiredSessions },
@@ -29,6 +31,11 @@ const jobs: CronJob[] = [
 ]
 
 export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> {
+  // A copy bound to another copy's database must not write a row, least of all mark its calendar for a reconnect.
+  if (!(await ownsDatabase(env))) {
+    console.error(JSON.stringify({ message: 'cron skipped: this database belongs to another Backroom copy' }))
+    return
+  }
   // From the scheduled time, not a count kept in memory, so a retried or skipped tick decides the same way.
   const minute = Math.floor(scheduledTime.getTime() / 60_000)
   for (const job of jobs.filter((each) => minute % each.everyMinutes === 0)) {

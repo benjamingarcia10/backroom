@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import type { BootstrapResponse, BusinessSummary, DeviceSummary, Viewer } from '../../shared/api.ts'
-import { api } from './api.ts'
+import { DATABASE_CLAIMED } from '../../shared/fingerprint.ts'
+import { api, ApiRequestError } from './api.ts'
 
 export const bootstrapQuery = {
   queryKey: ['bootstrap'],
   queryFn: () => api<BootstrapResponse>('/bootstrap'),
   staleTime: 60_000,
+  // Asking again cannot change whose database it is.
+  retry: (failures: number, error: Error) => !(error instanceof ApiRequestError && error.code === DATABASE_CLAIMED) && failures < 1,
 } as const
 
 export function useBootstrap() {

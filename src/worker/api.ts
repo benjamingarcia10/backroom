@@ -1,5 +1,6 @@
 import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
+import { ownership } from './deployment.ts'
 import { announcements } from './routes/announcements.ts'
 import { auth } from './routes/auth.ts'
 import { availability } from './routes/availability.ts'
@@ -23,11 +24,12 @@ import { pin } from './routes/pin.ts'
 import { manifest } from './routes/manifest.ts'
 
 /**
- * Every API route is mounted here, one line each. The guard runs first and
- * holds each route to the access it declared with `allow(...)`.
+ * Every API route is mounted here, one line each. The database's owner check
+ * runs first, then the guard, which holds each route to the access it declared with `allow(...)`.
  */
 export const api = router()
   .basePath('/api')
+  .use('*', ownership)
   .use('*', guard)
   .route('/health', health)
   .route('/bootstrap', bootstrap)
