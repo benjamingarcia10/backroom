@@ -83,7 +83,7 @@ Running it again with the same name is safe. It reuses the database, applies onl
 
 ### Updating a copy later
 
-`git pull`, then either `npm run setup -- --name <name>` again or `npm run deploy -- --name <name>`. `npm run deploy` first prints the Worker and the database it is about to migrate and deploy, then builds, migrates and deploys, with the same name in all three. Without a name it updates the copy `wrangler.jsonc` names (`backroom`); but if `npm run setup` made named copies from this clone, it asks which one at a terminal, and anywhere else stops until you give `--name`.
+`git pull`, then either `npm run setup -- --name <name>` again or `npm run deploy -- --name <name>`. For a copy made with the Deploy button whose database has another name, add `--database <its-database>` to either (setup also asks for it at a terminal when no database has the copy's name); the script then builds, migrates and deploys with those two names and never makes a second database. Setup remembers the database of each copy it deploys, so `npm run deploy -- --name <name>` finds it next time. `npm run deploy` first prints the Worker and the database it is about to migrate and deploy, then builds, migrates and deploys, with the same name in all three. Without a name it updates the copy `wrangler.jsonc` names (`backroom`); but if `npm run setup` made named copies from this clone, it asks which one at a terminal, and anywhere else stops until you give `--name`.
 
 An exported `BACKROOM_NAME` is a name too: with `BACKROOM_NAME=corner-shop` in your environment, `npm run deploy` updates `corner-shop`, and `npm run build` builds `corner-shop`. Unset it to work on the default copy.
 
@@ -94,10 +94,10 @@ An exported `BACKROOM_NAME` is a name too: with `BACKROOM_NAME=corner-shop` in y
 Changing `SESSION_KEY` changes the copy's fingerprint, so a key changed in the dashboard or with `wrangler secret put` leaves the copy refusing everything. The one way to change it is:
 
 ```sh
-npm run setup -- --name <name> --new-session-key
+npm run setup -- --name <this-copy-name> --new-session-key
 ```
 
-It names the account, then asks you to type the copy's name; nothing else answers that question, and it will not run without a person at a terminal. It makes a new key, binds the copy's database to the new key's fingerprint through Wrangler, then installs the key. Everyone is signed out, every PIN and shared device must be set up again, and Google Calendar must be connected again. This is also the way back for a copy whose key was changed by hand. A second deployment never does any of this: the button and `npm run deploy` only ever claim a database that no copy holds yet.
+`<this-copy-name>` is the Worker's name in Cloudflare. It asks for the database's name, `<this-copy-name>` if you press Enter; a copy made with the Deploy button may have a database with another name, which you can also give as `--database <its-database>`. Before changing anything it checks that the Worker has all five of Backroom's secrets and that the database has Backroom's `deployment` table, then shows the Worker, the database and the Cloudflare account and asks you to type the copy's name; nothing else answers that question, and it will not run without a person at a terminal. It makes a new key, binds the database to the new key's fingerprint through Wrangler, then installs the key. If the Worker does not take the key, it puts the database back as it was, so the copy keeps working with its old key. Everyone is signed out, every PIN and shared device must be set up again, and Google Calendar must be connected again. This is also the way back for a copy whose key was changed by hand. A second deployment never does any of this: the button and `npm run deploy` only ever claim a database that no copy holds yet.
 
 A database made before this protection existed has no fingerprint, and the first copy to serve it claims it. On your own computer, a local database claimed under one `.dev.vars` `SESSION_KEY` refuses another; reset the claim with `npx wrangler d1 execute DB --local --command "DELETE FROM deployment"` (local only).
 

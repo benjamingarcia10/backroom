@@ -67,8 +67,8 @@ To use the real Google instead, remove `GOOGLE_API_BASE` from `.dev.vars` and pu
 | `npm run db:migrate` | Applies new migrations to the deployed database. |
 | `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
 | `npm run fake-google` | Starts the local stand-in for Google sign-in and Calendar. |
-| `npm run deploy` | Builds, migrates the deployed database and deploys, after printing which Worker and database. `-- --name <name>` (or an exported `BACKROOM_NAME`) updates a named copy; with named copies from `npm run setup` and no name, it asks which. Never use a bare `npx wrangler deploy`: it uploads whatever was built last. |
-| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --name <name>` names the copy; `-- --dry-run` lists the steps and touches nothing; `-- --name <name> --new-session-key` replaces a copy's `SESSION_KEY` on purpose. |
+| `npm run deploy` | Builds, migrates the deployed database and deploys, after printing which Worker and database. `-- --name <name>` (or an exported `BACKROOM_NAME`) updates a named copy, with `--database <database>` (or `BACKROOM_DATABASE`) when its database has another name; with named copies from `npm run setup` and no name, it asks which. Never use a bare `npx wrangler deploy`: it uploads whatever was built last. |
+| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --name <name>` names the copy; `-- --dry-run` lists the steps and touches nothing; `-- --name <name> --new-session-key` replaces a copy's `SESSION_KEY` on purpose; `--database <database>` names a database whose name differs from the Worker's, as a Deploy button copy's may. |
 | `npm run rehearse -- <address>` | Checks a deployment and prints the CPU time Cloudflare reports for each route. |
 | `npm run deploy-button -- <repository>` | Points the README's Deploy to Cloudflare button at your public copy. |
 | `npm run perf -- import` | Measures previewing and importing 750 rows of schedule history. |

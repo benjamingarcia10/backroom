@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { deploy, type DeployWorld } from '../../scripts/deploy.ts'
-import { readCopies, recordCopy } from '../../scripts/lib/copies.ts'
+import { readCopies, recordCopy, type Copy } from '../../scripts/lib/copies.ts'
 import { Stop } from '../../scripts/setup.ts'
 
 interface Clone {
-  copies?: string[]
+  copies?: Array<string | Copy>
   interactive?: boolean
   answers?: string[]
   configured?: { worker: string; database: string }
@@ -18,6 +18,7 @@ interface Clone {
 function fakeClone(clone: Clone = {}) {
   const calls: string[][] = []
   const built: Array<string | null> = []
+  const builtFor: string[] = []
   const lines: string[] = []
   const answers = [...(clone.answers ?? [])]
   const world: DeployWorld = {
@@ -26,13 +27,14 @@ function fakeClone(clone: Clone = {}) {
       if (args[1] === 'migrations' && clone.migrationFails) return { code: 1, output: '✘ [ERROR] Migration 0013_deployment.sql failed' }
       return { code: 0, output: args[0] === 'deploy' ? 'Deployed triggers\n  https://x.shop-name.workers.dev' : 'ok' }
     },
-    build: async (name) => {
-      built.push(name)
+    build: async (copy) => {
+      built.push(copy?.name ?? null)
+      builtFor.push(copy ? `${copy.name} with ${copy.database}` : 'wrangler.jsonc')
       return { code: 0, output: 'built' }
     },
     builtConfig: async () => (built.length > 0 ? 'dist/backroom/wrangler.json' : null),
     configured: async () => clone.configured ?? { worker: 'backroom', database: 'backroom' },
-    copies: async () => clone.copies ?? [],
+    copies: async () => (clone.copies ?? []).map((copy) => (typeof copy === 'string' ? { name: copy, database: copy } : copy)),
     ask: async (question) => {
       const answer = answers.shift()
       if (answer === undefined) throw new Error(`Asked with no answer left: ${question}`)
@@ -41,7 +43,7 @@ function fakeClone(clone: Clone = {}) {
     interactive: clone.interactive ?? true,
     log: (line) => lines.push(line),
   }
-  return { world, calls, built, lines }
+  return { world, calls, built, builtFor, lines }
 }
 
 describe('npm run deploy', () => {
@@ -93,6 +95,29 @@ describe('npm run deploy', () => {
     expect(lines.at(-1)).toContain('npm run deploy -- --name <name>')
   })
 
+  it('updates a Deploy button copy whose database has another name, from --database or from setup\'s record', async () => {
+    const flagged = fakeClone()
+    await deploy(flagged.world, { name: 'shop', database: 'shop-db' })
+    expect(flagged.lines).toContain('Deploying the Worker shop with the database shop-db.')
+    expect(flagged.builtFor).toEqual(['shop with shop-db'])
+    expect(flagged.calls).toEqual([
+      ['d1', 'migrations', 'apply', 'shop-db', '--remote', '--config', 'dist/backroom/wrangler.json'],
+      ['deploy', '--name', 'shop'],
+    ])
+
+    const recorded = fakeClone({ copies: [{ name: 'shop', database: 'shop-db' }] })
+    await deploy(recorded.world, { name: 'shop' })
+    expect(recorded.builtFor).toEqual(['shop with shop-db'])
+
+    const fromEnvironment = fakeClone()
+    await deploy(fromEnvironment.world, { envName: 'shop', envDatabase: 'shop-db' })
+    expect(fromEnvironment.builtFor).toEqual(['shop with shop-db'])
+
+    const databaseOnly = fakeClone()
+    await expect(deploy(databaseOnly.world, { database: 'shop-db' })).rejects.toBeInstanceOf(Stop)
+    expect(databaseOnly.calls).toEqual([])
+  })
+
   it('refuses a bad name and deploys nothing when the migrations fail', async () => {
     const bad = fakeClone()
     await expect(deploy(bad.world, { name: 'Corner_Shop' })).rejects.toBeInstanceOf(Stop)
@@ -109,10 +134,13 @@ describe('the record of copies', () => {
     try {
       const file = path.join(folder, '.wrangler', 'backroom-copies.json')
       expect(await readCopies(file)).toEqual([])
-      await recordCopy('backroom-rehearsal', file)
-      await recordCopy('backroom', file)
-      await recordCopy('backroom-rehearsal', file)
-      expect(await readCopies(file)).toEqual(['backroom', 'backroom-rehearsal'])
+      await recordCopy({ name: 'backroom-rehearsal', database: 'backroom-rehearsal' }, file)
+      await recordCopy({ name: 'shop', database: 'shop-db' }, file)
+      await recordCopy({ name: 'backroom-rehearsal', database: 'backroom-rehearsal' }, file)
+      expect(await readCopies(file)).toEqual([
+        { name: 'backroom-rehearsal', database: 'backroom-rehearsal' },
+        { name: 'shop', database: 'shop-db' },
+      ])
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

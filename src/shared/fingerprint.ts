@@ -32,6 +32,9 @@ export async function deploymentFingerprint(sessionKey: string): Promise<string>
  * fingerprint of the key it is about to install. The fingerprint is hex, so
  * it is safe inside the SQL text.
  */
+/** Undoes a re-bind of a database nobody had claimed, when its new key could not be installed. */
+export const RELEASE_STATEMENT = 'DELETE FROM deployment'
+
 export function rebindStatement(fingerprint: string): string {
   if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error('A fingerprint is 64 hex digits')
   return `INSERT INTO deployment (id, fingerprint) VALUES (1, '${fingerprint}') ON CONFLICT (id) DO UPDATE SET fingerprint = excluded.fingerprint, claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`

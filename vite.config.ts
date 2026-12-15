@@ -39,10 +39,13 @@ function fakeGoogleInDev(): Plugin {
   }
 }
 
-// BACKROOM_NAME is the copy `npm run setup -- --name` builds. The Worker and
-// its database take the name in the build output only, so wrangler.jsonc
+// BACKROOM_NAME is the copy `npm run setup -- --name` builds, and
+// BACKROOM_DATABASE its database when that has another name. Both are set
+// in the build output only, so wrangler.jsonc
 // keeps the default and no business's name is written into the repository.
 const copyName = process.env.BACKROOM_NAME
+// A copy made with the Deploy button may have a database whose name differs from the Worker's.
+const copyDatabase = process.env.BACKROOM_DATABASE || copyName
 
 // The plugin's own inspector port is 9229. It is moved only when asked, so the default run is unchanged.
 const workerOptions = {
@@ -52,7 +55,7 @@ const workerOptions = {
     ? {
         config: (worker: WorkerConfig) => {
           worker.name = copyName
-          worker.d1_databases = worker.d1_databases.map((database) => ({ ...database, database_name: copyName }))
+          worker.d1_databases = worker.d1_databases.map((database) => ({ ...database, database_name: copyDatabase }))
         },
       }
     : {}),

@@ -22,6 +22,10 @@ interface Account {
   databases: string[]
   /** Businesses in each database, read by `d1 execute`; a database missing here has no Backroom tables. */
   businesses?: Record<string, number>
+  /** Each database's stored fingerprint: missing means no deployment table, null an empty one. */
+  fingerprints?: Record<string, string | null>
+  /** `wrangler secret bulk` fails, as it would if the network dropped. */
+  bulkFails?: boolean
   /** The SQL each database was sent, in order. */
   executed?: Record<string, string[]>
   workers: Record<string, Worker>
@@ -47,6 +51,7 @@ function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
   const answers = [...(person.answers ?? [])]
   const questions: string[] = []
   const recorded: string[] = []
+  const builtFor: string[] = []
   const calls: string[][] = []
   const lines: string[] = []
   const built: string[] = []
@@ -64,6 +69,13 @@ function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
         const name = args[2] ?? ''
         const sql = args[args.indexOf('--command') + 1] ?? ''
         ;(account.executed ??= {})[name] = [...(account.executed[name] ?? []), sql]
+        if (sql.startsWith('SELECT fingerprint')) {
+          if (!account.fingerprints || !(name in account.fingerprints)) return { code: 1, output: '✘ [ERROR] no such table: deployment: SQLITE_ERROR' }
+          const stored = account.fingerprints[name]
+          return ok(JSON.stringify([{ results: stored ? [{ fingerprint: stored }] : [], success: true }]))
+        }
+        if (sql.startsWith('INSERT INTO deployment')) (account.fingerprints ??= {})[name] = sql.match(/'([0-9a-f]{64})'/)?.[1] ?? null
+        if (sql === 'DELETE FROM deployment') (account.fingerprints ??= {})[name] = null
         if (sql.startsWith('SELECT')) {
           const count = account.businesses?.[name]
           return count === undefined ? { code: 1, output: '✘ [ERROR] no such table: business: SQLITE_ERROR' } : ok(JSON.stringify([{ results: [{ businesses: count }], success: true }]))
@@ -71,6 +83,7 @@ function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
         return ok('Executed')
       }
       if (command === 'secret bulk') {
+        if (account.bulkFails) return { code: 1, output: '✘ [ERROR] fetch failed' }
         const worker = account.workers[named(args)]
         if (!worker) return { code: 1, output: 'Worker not found' }
         Object.assign(worker.secrets, files[args[2] ?? ''])
@@ -101,8 +114,9 @@ function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
       }
       throw new Error(`Unexpected wrangler ${args.join(' ')}`)
     },
-    build: async (name) => {
+    build: async (name, database) => {
       built.push(name)
+      builtFor.push(`${name} with ${database}`)
       return ok('built')
     },
     ask: async (question) => {
@@ -121,13 +135,13 @@ function fakeWorld(account: Account, answersOrPerson: string[] | Person = []) {
     randomKey: () => `random-${++keys}`,
     interactive: person.interactive ?? true,
     accountId: person.accountId ?? null,
-    recordCopy: async (name) => void recorded.push(name),
+    recordCopy: async (copy) => void recorded.push(`${copy.name} with ${copy.database}`),
     nodeMajor: 24,
     hasPackages: true,
     log: (line) => lines.push(line),
   }
   const writes = () => calls.filter(isWrite)
-  return { world, calls, writes, lines, built, questions, recorded, files: () => files, keysMade: () => keys }
+  return { world, calls, writes, lines, built, builtFor, questions, recorded, files: () => files, keysMade: () => keys }
 }
 
 const newAccount = (): Account => ({ loggedIn: true, databases: [], workers: {} })
@@ -264,13 +278,18 @@ describe('npm run setup', () => {
     expect(second.calls.every((args) => !args.includes('backroom'))).toBe(true)
   })
 
-  it('stops without changing anything when the Worker exists but its database is not called by the same name', async () => {
+  it('stops without changing anything when the Worker exists, no database has its name, and none is chosen', async () => {
     const account = await deployed('backroom')
     account.databases = ['another-database']
-    const second = fakeWorld(account)
+    const second = fakeWorld(account, [''])
     await expect(setup(second.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
     expect(second.writes()).toEqual([])
-    expect(second.lines.at(-1)).toContain('no database called backroom')
+    expect(second.lines.at(-1)).toContain('No database was chosen')
+
+    const chosenElsewhere = fakeWorld(account, ['another-database'])
+    await expect(setup(chosenElsewhere.world, run('backroom', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(chosenElsewhere.writes()).toEqual([])
+    expect(chosenElsewhere.lines.at(-1)).toContain('has no Backroom tables')
   })
 
   it('says what to do when the new database cannot be found for its migrations, and deploys nothing', async () => {
@@ -357,12 +376,13 @@ describe('npm run setup', () => {
   it('notes each copy it deploys, for npm run deploy to ask about', async () => {
     const { world, recorded } = fakeWorld(newAccount())
     await setup(world, run('corner-shop'))
-    expect(recorded).toEqual(['corner-shop'])
+    expect(recorded).toEqual(['corner-shop with corner-shop'])
   })
 
-  it('binds the database to a new SESSION_KEY only after the copy\'s name is typed', async () => {
+  it('binds the database to a new SESSION_KEY only after the copy\'s name is typed, when the Worker and database share a name', async () => {
     const account = await deployed('backroom')
-    const wrong = fakeWorld(account, ['backroom-rehearsal'])
+    account.fingerprints = { backroom: 'a'.repeat(64) }
+    const wrong = fakeWorld(account, ['', 'backroom-rehearsal'])
     await expect(setup(wrong.world, run('backroom', { newSessionKey: true, yes: true }))).rejects.toBeInstanceOf(Stop)
     expect(wrong.writes()).toEqual([])
 
@@ -370,12 +390,92 @@ describe('npm run setup', () => {
     await expect(setup(unattended.world, run('backroom', { newSessionKey: true, yes: true }))).rejects.toBeInstanceOf(Stop)
     expect(unattended.writes()).toEqual([])
 
-    const typed = fakeWorld(account, ['backroom'])
+    const typed = fakeWorld(account, ['', 'backroom'])
     await setup(typed.world, run('backroom', { newSessionKey: true }))
+    expect(typed.lines).toEqual(expect.arrayContaining(['   Copy (Worker): backroom', '   Database: backroom', '   Cloudflare account: Example Shop (acc-1)']))
     expect(account.executed?.backroom?.at(-1)).toBe(rebindStatement(await deploymentFingerprint('random-1')))
+    expect(account.fingerprints.backroom).toBe(await deploymentFingerprint('random-1'))
     expect(account.workers.backroom?.secrets.SESSION_KEY).toBe('random-1')
     expect(typed.files()).toEqual({})
     expect(typed.calls.some((args) => args[0] === 'deploy')).toBe(false)
+  })
+
+  it('re-binds a Deploy button copy whose database has another name, from the flag or the prompt', async () => {
+    const button = (): Account => ({
+      ...newAccount(),
+      databases: ['backroom', 'shop-db'],
+      fingerprints: { 'shop-db': 'b'.repeat(64), backroom: 'c'.repeat(64) },
+      workers: { shop: { secrets: Object.fromEntries(['OWNER_EMAIL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SESSION_KEY', 'TOKEN_KEY'].map((name) => [name, 'set'])), deploys: 1 } },
+    })
+    const flagged = button()
+    const viaFlag = fakeWorld(flagged, ['shop'])
+    await setup(viaFlag.world, run('shop', { newSessionKey: true, database: 'shop-db' }))
+    expect(viaFlag.lines).toContain('   Database: shop-db')
+    expect(flagged.fingerprints?.['shop-db']).toBe(await deploymentFingerprint('random-1'))
+    expect(flagged.fingerprints?.backroom).toBe('c'.repeat(64))
+
+    const asked = button()
+    const viaPrompt = fakeWorld(asked, ['shop-db', 'shop'])
+    await setup(viaPrompt.world, run('shop', { newSessionKey: true }))
+    expect(viaPrompt.questions.some((question) => question.startsWith('The database shop uses'))).toBe(true)
+    expect(asked.fingerprints?.['shop-db']).toBe(await deploymentFingerprint('random-1'))
+    expect(asked.executed?.backroom ?? []).toEqual([])
+  })
+
+  it('stops before writing when the database has no deployment table', async () => {
+    const account = await deployed('backroom')
+    const { world, writes, lines, questions } = fakeWorld(account, [''])
+    await expect(setup(world, run('backroom', { newSessionKey: true }))).rejects.toBeInstanceOf(Stop)
+    expect(writes()).toEqual([])
+    expect(questions.some((question) => question.startsWith('Type the name of the copy'))).toBe(false)
+    expect(lines.at(-1)).toContain('has no deployment table')
+  })
+
+  it('stops before writing when the Worker does not have Backroom\'s secrets', async () => {
+    const account = { ...newAccount(), databases: ['shop'], fingerprints: { shop: null }, workers: { shop: { secrets: { SESSION_KEY: 'x', API_TOKEN: 'y' }, deploys: 1 } } }
+    const { world, writes, lines } = fakeWorld(account, ['', 'shop'])
+    await expect(setup(world, run('shop', { newSessionKey: true }))).rejects.toBeInstanceOf(Stop)
+    expect(writes()).toEqual([])
+    expect(lines.at(-1)).toContain('is missing OWNER_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_KEY')
+  })
+
+  it('puts the database back when the Worker does not take the new key, so the copy keeps working', async () => {
+    const account = await deployed('backroom')
+    const before = 'd'.repeat(64)
+    account.fingerprints = { backroom: before }
+    account.bulkFails = true
+    const { world, lines } = fakeWorld(account, ['', 'backroom'])
+    await expect(setup(world, run('backroom', { newSessionKey: true }))).rejects.toBeInstanceOf(Stop)
+    expect(account.fingerprints.backroom).toBe(before)
+    expect(account.executed?.backroom?.at(-1)).toBe(rebindStatement(before))
+    expect(lines.at(-1)).toContain('the database was put back as it was')
+  })
+
+  it('updates a Deploy button copy whose database has another name, without making or migrating a second database', async () => {
+    const account: Account = {
+      ...newAccount(),
+      databases: ['shop-db'],
+      businesses: { 'shop-db': 1 },
+      workers: { shop: { secrets: Object.fromEntries(['OWNER_EMAIL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SESSION_KEY', 'TOKEN_KEY'].map((name) => [name, 'set'])), deploys: 1 } },
+    }
+    const asked = fakeWorld(account, ['shop-db'])
+    await setup(asked.world, run('shop', { yes: true }))
+    expect(account.databases).toEqual(['shop-db'])
+    expect(asked.builtFor).toEqual(['shop with shop-db'])
+    expect(asked.calls.filter((args) => args[1] === 'migrations')).toEqual([['d1', 'migrations', 'apply', 'shop-db', '--remote', '--config', 'dist/backroom/wrangler.json']])
+    expect(asked.calls.filter((args) => args[0] === 'deploy')).toEqual([['deploy', '--name', 'shop']])
+    expect(asked.recorded).toEqual(['shop with shop-db'])
+    expect(asked.keysMade()).toBe(0)
+
+    const flagged = fakeWorld(account)
+    await setup(flagged.world, run('shop', { yes: true, database: 'shop-db' }))
+    expect(flagged.builtFor).toEqual(['shop with shop-db'])
+    expect(account.databases).toEqual(['shop-db'])
+
+    const unattended = fakeWorld(account, { interactive: false })
+    await expect(setup(unattended.world, run('shop', { yes: true }))).rejects.toBeInstanceOf(Stop)
+    expect(unattended.writes()).toEqual([])
+    expect(unattended.lines.at(-1)).toContain('--database <its-database>')
   })
 
   it('deletes the temporary secrets file when interrupted with Ctrl+C', async () => {
