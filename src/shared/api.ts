@@ -728,6 +728,14 @@ export interface ImportValueMatch {
 /** The state of the week an imported shift goes into. A week that does not exist yet is made published when it is over, and draft otherwise. */
 export type ImportWeekState = 'published' | 'draft'
 
+/**
+ * What staff see once the shift is imported. `visible`: today or later in a
+ * week that is already published, so staff see it straight away. `draft`: in
+ * a draft week, seen by nobody but managers until it is published.
+ * `history`: before today in a published week.
+ */
+export type ImportLanding = 'visible' | 'draft' | 'history'
+
 export type ImportRowResult =
   | {
       line: number
@@ -738,6 +746,7 @@ export type ImportRowResult =
       starts: Minutes
       ends: Minutes
       week: ImportWeekState
+      lands: ImportLanding
       /** What it meets in the app: another shift, time off, or (for an upcoming shift) availability. It is imported all the same, and flagged. */
       conflicts: Conflict['kind'][]
       /** True when it is upcoming, in a published week, with a calendar connected: the one kind of imported shift that reaches a calendar. */

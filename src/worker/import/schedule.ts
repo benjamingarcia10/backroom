@@ -15,7 +15,7 @@ import { addDays, formatDate, weekStartOf, type IsoDate } from '../../shared/tim
 import type { Database } from '../db/client.ts'
 import { calendarAccount, location, person, scheduleWeek, shift, specialDay } from '../db/schema.ts'
 import { approvedTimeOffBetween, availabilityOf } from '../schedule/read.ts'
-import type { ImportedShift, ImportedWeek } from '../schedule/shifts.ts'
+import { done, refused, type ImportedShift, type ImportedWeek, type Outcome } from '../schedule/shifts.ts'
 import { matcher } from './people.ts'
 
 export interface ImportPlan {
@@ -40,12 +40,15 @@ interface Candidate {
 
 const json = (value: unknown) => JSON.stringify(value)
 
-export async function planImport(db: Database, business: { weekStart: number }, input: ImportChunkInput, today: IsoDate): Promise<ImportPlan> {
+export async function planImport(db: Database, business: { weekStart: number }, input: ImportChunkInput, today: IsoDate): Promise<Outcome<ImportPlan>> {
   const [people, places, accounts] = await db.batch([
     db.select({ id: person.id, name: person.displayName, email: person.email, state: person.state }).from(person),
     db.select({ id: location.id, name: location.name, archivedAt: location.archivedAt }).from(location),
     db.select({ id: calendarAccount.id }).from(calendarAccount).limit(1),
   ])
+  if (input.options.locationId !== null && !places.some((place) => place.id === input.options.locationId)) {
+    return refused(400, 'invalid', 'That location is not in Backroom. Reload the page and choose one of your locations.', 'locationId')
+  }
   const personMatch = matcher(people, input.choices.people)
   const locationMatch = matcher(places, input.choices.locations)
   const onlyPlace = places.filter((place) => !place.archivedAt)
@@ -179,12 +182,13 @@ export async function planImport(db: Database, business: { weekStart: number }, 
       starts: row.starts,
       ends: row.ends,
       week: row.week,
+      lands: row.week === 'draft' ? 'draft' : row.date >= today ? 'visible' : 'history',
       conflicts: [...(kindsOf.get(row.id) ?? [])],
       toCalendar: calendarConnected && row.week === 'published' && row.date >= today,
     })
   }
 
-  return {
+  return done({
     preview: {
       rows: input.rows.map(({ line }) => results.get(line)).filter((row) => row !== undefined),
       people: personMatch.all(),
@@ -194,5 +198,5 @@ export async function planImport(db: Database, business: { weekStart: number }, 
     weeks: [...newWeeks.values()],
     flagged: new Set(kindsOf.keys()),
     overrode: [...new Set(conflicts.map((conflict) => conflict.kind))],
-  }
+  })
 }

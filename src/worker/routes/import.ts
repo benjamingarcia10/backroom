@@ -38,14 +38,17 @@ export const importer = router()
   })
 
   .post('/preview', owner, limited, body(importChunkSchema), async (c) => {
-    const plan = await planImport(database(c.env), c.var.business, c.req.valid('json'), todayIn(c.var.business.timeZone))
-    return c.json(plan.preview)
+    const planned = await planImport(database(c.env), c.var.business, c.req.valid('json'), todayIn(c.var.business.timeZone))
+    if (!planned.ok) return refuse(c, planned.refusal.status, planned.refusal.code, planned.refusal.message, planned.refusal.fields)
+    return c.json(planned.value.preview)
   })
 
   .post('/commit', owner, limited, body(importChunkSchema), async (c) => {
     const db = database(c.env)
     const today = todayIn(c.var.business.timeZone)
-    const plan = await planImport(db, c.var.business, c.req.valid('json'), today)
+    const planned = await planImport(db, c.var.business, c.req.valid('json'), today)
+    if (!planned.ok) return refuse(c, planned.refusal.status, planned.refusal.code, planned.refusal.message, planned.refusal.fields)
+    const plan = planned.value
     const created = await importShifts(db, c.var.viewer, { shifts: plan.shifts, weeks: plan.weeks, today, flagged: plan.flagged.size, overrode: plan.overrode })
     const rows = plan.preview.rows
     const response: ImportCommitResponse = {

@@ -77,6 +77,17 @@ describe('who may import', () => {
     expect(await errorCode(response)).toBe('too_large')
   })
 
+  it('refuses a default location that is not in Backroom, and writes nothing', async () => {
+    const before = await shiftCount(ana)
+    for (const route of ['/api/import/preview', '/api/import/commit']) {
+      const body = { ...chunk([[addDays(PAST_WEEK, 2), 'Ana Reyes', '9-5']]), options: { year: null, dayFirst: false, morningFrom: 7, locationId: 'loc-nowhere' } }
+      const response = await call(route, { method: 'POST', cookie: owner, body })
+      expect(response.status).toBe(400)
+      expect(await errorCode(response)).toBe('invalid')
+    }
+    expect(await shiftCount(ana)).toBe(before)
+  })
+
   it('refuses more rows than one part may hold', async () => {
     const rows = Array.from({ length: IMPORT_CHUNK_ROWS + 1 }, () => [PAST_WEEK, 'Ana Reyes', '9-5'] as Cells)
     const response = await call('/api/import/preview', { method: 'POST', cookie: owner, body: chunk(rows) })
@@ -184,6 +195,26 @@ describe('importing', () => {
     await commit([[week, 'Ana Reyes', '9-5']])
     const state = await env.DB.prepare('SELECT state FROM schedule_week WHERE week_start = ? AND location_id = ?').bind(week, MAIN).first('state')
     expect(state).toBe('draft')
+  })
+
+  it('says which shifts staff see at once, which wait in a draft week, and which become history', async () => {
+    const published = addDays(NEXT_WEEK, 28)
+    await call('/api/schedule/weeks/publish', { method: 'POST', cookie: owner, body: { locationId: MAIN, weekStart: published } })
+    const rows: Cells[] = [
+      [addDays(PAST_WEEK, 60), 'Ana Reyes', '9-5'],
+      [addDays(NEXT_WEEK, 35), 'Ana Reyes', '9-5'],
+      [addDays(published, 2), 'Ana Reyes', '9-5'],
+    ]
+    const result = await preview(rows)
+    expect(result.rows.map((row) => (row.status === 'create' ? row.lands : row.status))).toEqual(['history', 'draft', 'visible'])
+    await commit(rows)
+    const visible = await env.DB.prepare(
+      "SELECT shift.date FROM shift JOIN schedule_week ON schedule_week.id = shift.week_id WHERE schedule_week.state = 'published' AND shift.person_id = ? AND shift.date >= ?",
+    )
+      .bind(ana, TODAY)
+      .all<{ date: string }>()
+    expect(visible.results.map((row) => row.date)).toContain(addDays(published, 2))
+    expect(visible.results.map((row) => row.date)).not.toContain(addDays(NEXT_WEEK, 35))
   })
 
   it('imports past shifts for someone who has left without bringing them back, and skips their upcoming ones', async () => {

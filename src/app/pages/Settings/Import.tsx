@@ -5,11 +5,12 @@ import { ArrowLeft, Upload } from 'lucide-react'
 import type {
   ImportCommitResponse,
   ImportContextResponse,
+  ImportLanding,
   ImportPreviewResponse,
   ImportRowResult,
   ImportValueMatch,
 } from '../../../shared/api.ts'
-import { findConflicts, CONFLICT_LABELS, type ConflictKind } from '../../../shared/conflicts.ts'
+import { CONFLICT_LABELS } from '../../../shared/conflicts.ts'
 import {
   autoMapping,
   DEFAULT_MORNING_FROM,
@@ -27,6 +28,7 @@ import {
   type ImportMapping,
   type ImportOptions,
 } from '../../../shared/importFormat.ts'
+import { combineParts } from '../../../shared/importParts.ts'
 import { formatDate, formatTimeRange } from '../../../shared/time.ts'
 import { api } from '../../lib/api.ts'
 import { failureMessage } from '../../lib/form.ts'
@@ -72,22 +74,6 @@ const columnsOf = (header: readonly string[]) => header.map((_, index) => ({ key
 
 const columnName = (header: string[], index: number) => `Column ${index + 1}${header[index]?.trim() ? `: ${header[index]?.trim()}` : ''}`
 
-/**
- * Double bookings between rows of the file in different parts. Each part is
- * checked against the app by the Worker; this checks the parts against each
- * other with the same function.
- */
-function withFileConflicts(rows: ImportRowResult[]): ImportRowResult[] {
-  const creating = rows.flatMap((row) => (row.status === 'create' ? [{ ...row, id: String(row.line) }] : []))
-  const found = new Map<string, Set<ConflictKind>>()
-  for (const conflict of findConflicts(creating, { shifts: creating, rules: [], timeOff: [] })) {
-    found.set(conflict.shiftId, (found.get(conflict.shiftId) ?? new Set()).add(conflict.kind))
-  }
-  return rows.map((row) =>
-    row.status === 'create' && found.has(String(row.line)) ? { ...row, conflicts: [...new Set([...row.conflicts, ...(found.get(String(row.line)) ?? [])])] } : row,
-  )
-}
-
 function mergeMatches(into: Map<string, ImportValueMatch>, matches: ImportValueMatch[]) {
   for (const match of matches) if (!into.has(match.value)) into.set(match.value, match)
 }
@@ -105,6 +91,7 @@ export default function ImportPage() {
   const [choices, setChoices] = useState<ImportChoices>({ people: {}, locations: {} })
   const [choicesChanged, setChoicesChanged] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [understood, setUnderstood] = useState(false)
   const activeLocationCount = context.data?.locations.filter((place) => !place.archived).length ?? 0
   const [run, setRun] = useState<Run>({ state: 'idle' })
   const [result, setResult] = useState<ImportCommitResponse | null>(null)
@@ -176,8 +163,9 @@ export default function ImportPage() {
         done += part.length
         setRun({ state: 'running', verb: 'Checking', done, total: file.rows.length })
       }
-      setPreview({ rows: withFileConflicts(rows), people: [...people.values()], locations: [...locations.values()] })
+      setPreview({ rows: combineParts(rows), people: [...people.values()], locations: [...locations.values()] })
       setChoicesChanged(false)
+      setUnderstood(false)
       setRun({ state: 'idle' })
       if (step !== 'check') go('check')
     } catch (error) {
@@ -376,6 +364,12 @@ export default function ImportPage() {
             <Problems rows={preview.rows} />
             <Flagged rows={preview.rows} people={people} />
             <RunStatus run={run} />
+            {preview.rows.some((row) => row.status === 'create') && (
+              <label className={styles.understood}>
+                <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} />
+                <span>I know which shifts staff will see straight away, which go into draft weeks, and which are past history.</span>
+              </label>
+            )}
             <div className={styles.actions}>
               <Button variant="secondary" onClick={() => go('map')} disabled={busy}>
                 Back to columns
@@ -383,7 +377,7 @@ export default function ImportPage() {
               <Button variant="secondary" onClick={() => void check()} disabled={busy}>
                 Check again
               </Button>
-              <ImportButton preview={preview} busy={busy} stale={choicesChanged} onImport={() => void importAll()} />
+              <ImportButton preview={preview} busy={busy} stale={choicesChanged} understood={understood} onImport={() => void importAll()} />
             </div>
           </>
         )}
@@ -556,27 +550,40 @@ function Count({ term, children }: { term: string; children: number }) {
 
 function Summary({ preview, calendarConnected }: { preview: Preview; calendarConnected: boolean }) {
   const count = (test: (row: ImportRowResult) => boolean) => preview.rows.filter(test).length
-  const creating = count((row) => row.status === 'create')
-  const drafts = count((row) => row.status === 'create' && row.week === 'draft')
-  const toCalendar = count((row) => row.status === 'create' && row.toCalendar)
+  const lands = (where: ImportLanding) => count((row) => row.status === 'create' && row.lands === where)
+  const visible = lands('visible')
+  const drafts = lands('draft')
+  const history = lands('history')
   return (
     <Card title="What will happen">
       <dl className={styles.counts}>
-        <Count term="Shifts to add">{creating}</Count>
+        <Count term="Shifts to add">{count((row) => row.status === 'create')}</Count>
         <Count term="Already in Backroom">{count((row) => row.status === 'exists')}</Count>
         <Count term="Rows it cannot read">{count((row) => row.status === 'unreadable')}</Count>
         <Count term="Names or places to match">{count((row) => row.status === 'unmatched')}</Count>
         <Count term="Skipped">{count((row) => row.status === 'skipped')}</Count>
         <Count term="Flagged to look at">{count((row) => row.status === 'create' && row.conflicts.length > 0)}</Count>
       </dl>
+      <h3 className={styles.subheading}>Who sees the shifts it adds</h3>
+      <dl className={styles.counts}>
+        <Count term="Staff see at once">{visible}</Count>
+        <Count term="Into draft weeks">{drafts}</Count>
+        <Count term="Past shifts as history">{history}</Count>
+      </dl>
       <ul className={styles.notes}>
-        <li>Weeks that are over are published, so their hours count. Upcoming weeks stay drafts until you publish them.</li>
-        {drafts > 0 && <li>{drafts.toLocaleString()} shifts go into draft weeks, which do not count toward hours until published.</li>}
         <li>
-          {calendarConnected
-            ? `${toCalendar.toLocaleString()} upcoming shifts in published weeks will be added to calendars. Past shifts never are.`
-            : 'No Google Calendar is connected, so nothing is sent to calendars.'}
+          {visible === 0
+            ? 'No shift lands today or later in a week that is already published, so staff see nothing new until a manager publishes.'
+            : `${visible.toLocaleString()} ${visible === 1 ? 'shift lands' : 'shifts land'} today or later in weeks that are already published. Staff see ${visible === 1 ? 'it' : 'them'} as soon as the import runs${calendarConnected ? `, and ${visible === 1 ? 'it is' : 'they are'} added to Google Calendar` : ''}.`}
         </li>
+        <li>
+          {drafts.toLocaleString()} {drafts === 1 ? 'shift goes' : 'shifts go'} into draft weeks. Only managers see them until a manager publishes the week, and they do not
+          count toward hours until then.
+        </li>
+        <li>
+          {history.toLocaleString()} past {history === 1 ? 'shift is' : 'shifts are'} published as history, so their hours count. Past shifts never go to calendars.
+        </li>
+        {!calendarConnected && <li>No Google Calendar is connected, so nothing is sent to calendars.</li>}
       </ul>
     </Card>
   )
@@ -780,7 +787,7 @@ function RunStatus({ run }: { run: Run }) {
   )
 }
 
-function ImportButton({ preview, busy, stale, onImport }: { preview: Preview; busy: boolean; stale: boolean; onImport: () => void }) {
+function ImportButton({ preview, busy, stale, understood, onImport }: { preview: Preview; busy: boolean; stale: boolean; understood: boolean; onImport: () => void }) {
   const creating = preview.rows.filter((row) => row.status === 'create').length
   const waiting = preview.rows.some((row) => row.status === 'unmatched')
   if (stale || waiting) {
@@ -788,6 +795,7 @@ function ImportButton({ preview, busy, stale, onImport }: { preview: Preview; bu
       <p className={styles.waiting}>{stale ? 'Check again to see your choices applied, then import.' : 'Match or skip every name and location first.'}</p>
     )
   }
+  if (creating > 0 && !understood) return <p className={styles.waiting}>Tick the box above to confirm who will see these shifts, then import.</p>
   return (
     <Button variant="primary" onClick={onImport} loading={busy}>
       {creating === 0 ? 'Nothing to import' : `Import ${creating.toLocaleString()} ${creating === 1 ? 'shift' : 'shifts'}`}

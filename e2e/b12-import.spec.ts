@@ -68,6 +68,14 @@ async function mapYearColumns(page: Page) {
 
 const count = (page: Page, name: string) => page.getByTestId(`count-${name}`)
 
+const WHO_SEES = 'I know which shifts staff will see straight away, which go into draft weeks, and which are past history.'
+
+async function confirmAndImport(page: Page, button: string) {
+  await expect(page.getByRole('button', { name: button })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: WHO_SEES }).check()
+  await page.getByRole('button', { name: button }).click()
+}
+
 test.describe('importing schedule history', () => {
   test.use({ startFrom: 'demo' })
   test.afterAll(() => resetDatabase('demo'))
@@ -95,7 +103,7 @@ test.describe('importing schedule history', () => {
     expect(await hasNoHorizontalScroll(page)).toBe(true)
     await shot(page, 'import-preview')
 
-    await page.getByRole('button', { name: `Import ${readable.length} shifts` }).click()
+    await confirmAndImport(page, `Import ${readable.length} shifts`)
     await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible({ timeout: 60_000 })
     await expect(count(page, 'shifts-added')).toHaveText(String(readable.length))
     await shot(page, 'import-done')
@@ -133,7 +141,7 @@ test.describe('importing schedule history', () => {
     const problems = page.getByRole('region', { name: 'Rows that will not be imported, with the reason' })
     await expect(problems.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '3', exact: true }) })).toContainText('open')
     await shot(page, 'import-odd-times')
-    await page.getByRole('button', { name: 'Import 1 shift' }).click()
+    await confirmAndImport(page, 'Import 1 shift')
     await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible()
     expect(await sql(`SELECT starts, ends FROM shift WHERE person_id = 'per-demo-staff-1' AND date = '${day}'`)).toEqual([[14 * 60, 19 * 60]])
   })
@@ -149,10 +157,31 @@ test.describe('importing schedule history', () => {
     await page.getByRole('button', { name: 'Check again' }).click()
     await expect(count(page, 'shifts-to-add')).toHaveText('3')
     await shot(page, 'import-names')
-    await page.getByRole('button', { name: 'Import 3 shifts' }).click()
+    await confirmAndImport(page, 'Import 3 shifts')
     await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible()
     const stored = await sql(`SELECT count(*) FROM shift WHERE person_id = 'per-demo-staff-1' AND date IN ('${days.join("','")}')`)
     expect(stored).toEqual([[3]])
+  })
+
+  test('says which shifts staff see at once, which go into drafts, and which are history', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'laptop lane')
+    const [[weekStart]] = (await sql('SELECT week_start FROM business')) as [[number]]
+    const [[mainStreet]] = (await sql("SELECT id FROM location WHERE name = 'Main Street'")) as [[string]]
+    const today = new Date().toISOString().slice(0, 10)
+    const startOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() - weekStart + 7) % 7))
+    const published = startOf(addDays(today, 200))
+    const draft = startOf(addDays(today, 214))
+    await sql(`INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('${mainStreet}_${published}', '${mainStreet}', '${published}', 'published', '2026-01-01T00:00:00Z')`)
+    const past = addDays(LAST_DAY, -30)
+    await openImport(page)
+    await upload(page, 'mixed.csv', `date,person,start,end,location\n${past},Teo Marsh,9,5,Main Street\n${addDays(draft, 1)},Teo Marsh,9,5,Main Street\n${addDays(published, 1)},Teo Marsh,9,5,Main Street\n${addDays(published, 2)},Priya Lark,9,5,Main Street\n`)
+    await page.getByRole('button', { name: 'Check the file' }).click()
+    await expect(count(page, 'staff-see-at-once')).toHaveText('2')
+    await expect(count(page, 'into-draft-weeks')).toHaveText('1')
+    await expect(count(page, 'past-shifts-as-history')).toHaveText('1')
+    await expect(page.getByText('2 shifts land today or later in weeks that are already published. Staff see them as soon as the import runs.')).toBeVisible()
+    await confirmAndImport(page, 'Import 4 shifts')
+    await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible()
   })
 
   test('works on a phone without the page scrolling sideways', async ({ page, isMobile }) => {
@@ -165,7 +194,7 @@ test.describe('importing schedule history', () => {
     await expect(count(page, 'shifts-to-add')).toHaveText('1')
     expect(await hasNoHorizontalScroll(page)).toBe(true)
     await shot(page, 'import-phone')
-    await page.getByRole('button', { name: 'Import 1 shift' }).click()
+    await confirmAndImport(page, 'Import 1 shift')
     await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible()
   })
 
