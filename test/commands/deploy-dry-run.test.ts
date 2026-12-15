@@ -23,7 +23,7 @@ describe('npm run build, then wrangler deploy --dry-run', () => {
       d1_databases?: Array<{ binding: string; database_id?: string }>
       assets?: { not_found_handling?: string; run_worker_first?: string[] }
     }
-    expect(config.triggers?.crons).toEqual(['*/5 * * * *'])
+    expect(config.triggers?.crons).toEqual(['* * * * *'])
     expect(config.assets).toMatchObject({
       not_found_handling: 'single-page-application',
       run_worker_first: ['/api/*'],

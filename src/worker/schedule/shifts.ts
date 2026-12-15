@@ -13,6 +13,7 @@ import { isClosure, overlapWindow, specialDayFor, type ShiftTimes } from '../../
 import type { ShiftInput, ShiftUpdateInput, WeekRefInput } from '../../shared/schemas.ts'
 import { addDays, daysBetween, formatDate, weekStartOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged, type AuditEntry } from '../audit.ts'
+import { queueShiftIfChanged, queueWeekIfChanged } from '../calendar/outbox.ts'
 import type { Database } from '../db/client.ts'
 import { location, person, scheduleWeek, shift, specialDay, task } from '../db/schema.ts'
 import { conflictReason, findConflicts, type Conflict, type ConflictKind } from './conflicts.ts'
@@ -28,7 +29,11 @@ export interface WeekRef {
   weekStart: IsoDate
 }
 
-/** One thing that happened to the schedule. `published` says whether staff, and their calendars, can see it. */
+/**
+ * One thing that happened to the schedule. `published` says whether staff could
+ * see it when the save read the week. The calendar row reads it again inside
+ * the batch, because the week may change state in between.
+ */
 export type ScheduleChange =
   | { kind: 'shift_created'; week: WeekRef; published: boolean; shift: ShiftTimes & { id: string; personId: string }; overrode: ConflictKind[] }
   | {
@@ -94,7 +99,27 @@ function auditEntry(change: ScheduleChange): AuditEntry {
   }
 }
 
-/** Stores the writes with their audit records in one batch. Returns the rows the last statement of each write returned. */
+/**
+ * The calendar outbox row for a change, placed straight after its audit
+ * record. That record exists exactly when the change took effect, so the
+ * row's `changes() > 0` reads the same answer. A copy fills a draft week,
+ * which no calendar shows until it is published.
+ */
+function calendarRow(db: Database, change: ScheduleChange): Statement[] {
+  switch (change.kind) {
+    case 'shift_created':
+    case 'shift_updated':
+      return [queueShiftIfChanged(db, change.shift.id, change.week.weekId)]
+    case 'shift_removed':
+      return [queueShiftIfChanged(db, change.before.id, change.week.weekId)]
+    case 'week_published':
+      return [queueWeekIfChanged(db, change.week.weekId)]
+    case 'week_copied':
+      return []
+  }
+}
+
+/** Stores the writes with their audit records and calendar rows in one batch. Returns the rows the last statement of each write returned. */
 async function commit(db: Database, actor: Actor, writes: Write[], first: Statement[] = [], last: Statement[] = []): Promise<unknown[][]> {
   const statements: Statement[] = [...first]
   const answers: number[] = []
@@ -102,7 +127,7 @@ async function commit(db: Database, actor: Actor, writes: Write[], first: Statem
     statements.push(...write.statements)
     answers.push(statements.length - 1)
     const entry = auditEntry(write.change)
-    statements.push(write.conditional ? auditIfChanged(db, actor, entry) : audit(db, actor, entry))
+    statements.push(write.conditional ? auditIfChanged(db, actor, entry) : audit(db, actor, entry), ...calendarRow(db, write.change))
   }
   statements.push(...last)
   const results = (await db.batch(statements as [Statement, ...Statement[]])) as unknown[]

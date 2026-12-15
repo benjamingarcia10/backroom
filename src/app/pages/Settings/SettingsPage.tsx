@@ -45,6 +45,7 @@ import {
   Switch,
   useToast,
 } from '../../ui/index.ts'
+import { CalendarCard } from './Calendar.tsx'
 import { ChecklistsCard } from './Checklists.tsx'
 import { LogFieldsCard } from './LogFields.tsx'
 import { BusinessFields } from './forms/BusinessFields.tsx'
@@ -254,6 +255,8 @@ export default function SettingsPage() {
 
         {data.business.modules.includes('tasks') && <ChecklistsCard locations={active} weekStart={data.business.weekStart} />}
         {data.business.modules.includes('shift_log') && <LogFieldsCard />}
+
+        {data.business.modules.includes('calendar_sync') && <CalendarCard />}
 
         <Card title="Features" description="Switch off what you do not use. It disappears for everyone until you turn it back on.">
           <Modules modules={data.business.modules} />

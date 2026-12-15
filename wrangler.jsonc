@@ -21,7 +21,7 @@
     }
   ],
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["* * * * *"]
   },
   "vars": {
     // Empty means the real Google. Local development and tests point it at

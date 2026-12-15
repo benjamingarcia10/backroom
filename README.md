@@ -18,6 +18,8 @@ The button copies this repository into your GitHub account, creates the database
 | `SESSION_KEY` | A random string that signs sign-in sessions. Generate one with `openssl rand -hex 32`. |
 | `TOKEN_KEY` | A random string that encrypts the stored Google Calendar token. Generate one with `openssl rand -hex 32`. |
 
+The Google client ID and secret come from a Google Cloud project you make once. [docs/google-setup.md](docs/google-setup.md) walks through every click, including the Calendar sync settings.
+
 To deploy from a terminal instead, run `npm run deploy`. It builds the app, applies the database migrations and deploys the Worker.
 
 ## Run it locally

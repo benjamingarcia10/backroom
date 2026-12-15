@@ -49,6 +49,19 @@ const DEVICE_ROUTES = {
   'POST /api/device/lock': 'device only, nobody’s action',
 } as const
 
+/**
+ * Every calendar route is refused on a device: connecting Google, the OAuth
+ * callback, resync and status are the owner's, on their own browser.
+ */
+const CALENDAR_ROUTES_REFUSED = [
+  'GET /api/calendar',
+  'POST /api/calendar/connect',
+  'GET /api/calendar/callback',
+  'POST /api/calendar/resync',
+  'POST /api/calendar/left-behind/clear',
+  'POST /api/calendar/disconnect',
+]
+
 const routes = declaredRoutes(api)
 const key = (route: { method: string; path: string }) => `${route.method} ${route.path}`
 const declaredFor = (route: { method: string; path: string }) => DEVICE_ROUTES[key(route) as keyof typeof DEVICE_ROUTES]
@@ -177,6 +190,22 @@ describe('the route table for a shared device', () => {
     expect(refused.length).toBeGreaterThanOrEqual(15)
     for (const route of refused) {
       const response = await request(route, device)
+      expect(response.status, key(route)).toBe(403)
+      expect(await errorCode(response), key(route)).toBe('device_forbidden')
+    }
+    await call('/api/device/lock', { method: 'POST', cookie: device })
+  })
+
+  it('refuses every calendar route, the Google callback included, even after an owner enters a PIN', async () => {
+    const calendarRoutes = routes.filter((route) => route.path.startsWith('/api/calendar')).map(key)
+    expect(calendarRoutes.toSorted()).toEqual(CALENDAR_ROUTES_REFUSED.toSorted())
+    // The owner the trade test above put on today's schedule with a PIN.
+    const boss = await env.DB.prepare("SELECT id FROM person WHERE email = 'quinn@example.com'").first<{ id: string }>()
+    if (!boss) throw new Error('No owner on the schedule')
+    await unlocked(device, boss.id, '8251')
+    for (const route of routes.filter((each) => CALENDAR_ROUTES_REFUSED.includes(key(each)))) {
+      expect(route.access && ('device' in route.access || 'deviceOnly' in route.access) ? key(route) : null).toBeNull()
+      const response = await request(route, device, as(boss.id))
       expect(response.status, key(route)).toBe(403)
       expect(await errorCode(response), key(route)).toBe('device_forbidden')
     }

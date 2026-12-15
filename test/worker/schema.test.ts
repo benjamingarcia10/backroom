@@ -47,6 +47,10 @@ describe('migrations', () => {
         'log_field',
         'log_entry',
         'device',
+        'calendar_account',
+        'calendar_link',
+        'calendar_event',
+        'sync_outbox',
       ]),
     )
   })

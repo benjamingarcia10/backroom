@@ -432,3 +432,10 @@ export const unlockSchema = z.object({
 })
 
 export type DeviceInput = z.infer<typeof deviceSchema>
+
+/** What Google sends back to the calendar connection's callback. Every part is optional: a refusal arrives as `error`. */
+export const calendarCallbackSchema = z.object({
+  code: z.string().optional(),
+  state: z.string().optional(),
+  error: z.string().optional(),
+})

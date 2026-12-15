@@ -17,6 +17,8 @@ const guarded = routes.flatMap((route) =>
 )
 
 const ACTORS: Actor[] = ['signed_out', ...ROLES]
+/** Routes that end at a page by design. Each answers a redirect to a path of the app, never elsewhere. */
+const REDIRECTS = new Set(['GET /api/calendar/callback'])
 const rank = (role: Role) => ROLES.indexOf(role)
 const cookies = new Map<Actor, string | undefined>()
 
@@ -53,6 +55,9 @@ describe('every route', () => {
       } else if (rank(actor) < rank(route.access.role)) {
         expect(response.status).toBe(403)
         expect(await errorCode(response)).toBe('forbidden')
+      } else if (REDIRECTS.has(`${route.method} ${route.path}`)) {
+        expect(response.status).toBe(302)
+        expect(response.headers.get('location')).toMatch(/^\/(?![/\\])/)
       } else {
         expect([401, 403], `allowed, but answered ${response.status}`).not.toContain(response.status)
         expect(['module_off', 'setup_required']).not.toContain(await codeOf(response))
@@ -111,6 +116,10 @@ describe('codeOf', () => {
   it('fails a refusal that is not JSON, so a text or HTML error cannot pass as a file', async () => {
     await expect(codeOf(new Response('Server error', { status: 500, headers: { 'content-type': 'text/plain' } }))).rejects.toThrow()
     await expect(codeOf(new Response('<h1>Not found</h1>', { status: 404, headers: { 'content-type': 'text/html' } }))).rejects.toThrow()
+  })
+
+  it('fails a redirect, so a route that wrongly sends a permitted role away cannot pass', async () => {
+    await expect(codeOf(new Response(null, { status: 302, headers: { location: '/sign-in' } }))).rejects.toThrow()
   })
 })
 

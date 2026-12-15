@@ -6,6 +6,7 @@ import { refuse, router } from '../app.ts'
 import { audit } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
 import { endSessionsOf } from '../auth/session.ts'
+import { queuePersonIfChanged, queuePersonIfChangedRaw } from '../calendar/outbox.ts'
 import { database } from '../db/client.ts'
 import { person } from '../db/schema.ts'
 import { nextPersonState } from '../people/state.ts'
@@ -69,6 +70,7 @@ export const people = router()
         entityId: id,
         detail: { email: input.email, role: input.role },
       }),
+      queuePersonIfChanged(db, id),
     ])
     return c.json({ id }, 201)
   })
@@ -86,13 +88,15 @@ export const people = router()
 
     const role = input.role ?? target.role
     const displayName = input.displayName ?? target.displayName
-    const changed = await c.env.DB.prepare(
-      `UPDATE person SET role = ?1, display_name = ?2, updated_at = ?3
-       WHERE id = ?4 AND (?1 = 'owner' OR ${NOT_THE_LAST_OWNER})`,
-    )
-      .bind(role, displayName, new Date().toISOString(), id)
-      .run()
-    if (changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
+    const [changed] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE person SET role = ?1, display_name = ?2, updated_at = ?3
+         WHERE id = ?4 AND (?1 = 'owner' OR ${NOT_THE_LAST_OWNER})`,
+      ).bind(role, displayName, new Date().toISOString(), id),
+      // The calendar's name carries the display name.
+      queuePersonIfChangedRaw(c.env.DB, id),
+    ])
+    if (!changed || changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
 
     if (role !== target.role) {
       await audit(db, viewer, {
@@ -115,12 +119,16 @@ export const people = router()
     if (!target || !next) return refuse(c, 404, 'not_found', 'That person is no longer on the team.')
     if (!canManage(viewer.role, target.role)) return refuse(c, 403, 'forbidden', outranked)
 
-    const changed = await c.env.DB.prepare(
-      `UPDATE person SET state = ?1, updated_at = ?2 WHERE id = ?3 AND ${NOT_THE_LAST_OWNER}`,
-    )
-      .bind(next, new Date().toISOString(), id)
-      .run()
-    if (changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
+    const [changed] = await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE person SET state = ?1, updated_at = ?2 WHERE id = ?3 AND ${NOT_THE_LAST_OWNER}`).bind(
+        next,
+        new Date().toISOString(),
+        id,
+      ),
+      // Someone who leaves loses their calendar.
+      queuePersonIfChangedRaw(c.env.DB, id),
+    ])
+    if (!changed || changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
 
     await db.batch([
       endSessionsOf(db, id),

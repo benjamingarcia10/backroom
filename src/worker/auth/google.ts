@@ -11,7 +11,7 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
  * Sign-in trusts whatever this host answers, so only an address on this machine is
  * honoured. A deployed Worker cannot reach one, which keeps the override inert there.
  */
-function fakeGoogleBase(env: Env): string {
+export function fakeGoogleBase(env: Env): string {
   const value: string = env.GOOGLE_API_BASE
   if (!value) return ''
   const url = URL.parse(value)
@@ -94,17 +94,21 @@ export async function completeSignIn(
 
   const tokens = tokenResponse.safeParse(await response.json().catch(() => null))
   if (!tokens.success) return { ok: false, reason: 'token response had no id_token' }
+  return emailFromIdToken(env, tokens.data.id_token, input.pending.nonce)
+}
 
+/** The verified email in an ID token that arrived straight from Google's token endpoint. See `completeSignIn` for why the signature is not checked. */
+export function emailFromIdToken(env: Env, idToken: string, nonce: string): SignInResult {
   let payload: unknown
   try {
-    payload = JSON.parse(fromBase64Url(tokens.data.id_token.split('.')[1] ?? ''))
+    payload = JSON.parse(fromBase64Url(idToken.split('.')[1] ?? ''))
   } catch {
     return { ok: false, reason: 'id_token is not a JWT' }
   }
   const claims = idTokenClaims.safeParse(payload)
   if (!claims.success) return { ok: false, reason: 'id_token is missing a claim' }
   if (claims.data.aud !== env.GOOGLE_CLIENT_ID) return { ok: false, reason: 'id_token is for another client' }
-  if (claims.data.nonce !== input.pending.nonce) return { ok: false, reason: 'id_token nonce does not match' }
+  if (claims.data.nonce !== nonce) return { ok: false, reason: 'id_token nonce does not match' }
   if (claims.data.exp * 1000 < Date.now()) return { ok: false, reason: 'id_token has expired' }
   if (String(claims.data.email_verified) !== 'true') return { ok: false, reason: 'email is not verified' }
 
