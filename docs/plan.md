@@ -1,5 +1,7 @@
 # Backroom first release plan
 
+> This is the historical build plan. [architecture.md](architecture.md) and [handoff.md](handoff.md) describe the app as built.
+
 This plan builds the first release of Backroom, a staff operations app that a small business deploys to its own Cloudflare account.
 It is for the owner who wants to stop running the shop from a spreadsheet, and for the next business that sets it up.
 The rule is that nothing about one business lives in the code, and every setup step is repeatable.

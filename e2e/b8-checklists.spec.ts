@@ -60,6 +60,14 @@ test.describe('checklists', () => {
     expect(
       await sql("SELECT i.label FROM checklist_item i JOIN checklist_template t ON t.id = i.template_id WHERE t.name = 'Morning prep' ORDER BY i.position"),
     ).toEqual(['Eight', 'One', 'Three', 'Two', 'Four', 'Five', 'Six', 'Seven'].map((label) => [label]))
+
+    await page.getByRole('list', { name: 'Checklists' }).getByRole('button', { name: /^Morning prep/ }).click()
+    await page.getByRole('dialog', { name: 'Morning prep' }).getByRole('button', { name: 'Remove checklist' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Remove Morning prep?' })
+    await expect(confirm).toContainText('Days it already ran keep their copy')
+    await expect(confirm.getByRole('button', { name: 'Keep checklist' })).toBeFocused()
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('list', { name: 'Checklists' })).not.toContainText('Morning prep')
   })
 
   // Lane 5.

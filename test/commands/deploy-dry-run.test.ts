@@ -1,12 +1,20 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { repoRoot, vite, wrangler } from '../../scripts/lib/run.ts'
 
 describe('npm run build, then wrangler deploy --dry-run', () => {
   it('packages a Worker with the DB binding, the static assets and the cron', async () => {
-    const build = await vite(['build'])
+    // Vitest sets NODE_ENV to test, which Vite would otherwise build as a development bundle.
+    const build = await vite(['build'], { env: { NODE_ENV: 'production' } })
     expect(build.code, build.output).toBe(0)
+
+    const assets = path.join(repoRoot, 'dist', 'client', 'assets')
+    const scripts = (await readdir(assets)).filter((file) => file.endsWith('.js'))
+    expect(scripts.length).toBeGreaterThan(0)
+    for (const file of scripts) {
+      expect(await readFile(path.join(assets, file), 'utf8'), `${file} carries the developer components page`).not.toContain('Show toast with undo')
+    }
 
     const dryRun = await wrangler(['deploy', '--dry-run'])
     expect(dryRun.code, dryRun.output).toBe(0)

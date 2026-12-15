@@ -34,8 +34,8 @@ export async function freshState(stateDir: string, fixture?: string): Promise<vo
   }
 }
 
-export async function build(): Promise<void> {
-  must('Building', await vite(['build']))
+export async function build(mode = 'production'): Promise<void> {
+  must('Building', await vite(['build', '--mode', mode]))
 }
 
 /** Serves the built app on a fixed port, the way a deployed Worker would. Resolves once it answers. */

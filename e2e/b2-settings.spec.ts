@@ -50,32 +50,39 @@ test.describe('settings', () => {
     await expect(page.getByRole('switch', { name: 'Handbook' })).toBeChecked()
   })
 
-  test('a new time zone and week start show on the home page after a reload', async ({ page }) => {
-    await page.goto('/settings')
-    await shellReady(page)
-    await page.getByRole('button', { name: 'Edit business' }).click()
-    const sheet = page.getByRole('dialog', { name: 'Business' })
-    await expect(sheet.getByLabel('Business name')).toBeFocused()
-    // Fourteen hours ahead of UTC, so for most of any day its date differs from the demo's Chicago.
-    await sheet.getByLabel('Time zone').selectOption('Pacific/Kiritimati')
-    await sheet.getByLabel('Week starts on').selectOption({ label: 'Wednesday' })
-    await sheet.getByRole('button', { name: 'Save changes' }).click()
-    await expect(sheet).toBeHidden()
-    await expect(page.getByRole('definition').filter({ hasText: 'Pacific/Kiritimati' })).toBeVisible()
-    await expect(page.getByRole('definition').filter({ hasText: 'Wednesday' })).toBeVisible()
+  test.describe('once weeks exist', () => {
+    test.use({ allowedConsoleErrors: [/409/] })
 
-    await page.goto('/')
-    await page.reload()
-    await shellReady(page)
-    const there = new Intl.DateTimeFormat('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-      timeZone: 'Pacific/Kiritimati',
-    }).format(new Date())
-    await expect(page.getByTestId('today-date')).toHaveText(there)
-    await expect(page.getByTestId('today-week')).toHaveText(/^Week of Wed, \w+ \d+ – Tue, \w+ \d+$/)
-    expect(await sql('SELECT time_zone, week_start FROM business')).toEqual([['Pacific/Kiritimati', 3]])
+    test('a new time zone shows on the home page after a reload, and the week start is refused', async ({ page }) => {
+      await page.goto('/settings')
+      await shellReady(page)
+      await page.getByRole('button', { name: 'Edit business' }).click()
+      const sheet = page.getByRole('dialog', { name: 'Business' })
+      await expect(sheet.getByLabel('Business name')).toBeFocused()
+      await sheet.getByLabel('Week starts on').selectOption({ label: 'Wednesday' })
+      await sheet.getByRole('button', { name: 'Save changes' }).click()
+      await expect(sheet.getByText('The week start can only be chosen before the first week is built.').last()).toBeVisible()
+
+      await sheet.getByLabel('Week starts on').selectOption({ label: 'Monday' })
+      // Fourteen hours ahead of UTC, so for most of any day its date differs from the demo's Chicago.
+      await sheet.getByLabel('Time zone').selectOption('Pacific/Kiritimati')
+      await sheet.getByRole('button', { name: 'Save changes' }).click()
+      await expect(sheet).toBeHidden()
+      await expect(page.getByRole('definition').filter({ hasText: 'Pacific/Kiritimati' })).toBeVisible()
+
+      await page.goto('/')
+      await page.reload()
+      await shellReady(page)
+      const there = new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        timeZone: 'Pacific/Kiritimati',
+      }).format(new Date())
+      await expect(page.getByTestId('today-date')).toHaveText(there)
+      await expect(page.getByTestId('today-week')).toHaveText(/^Week of Mon, \w+ \d+ – Sun, \w+ \d+$/)
+      expect(await sql('SELECT time_zone, week_start FROM business')).toEqual([['Pacific/Kiritimati', 1]])
+    })
   })
 
   test('the pay period changes, and a monthly one drops its first-day question', async ({ page }) => {
@@ -114,8 +121,11 @@ test.describe('settings', () => {
     ])
 
     await locations.getByRole('button', { name: /Riverside/ }).click()
-    sheet = page.getByRole('dialog', { name: 'Riverside' })
+    sheet = page.getByRole('dialog', { name: 'Riverside', exact: true })
     await sheet.getByRole('button', { name: 'Archive location' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Archive Riverside?' })
+    await expect(confirm).toContainText('Its past shifts and hours are kept')
+    await confirm.getByRole('button', { name: 'Archive', exact: true }).click()
     await expect(sheet).toBeHidden()
     await expect(locations.getByRole('button', { name: /Riverside/ })).toContainText('Archived')
 
@@ -149,11 +159,24 @@ test.describe('settings', () => {
     await expect(days.getByRole('button', { name: /Closed for inventory/ })).toContainText('January 2, 2099')
 
     await days.getByRole('button', { name: /Closed for inventory/ }).click()
-    sheet = page.getByRole('dialog', { name: 'Closed for inventory' })
+    sheet = page.getByRole('dialog', { name: 'Closed for inventory', exact: true })
     await sheet.getByRole('button', { name: 'Remove special day' }).click()
+    await page.getByRole('dialog', { name: 'Remove Closed for inventory?' }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(sheet).toBeHidden()
     await expect(page.getByText('No special days')).toBeVisible()
     expect(await sql("SELECT name, starts, ends FROM shift_template WHERE name = 'Closing'")).toEqual([['Closing', 960, 1290]])
+
+    await shifts.getByRole('button', { name: /Closing/ }).click()
+    sheet = page.getByRole('dialog', { name: 'Closing', exact: true })
+    await sheet.getByRole('button', { name: 'Remove shift' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Remove Closing?' })
+    await expect(confirm).toContainText('Shifts already on the schedule keep their times')
+    await confirm.getByRole('button', { name: 'Keep shift' }).click()
+    await expect(confirm).toBeHidden()
+    await sheet.getByRole('button', { name: 'Remove shift' }).click()
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(sheet).toBeHidden()
+    expect(await sql("SELECT count(*) FROM shift_template WHERE name = 'Closing'")).toEqual([[0]])
   })
 
   test('a special day replaces the usual hours on the home page', async ({ page }) => {

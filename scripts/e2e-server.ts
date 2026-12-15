@@ -11,7 +11,7 @@ const port = Number(flag('port') ?? E2E_APP_PORT)
 const stateDir = flag('state-dir') ?? '.wrangler/e2e'
 
 await freshState(stateDir, 'demo')
-await build()
+await build('e2e')
 const server = await startPreview({ port, stateDir })
 console.log(`Backroom test server is listening on http://127.0.0.1:${port}`)
 

@@ -61,6 +61,29 @@ describe('the cron', () => {
     expect(await sessionExists()).toBe(false)
   })
 
+  it('leaves the jobs of a switched-off module alone', async () => {
+    await queueShifts(1)
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO checklist_template (id, location_id, name) VALUES ('cron-list', 'loc-main', 'Opening')"),
+      env.DB.prepare("INSERT INTO checklist_item (id, template_id, label, position) VALUES ('cron-item', 'cron-list', 'Lights on', 0)"),
+      env.DB.prepare("INSERT INTO recurring_task (id, location_id, title, weekdays) VALUES ('cron-task', 'loc-main', 'Mop', 127)"),
+      env.DB.prepare("INSERT INTO trade (id, shift_id, shift_version, from_person_id) SELECT 'cron-trade', id, version, person_id FROM shift"),
+    ])
+    const written = async () => ({
+      runs: await env.DB.prepare('SELECT count(*) AS n FROM checklist_run').first('n'),
+      tasks: await env.DB.prepare('SELECT count(*) AS n FROM task').first('n'),
+      trade: await env.DB.prepare("SELECT state FROM trade WHERE id = 'cron-trade'").first('state'),
+    })
+
+    await seedBusiness(['schedule', 'calendar_sync'])
+    await runCronJobs(env, tick(5))
+    expect(await written()).toEqual({ runs: 0, tasks: 0, trade: 'offered' })
+
+    await seedBusiness()
+    await runCronJobs(env, tick(10))
+    expect(await written()).toEqual({ runs: 1, tasks: 1, trade: 'expired' })
+  })
+
   it('stays well under the 50 subrequests of the free plan on its busiest tick', async () => {
     await queueShifts(RUN_CALLS * 2)
     const counted = countingEnv()

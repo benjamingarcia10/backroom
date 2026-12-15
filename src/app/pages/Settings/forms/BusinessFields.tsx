@@ -83,7 +83,7 @@ export function BusinessFields({ form, onChange, errors, prefix = '', focusFirst
           ))}
         </Select>
       </Field>
-      <Field label="Week starts on" hint="The first column of the schedule." error={errors.error(`${prefix}weekStart`)}>
+      <Field label="Week starts on" hint="The first column of the schedule. It can only be chosen before the first week is built." error={errors.error(`${prefix}weekStart`)}>
         <Select
           name={`${prefix}weekStart`}
           value={String(form.weekStart)}

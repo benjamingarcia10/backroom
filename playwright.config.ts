@@ -13,6 +13,8 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // Saves under a loaded machine have taken longer than the default 5 seconds to land.
+  expect: { timeout: 15_000 },
   use: {
     baseURL: APP_URL,
     trace: 'retain-on-failure',
