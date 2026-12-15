@@ -204,6 +204,34 @@ describe('special days', () => {
   })
 })
 
+describe('the week start', () => {
+  const business = (weekStart: number) => ({
+    name: 'Shop With Weeks',
+    timeZone: 'America/Chicago',
+    weekStart,
+    payPeriod: 'weekly',
+    payPeriodAnchor: '2026-01-05',
+  })
+
+  it('can change until the first week is built, and is refused after', async () => {
+    expect((await put('/api/settings/business', business(1))).status).toBe(200)
+
+    const place = (await settings()).locations.find((location) => !location.archived)
+    const shift = await post('/api/schedule/shifts', { locationId: place?.id, personId: 'per-staff@example.com', date: '2099-06-01', starts: 540, ends: 1020 })
+    expect(shift.status).toBe(201)
+
+    const refused = await put('/api/settings/business', business(0))
+    expect(refused.status).toBe(409)
+    const body: { error: { fields: Record<string, string> } } = await refused.json()
+    expect(Object.keys(body.error.fields)).toEqual(['weekStart'])
+    expect((await settings()).business.weekStart).toBe(1)
+
+    const renamed = await put('/api/settings/business', { ...business(1), name: 'Shop Renamed Again' })
+    expect(renamed.status).toBe(200)
+    expect((await settings()).business).toMatchObject({ name: 'Shop Renamed Again', weekStart: 1 })
+  })
+})
+
 describe('anyone below owner', () => {
   it('cannot read or change settings, and can still read the workplace', async () => {
     for (const cookie of [staff, await cookieFor('manager')]) {

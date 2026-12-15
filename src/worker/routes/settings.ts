@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, ne } from 'drizzle-orm'
+import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
 import type { SettingsResponse } from '../../shared/api.ts'
 import { normalizeModules } from '../../shared/modules.ts'
 import { todayIn } from '../../shared/time.ts'
@@ -10,7 +10,7 @@ import {
   specialDaySchema,
 } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
-import { audit } from '../audit.ts'
+import { audit, auditIfChanged } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
 import { queueBusinessChange, queueLocationChange } from '../calendar/outbox.ts'
 import { database, type Database } from '../db/client.ts'
@@ -49,12 +49,16 @@ export const settings = router()
     const before = businessSummary(c.var.business)
     const today = [todayIn(before.timeZone), todayIn(input.timeZone)].toSorted()[0] ?? todayIn(input.timeZone)
     const [queueShifts, queuePeople] = queueBusinessChange(db, { name: input.name, timeZone: input.timeZone }, today)
-    await db.batch([
+    const [, , updated] = await db.batch([
       // Before the update, so the calendar statements compare with the values it replaces.
       queueShifts,
       queuePeople,
-      db.update(business).set({ ...input, updatedAt: now() }),
-      audit(db, c.var.viewer, {
+      // Weeks are keyed by their first day, so a new week start would orphan every week already built.
+      db
+        .update(business)
+        .set({ ...input, updatedAt: now() })
+        .where(sql`${business.weekStart} = ${input.weekStart} OR NOT EXISTS (SELECT 1 FROM schedule_week)`),
+      auditIfChanged(db, c.var.viewer, {
         action: 'business.updated',
         entity: 'business',
         entityId: '1',
@@ -70,6 +74,10 @@ export const settings = router()
         },
       }),
     ])
+    if (updated.meta.changes === 0) {
+      const message = 'The week start can only be chosen before the first week is built.'
+      return refuse(c, 409, 'week_start_locked', message, { weekStart: message })
+    }
     return c.json({ ok: true })
   })
 
