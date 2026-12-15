@@ -22,7 +22,8 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { binPath, flag, repoRoot, spawnNode, stopTree } from './lib/run.ts'
+import { readRepoConfig, resolveCopy, SOURCE_SAID, Stop, type RepoConfig } from './lib/copy.ts'
+import { binPath, flag, repoRoot, spawnNode, stopTree, wrangler, type RunResult } from './lib/run.ts'
 
 export const CPU_BUDGET_MS = 8
 export const CPU_LIMIT_MS = 10
@@ -52,6 +53,10 @@ export interface Tail {
 
 export interface RehearseWorld {
   fetch(url: string, init?: RequestInit): Promise<Response>
+  /** Reads from Cloudflare which database the Worker uses, the way setup and deploy do. */
+  wrangler(args: string[]): Promise<RunResult>
+  /** The Worker and database wrangler.jsonc in this folder names. */
+  configured(): Promise<RepoConfig>
   startTail(worker: string): Promise<Tail>
   wait(ms: number): Promise<void>
   localMigrations(): Promise<number>
@@ -149,6 +154,26 @@ export function verdict(cpuMs: number | null): string {
   return `OVER the ${CPU_LIMIT_MS} ms limit`
 }
 
+/** Finds the Worker's database the one way every script does, and fails the rehearsal when it is not provably the copy's own. */
+async function checkDatabase(world: RehearseWorld, worker: string, check: (name: string, ok: boolean, detail: string) => void): Promise<boolean> {
+  try {
+    const copy = await resolveCopy(world.wrangler, { name: worker, config: await world.configured(), command: `npm run deploy -- --name ${worker}` })
+    const found = copy.secrets !== null
+    check(
+      'database',
+      found,
+      found
+        ? `${worker} uses the database ${copy.database.name}, ${SOURCE_SAID[copy.source]}${copy.state.owner === worker ? ', and it is marked as its own' : '; it is empty and not marked yet, which the next npm run deploy does'}`
+        : `Cloudflare has no Worker called ${worker} on the account you are signed in to. Pass --worker <name> if the address is not <name>.<you>.workers.dev.`,
+    )
+    return found
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error
+    check('database', false, error.message)
+    return false
+  }
+}
+
 /** Writes run only against a deployment whose business name says it is a rehearsal. */
 export function writesAllowed(businessName: string | null): boolean {
   return businessName !== null && REHEARSAL.test(businessName)
@@ -191,6 +216,7 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
   check('sign-in start', start.status >= 300 && start.status < 400 && location.startsWith('https://accounts.google.com/'), location ? `redirects to ${new URL(location).host}` : `answered ${start.status}`)
 
   const worker = options.worker ?? workerFromAddress(base)
+  const ownDatabase = worker ? await checkDatabase(world, worker, check) : false
   const tail = worker ? await world.startTail(worker) : null
   if (!worker) check('cpu', false, `No CPU figures: ${base} is not a workers.dev address, so the Worker name cannot be read from it. Pass --worker <name>.`)
   const timed: Timed[] = [{ label: 'health', method: 'GET', path: '/api/health' }]
@@ -221,7 +247,9 @@ export async function rehearse(world: RehearseWorld, options: RehearseOptions): 
       }
 
       if (options.writes) {
-        if (!writesAllowed(boot.body.businessName ?? null)) {
+        if (!ownDatabase) {
+          check('writes', false, 'refused: the scripts could not confirm which database this copy uses and that it is its own (see the database line above).')
+        } else if (!writesAllowed(boot.body.businessName ?? null)) {
           check('writes', false, `refused: the business is called "${boot.body.businessName}". Writes run only when its name contains "Rehearsal".`)
         } else if (!locationId) {
           check('writes', false, 'refused: the business has no location to put a shift in')
@@ -346,6 +374,8 @@ async function removeRehearsalShifts(
 function realWorld(): RehearseWorld {
   return {
     fetch: (url, init) => fetch(url, init),
+    wrangler: (args) => wrangler(args, { echo: false }),
+    configured: () => readRepoConfig(),
     async startTail(worker) {
       const child = spawnNode(binPath('wrangler'), ['tail', worker, '--format', 'json'])
       const events: TailEvent[] = []

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { readTailItem, rehearse, splitJsonObjects, verdict, workerFromAddress, writesAllowed, type RehearseWorld, type TailEvent } from '../../scripts/rehearse.ts'
 
+import { fakeCloudflare, UPSTREAM } from './fake-cloudflare.ts'
+
 const ADDRESS = 'https://backroom.shop-name.workers.dev'
 
 interface FakeOptions {
@@ -14,6 +16,8 @@ interface FakeOptions {
   failDelete?: boolean
   /** The network drops once the shift is added, for every request after it. */
   dropAfterAdd?: boolean
+  /** Cloudflare will not show which database the Worker is bound to. */
+  hiddenBinding?: boolean
 }
 
 /** A deployed Backroom that answers like the real one, keeps the shifts written to it, and has a tail that reports a CPU time for each request. */
@@ -25,7 +29,15 @@ function fakeDeployment(options: FakeOptions) {
   let made = 0
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const lines: string[] = []
+  const cloud = fakeCloudflare()
+  const copies = Promise.all([cloud.copy('backroom', 'backroom-db'), cloud.copy('corner-shop')])
+  if (options.hiddenBinding) cloud.hideBinding('backroom')
   const world: RehearseWorld = {
+    wrangler: async (args) => {
+      await copies
+      return cloud.wrangler(args)
+    },
+    configured: async () => UPSTREAM,
     async fetch(url, init) {
       if (options.dropAfterAdd && made > 0) throw new TypeError('fetch failed')
       const parsed = new URL(url)
@@ -78,7 +90,7 @@ function fakeDeployment(options: FakeOptions) {
     localMigrations: async () => 12,
     log: (line) => lines.push(line),
   }
-  return { world, requests, lines, tails, shifts }
+  return { world, requests, lines, tails, shifts, cloud }
 }
 
 const base = { url: ADDRESS, worker: null, session: null, writes: false, watchMinutes: 0, waitForCron: true }
@@ -133,6 +145,22 @@ describe('npm run rehearse', () => {
     expect(await rehearse(world, { ...base, session: 'good-session', writes: true })).toBe(false)
     expect(requests.filter((request) => request.method !== 'GET')).toEqual([])
     expect(lines.join('\n')).toContain('Writes run only when its name contains "Rehearsal"')
+  })
+
+  it('names the database the Worker is bound to, read from Cloudflare the way setup and deploy read it', async () => {
+    const { world, lines, cloud } = fakeDeployment({ businessName: 'Corner Shop', cron: true })
+    expect(await rehearse(world, base)).toBe(true)
+    expect(lines).toContain('ok   database: backroom uses the database backroom-db, read from its live binding in Cloudflare, and it is marked as its own')
+    expect(cloud.writes()).toEqual([])
+  })
+
+  it('fails, and refuses writes, when it cannot confirm which database the copy uses', async () => {
+    const { world, requests, lines } = fakeDeployment({ businessName: 'Rehearsal Shop', cron: true, hiddenBinding: true })
+    expect(await rehearse(world, { ...base, session: 'good-session', writes: true })).toBe(false)
+    const output = lines.join('\n')
+    expect(output).toContain('FAIL database: A Worker called backroom exists, but the scripts could not read which database it uses, and they never guess.')
+    expect(output).toContain('FAIL writes: refused: the scripts could not confirm which database this copy uses')
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([])
   })
 
   it('adds, edits and removes one shift on a rehearsal deployment, and says it left nothing', async () => {

@@ -24,10 +24,14 @@ Both ways ask for the same five things. Three are yours; two are random and only
 | `OWNER_EMAIL` | The Google account email of the business owner. Only this account can run the first-time setup. |
 | `GOOGLE_CLIENT_ID` | The client ID from your Google Cloud project. |
 | `GOOGLE_CLIENT_SECRET` | The client secret that belongs to it. |
-| `SESSION_KEY` | A long random string that protects sign-in and PINs. The script makes it for you. |
-| `TOKEN_KEY` | A long random string that locks the stored Google Calendar permission. The script makes it for you. |
+| `SESSION_KEY` | A random string of 32 characters or more that protects sign-in and PINs. The script makes it for you. |
+| `TOKEN_KEY` | A second random string of 32 characters or more that locks the stored Google Calendar permission. The script makes it for you. |
 
-For the button, make each random string with a password manager's generator (40 characters or more, letters and digits), or on a Mac or Linux with `openssl rand -hex 32`. Keep both somewhere safe. **Make new ones for every copy and never reuse them from another copy:** `SESSION_KEY` also marks a database as its copy's own, so two copies with the same key are treated as one and would share a database. Changing `SESSION_KEY` later signs everyone out, stops every PIN, and leaves the copy refusing its data until you follow **A new SESSION_KEY**, below; changing `TOKEN_KEY` means connecting Google Calendar again.
+For the button, make each random string with a password manager's generator (40 characters or more, letters and digits), or on a Mac or Linux with `openssl rand -hex 32`. Keep both somewhere safe.
+
+- **A copy serves nothing with a weak key.** If `SESSION_KEY` or `TOKEN_KEY` is missing, shorter than 32 characters, or a value that was ever printed in this repository, every page says the copy is not set up yet, every request is refused with a message naming the secret, and the once-a-minute job does nothing. The repository's example file, `.dev.vars.example`, holds the five names with no values, so the button's form has nothing to fill in for you.
+- **Make new ones for every copy and never reuse them from another copy.** `SESSION_KEY` also binds a database to its copy.
+- Changing `SESSION_KEY` later signs everyone out, stops every PIN, and leaves the copy refusing its data until you follow **A new SESSION_KEY**, below. Changing `TOKEN_KEY` means connecting Google Calendar again.
 
 ## Way 1: the Deploy to Cloudflare button
 
@@ -43,9 +47,15 @@ Then go to **After either way**, below.
 
 ### A second copy on the same account
 
-Give the second copy a **new database name** on Cloudflare's setup page, such as `corner-shop`, not only a new Worker name. If the database name stays `backroom`, Cloudflare connects the new copy to the first copy's database instead of making a new one.
+Give the second copy a **new database name** on Cloudflare's setup page, such as `corner-shop`, not only a new Worker name.
 
-Backroom protects the first copy when that happens. The first copy to use a database stores a fingerprint of its own `SESSION_KEY` in it, and a copy whose key does not match is refused everything: its pages show **"This copy of Backroom cannot open its data. This database already belongs to another Backroom copy. Nothing was changed."**, every request to it is refused, and its once-a-minute job does nothing, so it cannot read or change the first copy's records or its Calendar connection. The first copy keeps working. To fix the second copy, delete only its Worker, `npx wrangler delete <the second copy's Worker name>`, and deploy it again with a new database name. **Do not delete the database:** it is the first copy's.
+Three things protect the first copy if the second is pointed at its database anyway:
+
+1. **The build stops.** `npm run deploy`, which the button runs, reads whose database it is before it changes anything. A database set up for one copy carries that copy's name, and a build for any other copy stops with "is marked as belonging to the copy called …". Nothing is migrated and nothing is deployed.
+2. **The Worker refuses.** The first copy to serve a database stores a fingerprint of its own `SESSION_KEY` in it. A copy whose key does not match shows **"This copy of Backroom cannot open its database"**, refuses every request, and its once-a-minute job does nothing, so it cannot read or change the first copy's records or its Calendar connection. The first copy keeps working.
+3. **The key command refuses.** `--new-session-key` (below) will not bind a database that is marked for another copy.
+
+To fix the second copy, delete only its Worker, `npx wrangler delete <the second copy's Worker name>`, and make it again with a name and database name of its own. **Do not delete the database:** it is the first copy's.
 
 ## Way 2: `npm run setup`
 
@@ -57,51 +67,108 @@ npx wrangler login
 npm run setup
 ```
 
-`npx wrangler login` opens a browser to sign in to Cloudflare once. `npm run setup` first asks for a **name** for this copy, `backroom` if you press Enter. The name becomes the start of the address (`https://<name>.your-name.workers.dev`) and is also the database's name. Use lowercase letters, numbers and dashes, such as `corner-shop`; pass it as `npm run setup -- --name corner-shop` to skip the question. The name is given to Wrangler on the command line and to the build in `dist/`; nothing in the repository changes.
+`npx wrangler login` opens a browser to sign in to Cloudflare once. `npm run setup` first asks for a **name** for this copy, `backroom` if you press Enter. The name becomes the start of the address (`https://<name>.your-name.workers.dev`). Use lowercase letters, numbers and dashes, such as `corner-shop`; pass it as `npm run setup -- --name corner-shop` to skip the question. The name is given to Wrangler on the command line and to the build in `dist/`; nothing in the repository changes.
+
+**Setup never asks which database to use.** It reads that from Cloudflare, as described under **How the scripts find a copy's database**, below.
 
 Then it reads, before it changes anything:
 
 1. checks Node.js is 24 or newer and that `npm ci` has run;
 2. prints the Cloudflare account you are signed in to and asks to go on (`--yes` answers). If your sign-in reaches several accounts, set `CLOUDFLARE_ACCOUNT_ID` to the one you mean first;
-3. asks Cloudflare whether a Worker with that name exists and which of the five answers it already has. If Cloudflare does not answer (no internet, a timeout, the wrong account), setup stops and changes nothing. A Worker with that name that has none of Backroom's answers is some other app, and setup stops;
-4. looks for the database with that name. If it exists but no Worker of that name does, setup says whether it holds a business (nothing more from inside it) and asks before using it. The answer is no unless you type yes, `--yes` does not answer this question, and with nobody at a terminal setup stops;
-5. if a Worker with that name exists, asks before updating it (`--yes` answers for you). If that Worker exists but no database has its name, setup stops: it will not point a working copy at an empty database;
-6. asks for the owner's email and the Google client ID and secret, each only if the Worker does not have it;
-7. makes `SESSION_KEY` and `TOKEN_KEY` from random bytes, each only if Cloudflare said the Worker does not have it. A key that is set is never replaced.
+3. finds the copy and its database in Cloudflare, and checks the database is this copy's own. If Cloudflare does not answer (no internet, a timeout, the wrong account), setup stops and changes nothing. A Worker with that name that has none of Backroom's answers is some other app, and setup stops. If a Worker with that name exists, it asks before updating it (`--yes` answers for you);
+4. asks for the owner's email and the Google client ID and secret, each only if the Worker does not have it;
+5. makes `SESSION_KEY` and `TOKEN_KEY` from random bytes, each only if Cloudflare said the Worker does not have it. A key that is set is never replaced.
 
 Then it writes:
 
-8. builds the app for that name;
-9. makes the database if it is missing;
-10. applies the database migrations (only the new ones on a later run);
-11. deploys the Worker with the cron and the pages, sending only the answers that are new, through a temporary file it deletes straight after, and on Ctrl+C;
-12. prints your address, the two web addresses to add in Google, and what to do next.
+6. builds the app for that name and the database it found;
+7. makes the database, only for a new copy with no database of its name;
+8. applies the database migrations (only the new ones on a later run) and marks the database with the copy's name, if it is not marked yet;
+9. deploys the Worker with the cron and the pages, sending only the answers that are new, through a temporary file it deletes straight after, and on Ctrl+C;
+10. prints your address, the two web addresses to add in Google, and what to do next.
 
 To see the steps without doing anything, run `npm run setup -- --dry-run`. It contacts nobody. To answer without prompts, pass `--owner-email`, `--google-client-id`, `--google-client-secret` and, to update an existing copy, `--yes`.
 
 Running it again with the same name is safe. It reuses the database, applies only new migrations, and keeps every answer already set, so nobody is signed out and Calendar stays connected. Running it with another name makes a separate copy and never touches the first.
 
+### How the scripts find a copy's database
+
+`npm run setup`, `npm run deploy` and `npm run rehearse` all find it the same way, and none of them asks you.
+
+**A new copy** (no Worker of that name yet) gets a database of its own name. Setup makes it. If a database of that name is already there, setup uses it only when it is empty and no copy has used it, which is what a run that failed half way leaves behind. If it holds a business, is bound to a copy's key, is marked for another copy, or holds some other app's tables, setup stops before changing anything and tells you to choose another name. There is no way to make a new copy take over a database that is in use.
+
+**A copy that exists** uses the database its Worker is bound to. The scripts read that from Cloudflare, in this order:
+
+1. the D1 binding called `DB` of the version Cloudflare is serving (`wrangler deployments status`, then `wrangler versions view`);
+2. if that cannot be read, the database id in this folder's `wrangler.jsonc`, when that file names the same Worker. The Deploy button writes the id into the copy of the repository it makes for you, so a clone of that copy works here; the original repository has no id;
+3. if neither answers, the script stops, changes nothing, and says where to look: in the Cloudflare dashboard open **Workers & Pages**, select the Worker, then **Bindings** (under **Settings** on some accounts). The D1 database listed for the binding `DB` is the one. Pass its name as `--database <that-database-name>`.
+
+`--database` is only that last resort. When Cloudflare can be read, a `--database` that disagrees with it stops the run. It never works for a new copy.
+
+**Whose database it is** is read from the database itself. The first time a script sets a copy up on a database, it writes the copy's name into a one-row table, `database_owner`. Before any script migrates, deploys or re-binds, it reads that name:
+
+- marked for this copy: go on;
+- empty, never used and not marked: go on and mark it. A database named only with `--database` must already be marked;
+- marked for another copy, or in use and not marked, or holding another app's tables: stop, having changed nothing.
+
+### Marking a database by hand
+
+A copy that these scripts did not set up, or a Worker you renamed in the dashboard, has a database that is in use and either not marked or marked with the old name. The scripts will not update it until you mark it yourself. Check first, in the Cloudflare dashboard, that the Worker's `DB` binding is this database (see step 3 above). Then run, with the database's name and the Worker's name:
+
+```sh
+npx wrangler d1 execute <database-name> --remote --command "INSERT INTO database_owner (id, worker) VALUES (1, '<worker-name>') ON CONFLICT (id) DO UPDATE SET worker = excluded.worker"
+```
+
+**This tells every script that the database belongs to that Worker.** If you name the wrong database, the scripts will migrate and re-bind another copy's data on your word. If the table does not exist yet, the database is older than this version: apply the migrations first with `npx wrangler d1 migrations apply <database-name> --remote` from a clone whose `wrangler.jsonc` names that database.
+
 ### Updating a copy later
 
-`git pull`, then either `npm run setup -- --name <name>` again or `npm run deploy -- --name <name>`. For a copy made with the Deploy button whose database has another name, add `--database <its-database>` to either (setup also asks for it at a terminal when no database has the copy's name); the script then builds, migrates and deploys with those two names and never makes a second database. Setup remembers the database of each copy it deploys, so `npm run deploy -- --name <name>` finds it next time. `npm run deploy` first prints the Worker and the database it is about to migrate and deploy, then builds, migrates and deploys, with the same name in all three. Without a name it updates the copy `wrangler.jsonc` names (`backroom`); but if `npm run setup` made named copies from this clone, it asks which one at a terminal, and anywhere else stops until you give `--name`.
+`git pull`, then either `npm run setup -- --name <name>` again or `npm run deploy -- --name <name>`. Both find the copy's database from Cloudflare, so a copy made with the Deploy button whose database has another name needs no extra flag. `npm run deploy` first prints the Worker and the database it is about to migrate and deploy and where it read the database from, then builds, migrates and deploys. Without a name it updates the copy `wrangler.jsonc` names (`backroom`); but if `npm run setup` made named copies from this clone, it asks which one at a terminal, and anywhere else stops until you give `--name`. For a copy that does not exist yet it stops and points to `npm run setup`.
 
-An exported `BACKROOM_NAME` is a name too: with `BACKROOM_NAME=corner-shop` in your environment, `npm run deploy` updates `corner-shop`, and `npm run build` builds `corner-shop`. Unset it to work on the default copy.
+An exported `BACKROOM_NAME` is a name too: with `BACKROOM_NAME=corner-shop` in your environment, `npm run deploy` updates `corner-shop`. Unset it to work on the default copy.
 
-`npx wrangler deploy` on its own does not build. It uploads whatever the last build in `dist/` was built for, so after building a named copy it would upload that copy's name. Use `npm run deploy`.
+`npx wrangler deploy` on its own does not build, and checks none of the above. It uploads whatever the last build in `dist/` was built for. Use `npm run deploy`.
 
 ### A new SESSION_KEY
 
-Changing `SESSION_KEY` changes the copy's fingerprint, so a key changed in the dashboard or with `wrangler secret put` leaves the copy refusing everything. The one way to change it is:
+Changing `SESSION_KEY` changes the copy's fingerprint, so a key changed in the dashboard or with `wrangler secret put` leaves the copy refusing everything. This section is only for a copy that was working and whose key was then changed, or whose key you want to replace. **It is not for a copy you have just made:** a new copy that cannot open its database was pointed at another copy's, and the fix is under **A second copy on the same account**.
 
 ```sh
 npm run setup -- --name <this-copy-name> --new-session-key
 ```
 
-`<this-copy-name>` is the Worker's name in Cloudflare. It asks for the database's name, `<this-copy-name>` if you press Enter; a copy made with the Deploy button may have a database with another name, which you can also give as `--database <its-database>`. Before changing anything it checks that the Worker has all five of Backroom's secrets and that the database has Backroom's `deployment` table, then shows the Worker, the database and the Cloudflare account and asks you to type the copy's name; nothing else answers that question, and it will not run without a person at a terminal. It makes a new key, binds the database to the new key's fingerprint through Wrangler, then installs the key. If the Worker does not take the key, it puts the database back as it was, so the copy keeps working with its old key. Everyone is signed out, every PIN and shared device must be set up again, and Google Calendar must be connected again. This is also the way back for a copy whose key was changed by hand. A second deployment never does any of this: the button and `npm run deploy` only ever claim a database that no copy holds yet.
+`<this-copy-name>` is the Worker's name in Cloudflare. Before it changes anything, the command:
+
+- reads from Cloudflare which database the Worker is bound to. **If Cloudflare will not say, it stops.** Neither `--database` nor `wrangler.jsonc` is enough here;
+- checks the database is marked as this copy's, that it is bound to a key, and that the Worker has all five of Backroom's secrets;
+- shows the copy, the database, the Cloudflare account, and the sentence "The database `X` will accept only the copy `Y` from now on; any other copy using it will be refused";
+- asks you to type the copy's name, then the database's name. Nothing else answers these, and it will not run without a person at a terminal.
+
+Then it makes a new key, binds the database to the new key's fingerprint, and installs the key on the Worker. Everyone is signed out, and every PIN and shared device must be set up again. Open the copy afterwards to check it shows the sign-in page.
+
+If it is cut short after the database was written (an error, a lost connection, Ctrl+C), it writes back the fingerprint the database had before and says exactly which step it stopped at and whether the write-back was accepted. It does not claim to know what it cannot: when Cloudflare did not confirm a step, it says the copy "may or may not" have the key. **Running the same command again always repairs it.** Each run makes a new key and needs nothing from an earlier run, only the binding and the mark, so no failure can leave the data bound to a key that cannot be replaced.
+
+### Binding a database to a key by hand
+
+Only for when the command above stops because Cloudflare will not show the Worker's binding.
+
+1. In the Cloudflare dashboard open **Workers & Pages**, select the Worker, then **Bindings**. Write down the D1 database listed for `DB`. Open that database and check it is the one with this business's data.
+2. Make a new key, at least 32 characters: `openssl rand -hex 32`.
+3. Work out its fingerprint. From the Backroom folder, with the key in place of `<key>`:
+
+   ```sh
+   node -e "import('./src/shared/fingerprint.ts').then(async (m) => console.log(m.rebindStatement(await m.deploymentFingerprint('<key>'))))"
+   ```
+
+   It prints one SQL statement that starts `INSERT INTO deployment`.
+4. Run that statement on the database: `npx wrangler d1 execute <database-name> --remote --command "<the statement>"`.
+5. Set the key on the Worker: `npx wrangler secret put SESSION_KEY --name <worker-name>`, and paste the key.
+
+**The statement in step 4 hands the database to whoever holds that key and locks out every Worker with any other key, at once.** Run on the wrong database, it locks another business out of its own data until the same steps are done for that business's Worker. Check the database name twice.
 
 A database made before this protection existed has no fingerprint, and the first copy to serve it claims it. On your own computer, a local database claimed under one `.dev.vars` `SESSION_KEY` refuses another; reset the claim with `npx wrangler d1 execute DB --local --command "DELETE FROM deployment"` (local only).
 
-When setup stops, it says why and what to run next, with what Wrangler printed under it. A stop before step 8 has changed nothing.
+When setup stops, it says why and what to run next, with what Wrangler printed under it. A stop before step 6 has changed nothing.
 
 ## After either way
 
@@ -182,12 +249,11 @@ You can walk the whole first run without any account, against a local copy:
 git clone https://github.com/<the repository>.git backroom
 cd backroom
 npm ci
-cp .dev.vars.example .dev.vars
 npm run db:migrate:local
 npm run dev
 ```
 
-Open the address it prints, press **Continue with Google**, and choose `owner@example.com`: a stand-in for Google on your computer plays the sign-in. The setup wizard opens, as it will on the real deployment.
+`npm run dev` first makes `.dev.vars` for you, with a `SESSION_KEY` and `TOKEN_KEY` made at random on your computer; the repository holds no key to copy. Open the address it prints, press **Continue with Google**, and choose `owner@example.com`: a stand-in for Google on your computer plays the sign-in. The setup wizard opens, as it will on the real deployment.
 
 ## If something goes wrong
 
@@ -198,8 +264,12 @@ Open the address it prints, press **Continue with Google**, and choose `owner@ex
 - **"The database changes did not apply"**: nothing was deployed. Run setup again with the same name; changes that applied are skipped. If it fails the same way, the message under it names the change.
 - **Google says the redirect URI does not match**: the two addresses in **After either way** are missing or have a typing difference, such as a slash at the end.
 - **The first visit shows the sign-in page, not the wizard**: that is right. Sign in with the owner email; the wizard follows.
-- **"This copy of Backroom cannot open its data"**: the copy is bound to a database another copy already holds, or its `SESSION_KEY` was changed by hand. See **A second copy on the same account** and **A new SESSION_KEY**.
+- **"A Worker called … exists, but the scripts could not read which database it uses"**: nothing was changed. Follow the dashboard steps in the message, which are also step 3 of **How the scripts find a copy's database**.
+- **"… is marked as belonging to the copy called …"**: the copy is pointed at another copy's database. Nothing was changed. See **A second copy on the same account**.
+- **"… is in use but is not marked"**: see **Marking a database by hand**.
+- **"This copy of Backroom cannot open its database"**: a copy you have just made was pointed at another copy's database (**A second copy on the same account**); a copy that was working had its `SESSION_KEY` changed (**A new SESSION_KEY**).
+- **"This copy of Backroom is not set up yet"**: `SESSION_KEY` or `TOKEN_KEY` is missing, shorter than 32 characters, or an example value. Set both, as **The five answers** says.
 
 ## What has and has not been proven
 
-The build was checked on one computer without deploying anything: `wrangler deploy --dry-run` packages the Worker with its database binding, pages and cron, both for the default name and for a build made with another name; the setup script's steps run against a stand-in for Cloudflare in tests; a fresh clone migrates and opens the setup wizard locally; the rehearsal runs against a stand-in. Whether the button and the script work against a real Cloudflare account, and the real CPU times, are known only after the first real deployment. [handoff.md](handoff.md) lists each of these.
+The build was checked on one computer without deploying anything: `wrangler deploy --dry-run` packages the Worker with its database binding, pages and cron, both for the default name and for a build made with another name; the setup, deploy and key-change scripts run against a stand-in for Cloudflare in tests, which answers with the shapes Wrangler's source prints; a fresh clone migrates and opens the setup wizard locally; the rehearsal runs against a stand-in. Whether the button and the script work against a real Cloudflare account, and the real CPU times, are known only after the first real deployment. [handoff.md](handoff.md) lists each of these.

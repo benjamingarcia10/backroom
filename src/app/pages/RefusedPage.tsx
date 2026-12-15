@@ -1,31 +1,35 @@
-import { DATABASE_CLAIMED_MESSAGE, MISSING_KEY_MESSAGE } from '../../shared/fingerprint.ts'
+import { DATABASE_CLAIMED_MESSAGE } from '../../shared/fingerprint.ts'
+import { MIN_KEY_LENGTH } from '../../shared/keys.ts'
 import { Card, PageHeader } from '../ui/index.ts'
 import styles from './RefusedPage.module.css'
 
 export const REBIND_COMMAND = 'npm run setup -- --name <this-copy-name> --new-session-key'
 
 /**
- * What a copy shows when its Worker refused to open the database. It names
- * nothing from the database: only the two ways a copy gets here, so the
- * person can tell which is theirs, and what to do for each.
+ * What a copy shows when its Worker refused to open the database. It states
+ * nothing from the server or the database. One question comes first, because
+ * the two ways a copy gets here need opposite answers, and the command for
+ * one is the wrong tool for the other.
  */
 export function DatabaseClaimedPage() {
   return (
     <main className={styles.page}>
-      <PageHeader title="This copy of Backroom cannot open its data" description={`${DATABASE_CLAIMED_MESSAGE} Which of these is true for you?`} />
-      <Card title="You have just made this copy" description="It was pointed at a database another copy of Backroom already uses.">
+      <PageHeader title="This copy of Backroom cannot open its database" description={DATABASE_CLAIMED_MESSAGE} />
+      <p className={styles.question}>Did you just set this copy up?</p>
+      <Card title="Yes, this copy is new" description="It was pointed at a database that another copy of Backroom already uses.">
         <p className={styles.text}>
-          Give this copy a database of its own. In Cloudflare, delete only this copy’s Worker, not the database, and make the copy again with a new database name. The other copy and its data are untouched.
+          Give this copy a database of its own. In Cloudflare, delete only this copy’s Worker, not the database, then make the copy again under a new name. The other copy and its data are untouched.
         </p>
+        <p className={styles.text}>Do not run the command further down. It is for the other case, and it will refuse a new copy.</p>
         <p className={styles.guide}>Guide: docs/deploy.md in the Backroom repository, section “A second copy on the same account”.</p>
       </Card>
-      <Card title="This copy was working before" description="Its secret key, SESSION_KEY, was changed. Your data is safe.">
+      <Card title="No, it was working and then its SESSION_KEY was changed" description="Only this case. The data is safe and still belongs to this copy.">
         <p className={styles.text}>On the computer where Backroom was set up, in its folder, run this, with the copy’s Worker name from Cloudflare in place of &lt;this-copy-name&gt;:</p>
         <pre className={styles.command}>
           <code>{REBIND_COMMAND}</code>
         </pre>
         <p className={styles.text}>
-          It asks for the database too, if its name differs from the Worker’s. It binds the database to the new key; everyone then signs in again, and PINs, shared devices and Google Calendar are set up again.
+          It reads from Cloudflare which database this copy uses and checks the database is this copy’s own, then asks you to type both names. Afterwards everyone signs in again, and PINs and shared devices are set up again.
         </p>
         <p className={styles.guide}>Guide: docs/deploy.md in the Backroom repository, section “A new SESSION_KEY”.</p>
       </Card>
@@ -33,11 +37,19 @@ export function DatabaseClaimedPage() {
   )
 }
 
-/** What a copy with no SESSION_KEY shows: which secret is missing and where it goes. */
-export function MissingKeyPage() {
+/** What a copy shows when either of its two keys will not do. Which one, and why, is in the Worker's answer; the page covers both. */
+export function NotConfiguredPage() {
   return (
     <main className={styles.page}>
-      <PageHeader title="This copy of Backroom is not set up yet" description={MISSING_KEY_MESSAGE} />
+      <PageHeader
+        title="This copy of Backroom is not set up yet"
+        description={`It serves nothing until its two secret keys, SESSION_KEY and TOKEN_KEY, are each set to a new random value of ${MIN_KEY_LENGTH} characters or more. One of them is missing, too short, or an example value.`}
+      />
+      <Card title="Set the keys" description="Either way works.">
+        <p className={styles.text}>In the Cloudflare dashboard, open this copy’s Worker, then Settings, then Variables and Secrets, and set both keys. Or run npm run setup in the Backroom folder, which makes them for you.</p>
+        <p className={styles.text}>On your own computer, npm run dev-vars makes both keys for local development.</p>
+        <p className={styles.guide}>Guide: docs/deploy.md in the Backroom repository, section “The five answers”.</p>
+      </Card>
     </main>
   )
 }

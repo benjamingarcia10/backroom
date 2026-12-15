@@ -424,6 +424,13 @@ export const deployment = sqliteTable('deployment', {
   claimedAt: text('claimed_at').notNull().default(utcNow),
 })
 
+/** Written by the setup and deploy scripts, never by the Worker: the name of the copy this database was set up for. */
+export const databaseOwner = sqliteTable('database_owner', {
+  id: integer('id').primaryKey(),
+  worker: text('worker').notNull(),
+  stampedAt: text('stamped_at').notNull().default(utcNow),
+})
+
 export const calendarAccount = sqliteTable('calendar_account', {
   id: integer('id').primaryKey(),
   email: text('email').notNull(),

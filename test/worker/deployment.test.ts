@@ -1,14 +1,19 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { DATABASE_CLAIMED, deploymentFingerprint, MISSING_KEY, MISSING_KEY_MESSAGE, rebindStatement } from '../../src/shared/fingerprint.ts'
+import { DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE, deploymentFingerprint, rebindStatement } from '../../src/shared/fingerprint.ts'
+import { MIN_KEY_LENGTH, NOT_CONFIGURED, notConfiguredMessage, PUBLIC_KEYS } from '../../src/shared/keys.ts'
 import { api } from '../../src/worker/api.ts'
 import { runCronJobs } from '../../src/worker/cron.ts'
 import { ownsDatabase } from '../../src/worker/deployment.ts'
 import { countingEnv } from './calendar-support.ts'
 import { addPerson, call, cookieFor, migrate, seedBusiness, useApp } from './support.ts'
 
+/** A key no other test or copy has: made here, never written down. */
+const newKey = () => `${crypto.randomUUID()}${crypto.randomUUID()}`
+const copy = () => ({ DB: env.DB, SESSION_KEY: newKey(), TOKEN_KEY: newKey() })
+
 /** A second copy bound to this database by mistake: its own keys, the same DB. */
-const stranger = { ...env, SESSION_KEY: 'another-copys-session-key', TOKEN_KEY: 'another-copys-token-key' }
+const stranger = { ...env, ...copy() }
 const asStranger = () => useApp({ fetch: (request) => api.fetch(request, stranger) })
 
 /** Everything the cron could touch, read back whole. */
@@ -35,8 +40,8 @@ afterEach(() => useApp(null))
 describe('the deployment fingerprint', () => {
   it('is claimed by the first of two Workers asking at once, and only one fingerprint is stored', async () => {
     await env.DB.prepare('DELETE FROM deployment').run()
-    const first = { DB: env.DB, SESSION_KEY: 'first-copy-key' }
-    const second = { DB: env.DB, SESSION_KEY: 'second-copy-key' }
+    const first = copy()
+    const second = copy()
     const owned = await Promise.all([ownsDatabase(first), ownsDatabase(second)])
     expect(owned.filter(Boolean)).toHaveLength(1)
     const rows = await env.DB.prepare('SELECT fingerprint FROM deployment').all<{ fingerprint: string }>()
@@ -62,7 +67,8 @@ describe('the deployment fingerprint', () => {
     ] as const) {
       const response = await call(path, { method, cookie: owner, ...(method === 'POST' ? { body: {} } : {}) })
       expect(response.status, path).toBe(409)
-      expect(await response.json()).toEqual({ error: { code: DATABASE_CLAIMED, message: 'This database already belongs to another Backroom copy. Nothing was changed.' } })
+      expect(await response.json()).toEqual({ error: { code: DATABASE_CLAIMED, message: DATABASE_CLAIMED_MESSAGE } })
+      expect(DATABASE_CLAIMED_MESSAGE).not.toMatch(/another/i)
     }
   })
 
@@ -84,7 +90,7 @@ describe('the deployment fingerprint', () => {
   })
 
   it('moves to a new key only through the re-bind statement, and serves that key at once', async () => {
-    const next = { DB: env.DB, SESSION_KEY: 'rotated-session-key' }
+    const next = copy()
     expect(await ownsDatabase(next)).toBe(false)
     await env.DB.prepare(rebindStatement(await deploymentFingerprint(next.SESSION_KEY))).run()
     expect(await ownsDatabase(next)).toBe(true)
@@ -92,20 +98,38 @@ describe('the deployment fingerprint', () => {
     expect(() => rebindStatement("x'); DROP TABLE person; --")).toThrow()
   })
 
-  it('refuses a copy with no SESSION_KEY everything, says which secret is missing, and claims nothing', async () => {
+  it('serves nothing and runs no scheduled job while either key is missing, short or a public example value, and names the secret', async () => {
     await env.DB.prepare('DELETE FROM deployment').run()
-    const keyless = { ...env, SESSION_KEY: '' }
-    useApp({ fetch: (request) => api.fetch(request, keyless) })
-    const response = await call('/api/health')
-    expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: { code: MISSING_KEY, message: MISSING_KEY_MESSAGE } })
-    expect(MISSING_KEY_MESSAGE).toContain('SESSION_KEY')
-
-    await env.DB.prepare("INSERT INTO session (id, person_id, expires_at) VALUES ('keyless-expired', ?1, '2020-01-01T00:00:00.000Z')").bind(staff).run()
+    await env.DB.prepare("INSERT INTO session (id, person_id, expires_at) VALUES ('unkeyed-expired', ?1, '2020-01-01T00:00:00.000Z') ON CONFLICT (id) DO NOTHING").bind(staff).run()
     const before = await snapshot()
-    await runCronJobs(keyless, new Date(Date.UTC(2031, 5, 2, 14, 5)))
+    const short = 'x'.repeat(MIN_KEY_LENGTH - 1)
+    const cases = (['SESSION_KEY', 'TOKEN_KEY'] as const).flatMap((secret) => [
+      { secret, value: '', problem: 'missing' as const },
+      { secret, value: short, problem: 'short' as const },
+      ...PUBLIC_KEYS.map((value) => ({ secret, value, problem: 'placeholder' as const })),
+    ])
+    expect(PUBLIC_KEYS).toEqual(expect.arrayContaining(['local-session-key-change-me', 'local-token-key-change-me']))
+    for (const { secret, value, problem } of cases) {
+      const unkeyed = { ...env, [secret]: value }
+      useApp({ fetch: (request) => api.fetch(request, unkeyed) })
+      for (const path of ['/api/health', '/api/bootstrap', '/api/auth/google/start']) {
+        const response = await call(path)
+        expect(response.status, `${secret} ${problem} ${path}`).toBe(503)
+        const body = await response.json<{ error: { code: string; message: string } }>()
+        expect(body).toEqual({ error: { code: NOT_CONFIGURED, message: notConfiguredMessage({ secret, problem }) } })
+        expect(body.error.message).toContain(secret)
+      }
+      await runCronJobs(unkeyed, new Date(Date.UTC(2031, 5, 2, 14, 5)))
+    }
     expect(await snapshot()).toEqual(before)
     expect(before.deployment).toEqual([])
+  })
+
+  it('serves with two keys of exactly the shortest length allowed', async () => {
+    await env.DB.prepare('DELETE FROM deployment').run()
+    const least = { ...env, SESSION_KEY: newKey().slice(0, MIN_KEY_LENGTH), TOKEN_KEY: newKey().slice(0, MIN_KEY_LENGTH) }
+    useApp({ fetch: (request) => api.fetch(request, least) })
+    expect((await call('/api/health')).status).toBe(200)
   })
 
   it('sends a refused browser page, such as a Google callback, to the app instead of showing the refusal as JSON', async () => {
@@ -121,7 +145,7 @@ describe('the deployment fingerprint', () => {
 
   it('reads the database once per isolate for a key, and never again', async () => {
     const counted = countingEnv()
-    const isolate = { ...counted.env, SESSION_KEY: 'counted-copy-key' }
+    const isolate = { ...counted.env, SESSION_KEY: newKey() }
     await env.DB.prepare(rebindStatement(await deploymentFingerprint(isolate.SESSION_KEY))).run()
     expect(await ownsDatabase(isolate)).toBe(true)
     expect(counted.roundTrips()).toBe(1)

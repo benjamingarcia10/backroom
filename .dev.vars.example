@@ -1,21 +1,25 @@
-# Copy this file to .dev.vars for local development. Never commit .dev.vars.
+# The five secrets a deployed copy needs. The Deploy to Cloudflare button reads
+# this file to know what to ask for, so every value is empty on purpose:
+# nothing here can end up in a deployment.
+#
+# For local development do not copy this file. `npm run dev` makes .dev.vars
+# for you, with keys made at random on your computer (`npm run dev-vars` does
+# only that step).
 
 # The Google account email of the business owner. Only this account can run the first-time setup.
-OWNER_EMAIL=owner@example.com
+OWNER_EMAIL=
 
-# The OAuth client from your Google Cloud project. Local development uses the fake Google server, so any value works.
-GOOGLE_CLIENT_ID=local-client-id
-GOOGLE_CLIENT_SECRET=local-client-secret
+# The OAuth client from your Google Cloud project (docs/google-setup.md).
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
 
-# Sends sign-in to the fake Google server that `npm run dev` starts. Leave it out to use the real Google.
-GOOGLE_API_BASE=http://127.0.0.1:5199
-
-# Random strings. Generate each with: openssl rand -hex 32
-# SESSION_KEY also marks the database as this copy's own. Make a new value for
-# every copy and never reuse one from another copy: two copies with the same
-# key are treated as one. Changing it signs everyone out and stops every PIN,
-# and the copy refuses its database until it is bound to the new key: locally,
-# npx wrangler d1 execute DB --local --command "DELETE FROM deployment";
-# deployed, npm run setup -- --name <this-copy-name> --new-session-key.
-SESSION_KEY=local-session-key-change-me
-TOKEN_KEY=local-token-key-change-me
+# Two different random strings of 32 characters or more, new for every copy.
+# Generate each with: openssl rand -hex 32
+# The Worker serves nothing while either is missing, shorter than 32
+# characters, or a value that was ever printed in this repository.
+# SESSION_KEY also marks the database as this copy's own: never reuse one from
+# another copy. Changing it later signs everyone out, stops every PIN, and the
+# copy refuses its database until it is bound to the new key
+# (docs/deploy.md, "A new SESSION_KEY").
+SESSION_KEY=
+TOKEN_KEY=

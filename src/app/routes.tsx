@@ -1,10 +1,11 @@
 import type { ComponentType, ReactNode } from 'react'
 import { createBrowserRouter, Navigate, useLocation, type RouteObject } from 'react-router'
-import { DATABASE_CLAIMED, MISSING_KEY } from '../shared/fingerprint.ts'
+import { DATABASE_CLAIMED } from '../shared/fingerprint.ts'
+import { NOT_CONFIGURED } from '../shared/keys.ts'
 import { ApiRequestError } from './lib/api.ts'
 import { useBootstrap } from './lib/bootstrap.ts'
 import NotFoundPage from './pages/NotFoundPage.tsx'
-import { DatabaseClaimedPage, MissingKeyPage } from './pages/RefusedPage.tsx'
+import { DatabaseClaimedPage, NotConfiguredPage } from './pages/RefusedPage.tsx'
 import { AppShell } from './shell/AppShell.tsx'
 import { MORE_PATH, NAV, type NavEntry } from './shell/nav.ts'
 import { useShell } from './shell/useShell.ts'
@@ -43,7 +44,7 @@ function Gate({ stage, children }: { stage: Stage; children: ReactNode }) {
 
   if (isPending) return null
   if (error instanceof ApiRequestError && error.code === DATABASE_CLAIMED) return <DatabaseClaimedPage />
-  if (error instanceof ApiRequestError && error.code === MISSING_KEY) return <MissingKeyPage />
+  if (error instanceof ApiRequestError && error.code === NOT_CONFIGURED) return <NotConfiguredPage />
   if (isError || !data) {
     return (
       <EmptyState title="The app could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>

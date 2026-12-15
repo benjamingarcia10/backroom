@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
-import { DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE, deploymentFingerprint, MISSING_KEY, MISSING_KEY_MESSAGE } from '../shared/fingerprint.ts'
+import { DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE, deploymentFingerprint } from '../shared/fingerprint.ts'
+import { configurationProblem, NOT_CONFIGURED, notConfiguredMessage } from '../shared/keys.ts'
 import { refuse, type AppEnv } from './app.ts'
 
 /**
@@ -10,20 +11,22 @@ import { refuse, type AppEnv } from './app.ts'
  */
 const owners = new Set<string>()
 
-/** `owned`: serve. `claimed`: another copy's key made the stored fingerprint. `missing_key`: this copy has no SESSION_KEY, so it can hold nothing. */
-export type Standing = 'owned' | 'claimed' | 'missing_key'
+/** `owned`: serve. `claimed`: another key made the stored fingerprint. `not_configured`: SESSION_KEY or TOKEN_KEY is missing, too short or a public example value. */
+export type Standing = 'owned' | 'claimed' | 'not_configured'
+
+type Keys = Pick<Env, 'DB' | 'SESSION_KEY' | 'TOKEN_KEY'>
 
 /**
  * Whether this Worker may use its database. The first Worker to ask claims a
  * database that has no fingerprint; the insert and the read are one batch, so
  * of two first requests at once exactly one fingerprint is stored and both
  * read the same one back. Costs one HMAC and one D1 round trip the first time
- * in an isolate, and nothing after. A copy with no SESSION_KEY is refused
- * without reading anything: the setup script and the button both set the key
- * before the first request, and local development reads it from .dev.vars.
+ * in an isolate, and two string checks after. A copy whose keys will not do
+ * is refused without reading anything, so a key anyone could guess never
+ * claims a database or signs a session.
  */
-export async function standing(env: Pick<Env, 'DB' | 'SESSION_KEY'>): Promise<Standing> {
-  if (!env.SESSION_KEY) return 'missing_key'
+export async function standing(env: Keys): Promise<Standing> {
+  if (configurationProblem(env)) return 'not_configured'
   if (owners.has(env.SESSION_KEY)) return 'owned'
   const fingerprint = await deploymentFingerprint(env.SESSION_KEY)
   try {
@@ -41,7 +44,7 @@ export async function standing(env: Pick<Env, 'DB' | 'SESSION_KEY'>): Promise<St
   }
 }
 
-export async function ownsDatabase(env: Pick<Env, 'DB' | 'SESSION_KEY'>): Promise<boolean> {
+export async function ownsDatabase(env: Keys): Promise<boolean> {
   return (await standing(env)) === 'owned'
 }
 
@@ -52,9 +55,9 @@ export async function ownsDatabase(env: Pick<Env, 'DB' | 'SESSION_KEY'>): Promis
  * Neither names any detail of the database or of the copy that owns it.
  */
 export const ownership: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const result = await standing(c.env)
-  if (result === 'owned') return next()
+  const problem = configurationProblem(c.env)
+  if (!problem && (await standing(c.env)) === 'owned') return next()
   const navigating = c.req.header('sec-fetch-mode') === 'navigate' || (c.req.header('accept') ?? '').includes('text/html')
   if (navigating && c.req.method === 'GET') return c.redirect('/', 302)
-  return result === 'claimed' ? refuse(c, 409, DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE) : refuse(c, 503, MISSING_KEY, MISSING_KEY_MESSAGE)
+  return problem ? refuse(c, 503, NOT_CONFIGURED, notConfiguredMessage(problem)) : refuse(c, 409, DATABASE_CLAIMED, DATABASE_CLAIMED_MESSAGE)
 }

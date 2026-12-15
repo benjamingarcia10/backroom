@@ -1,34 +1,40 @@
 /**
  * `npm run deploy`: builds, applies the database migrations and deploys one
- * copy of Backroom, and says which copy before it touches anything.
+ * copy of Backroom, and says which copy and which database before it changes
+ * anything.
  *
  *   npm run deploy                          the copy wrangler.jsonc names (what the Deploy to Cloudflare button runs)
  *   npm run deploy -- --name corner-shop    the copy `npm run setup -- --name corner-shop` made
  *   BACKROOM_NAME=corner-shop npm run deploy   the same, from the environment
- *   npm run deploy -- --name shop --database shop-db   a Deploy button copy whose database has its own name
  *
- * A name is used the way setup uses it: the database is called by it too,
- * unless --database, BACKROOM_DATABASE or setup's record of the copy names
- * another. The build, the migrations and the deploy all get the same names. Without a name, when setup has deployed named copies from this clone,
- * it asks which one at a terminal and stops anywhere else, so an update meant
+ * The database is never typed. It is found the way setup finds it
+ * (scripts/lib/copy.ts): from the Worker's live binding in Cloudflare, or
+ * from the database id the Deploy button wrote into this folder's
+ * wrangler.jsonc, and it must be marked as this copy's own or be empty and
+ * unused. --database is the last resort when Cloudflare will not show the
+ * binding, and is checked against it whenever it can be read.
+ *
+ * Without a name, when setup has deployed named copies from this clone, it
+ * asks which one at a terminal and stops anywhere else, so an update meant
  * for a rehearsal copy never lands on the live one by default.
  */
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { readCopies, type Copy } from './lib/copies.ts'
-import { flag, repoRoot, vite, wrangler, type RunResult } from './lib/run.ts'
-import { builtConfig, deploymentName, Stop } from './setup.ts'
+import { readCopies } from './lib/copies.ts'
+import { buildEnv, deploymentName, markDatabase, NAME_RULE, readRepoConfig, resolveCopy, SOURCE_SAID, Stop, tail, type RepoConfig } from './lib/copy.ts'
+import { flag, vite, wrangler, type RunResult } from './lib/run.ts'
+import { builtConfig } from './setup.ts'
 
 export interface DeployWorld {
   wrangler(args: string[]): Promise<RunResult>
-  /** Builds for a named copy and its database, or for the copy wrangler.jsonc names when null. */
-  build(copy: Copy | null): Promise<RunResult>
+  /** Builds the app for one copy; the variables name the Worker and the database that was found for it. */
+  build(env: Record<string, string>): Promise<RunResult>
   builtConfig(): Promise<string | null>
-  /** The Worker and database names in wrangler.jsonc. */
-  configured(): Promise<{ worker: string; database: string }>
-  copies(): Promise<Copy[]>
+  /** The Worker and database wrangler.jsonc in this folder names. */
+  configured(): Promise<RepoConfig>
+  /** The copies setup deployed from this clone. */
+  copies(): Promise<string[]>
   ask(question: string): Promise<string>
   interactive: boolean
   log(line: string): void
@@ -39,72 +45,54 @@ export interface DeployOptions {
   name?: string
   /** From the BACKROOM_NAME environment variable. */
   envName?: string
-  /** From --database. */
+  /** From --database: the last resort for a copy whose live binding cannot be read. */
   database?: string
-  /** From the BACKROOM_DATABASE environment variable. */
-  envDatabase?: string
 }
 
-function tail(output: string): string {
-  const lines = output.trim().split(/\r?\n/).slice(-12)
-  return lines.length === 0 ? '' : `\n\nWhat Wrangler said:\n${lines.map((line) => `  ${line}`).join('\n')}`
-}
-
-/** The copy to update, or null for the one wrangler.jsonc names. */
-async function chooseCopy(world: DeployWorld, options: DeployOptions, configured: { worker: string }): Promise<Copy | null> {
-  const copies = await world.copies()
+async function chooseCopy(world: DeployWorld, options: DeployOptions, configured: RepoConfig): Promise<string> {
   const given = options.name ?? (options.envName || undefined)
-  let copy: Copy | null = null
   if (given !== undefined) {
-    if (!deploymentName(given)) throw new Stop(`"${given}" cannot be a Worker name. Use lowercase letters, numbers and dashes.`)
+    if (!deploymentName(given)) throw new Stop(`"${given}" cannot be a Worker name. ${NAME_RULE}`)
     world.log(options.name !== undefined ? `Copy: ${given}, from --name.` : `Copy: ${given}, from BACKROOM_NAME in your environment.`)
-    copy = { name: given, database: copies.find((each) => each.name === given)?.database ?? given }
-  } else {
-    const named = copies.filter((each) => each.name !== configured.worker)
-    if (named.length > 0) {
-      const choices = [configured.worker, ...named.map((each) => each.name)]
-      if (!world.interactive) {
-        throw new Stop(`npm run setup made more than one copy from this clone (${choices.join(', ')}). Say which to update: npm run deploy -- --name <name>. Nothing was changed.`)
-      }
-      const typed = (await world.ask(`npm run setup made these copies from this clone: ${choices.join(', ')}. Type the name of the one to update: `)).trim()
-      if (!choices.includes(typed)) throw new Stop(`That is not one of ${choices.join(', ')}. Nothing was changed.`)
-      copy = named.find((each) => each.name === typed) ?? null
-    }
+    return given
   }
-  const database = options.database ?? (options.envDatabase || undefined)
-  if (database !== undefined) {
-    if (!deploymentName(database)) throw new Stop(`"${database}" cannot be a database name. Use lowercase letters, numbers and dashes.`)
-    if (!copy) throw new Stop('A database name needs the copy name too: npm run deploy -- --name <name> --database <database>. Nothing was changed.')
-    copy = { ...copy, database }
+  const named = (await world.copies()).filter((each) => each !== configured.worker)
+  if (named.length === 0) return configured.worker
+  const choices = [configured.worker, ...named]
+  if (!world.interactive) {
+    throw new Stop(`npm run setup made more than one copy from this clone (${choices.join(', ')}). Say which to update: npm run deploy -- --name <name>. Nothing was changed.`)
   }
-  return copy
+  const typed = (await world.ask(`npm run setup made these copies from this clone: ${choices.join(', ')}. Type the name of the one to update: `)).trim()
+  if (!choices.includes(typed)) throw new Stop(`That is not one of ${choices.join(', ')}. Nothing was changed.`)
+  return typed
 }
 
 export async function deploy(world: DeployWorld, options: DeployOptions): Promise<void> {
   try {
+    if (options.database !== undefined && !deploymentName(options.database)) throw new Stop(`"${options.database}" cannot be a database name. ${NAME_RULE}`)
     const configured = await world.configured()
-    const copy = await chooseCopy(world, options, configured)
-    const worker = copy?.name ?? configured.worker
-    const database = copy?.database ?? configured.database
-    world.log(`Deploying the Worker ${worker} with the database ${database}.`)
+    const name = await chooseCopy(world, options, configured)
+    const copy = await resolveCopy(world.wrangler, { name, config: configured, command: `npm run deploy -- --name ${name}`, ...(options.database !== undefined ? { database: options.database } : {}) })
+    const { database } = copy
+    if (database.id === null) {
+      throw new Stop(`There is no copy called ${name} on this account yet, and no database for one. Nothing was changed. Make the copy with: npm run setup -- --name ${name}`)
+    }
+    world.log(`Deploying the Worker ${name} with the database ${database.name} (${SOURCE_SAID[copy.source]}).`)
 
     world.log('Building. This takes about a minute.')
-    const built = await world.build(copy)
+    const built = await world.build(buildEnv(copy))
     if (built.code !== 0) throw new Stop(`The build failed, so nothing was sent to Cloudflare.${tail(built.output)}`)
 
-    world.log(`Applying any new database changes to ${database}.`)
-    let migrateArgs = ['d1', 'migrations', 'apply', 'DB', '--remote']
-    if (copy) {
-      const config = await world.builtConfig()
-      if (!config) throw new Stop('The build did not leave its Worker configuration in dist/. Nothing was deployed.')
-      migrateArgs = ['d1', 'migrations', 'apply', copy.database, '--remote', '--config', config]
-    }
-    const migrated = await world.wrangler(migrateArgs)
+    world.log(`Applying any new database changes to ${database.name}.`)
+    const config = await world.builtConfig()
+    if (!config) throw new Stop('The build did not leave its Worker configuration in dist/. Nothing was deployed.')
+    const migrated = await world.wrangler(['d1', 'migrations', 'apply', database.name, '--remote', '--config', config])
     if (migrated.code !== 0) throw new Stop(`The database changes did not apply, so nothing was deployed.${tail(migrated.output)}`)
+    await markDatabase(world.wrangler, copy)
 
-    world.log(`Uploading ${worker}.`)
-    const deployed = await world.wrangler(['deploy', ...(copy ? ['--name', copy.name] : [])])
-    if (deployed.code !== 0) throw new Stop(`The deploy did not finish; ${worker} still runs the version it had.${tail(deployed.output)}`)
+    world.log(`Uploading ${name}.`)
+    const deployed = await world.wrangler(['deploy', '--name', name])
+    if (deployed.code !== 0) throw new Stop(`The deploy did not finish; ${name} still runs the version it had.${tail(deployed.output)}`)
     world.log(deployed.output.trim().split(/\r?\n/).slice(-6).join('\n'))
   } catch (error) {
     if (error instanceof Stop) world.log(`\nDeploy stopped: ${error.message}`)
@@ -112,19 +100,12 @@ export async function deploy(world: DeployWorld, options: DeployOptions): Promis
   }
 }
 
-/** The two names wrangler.jsonc gives. Its comments are whole lines, so dropping those leaves JSON. */
-async function configuredNames(): Promise<{ worker: string; database: string }> {
-  const text = await readFile(path.join(repoRoot, 'wrangler.jsonc'), 'utf8')
-  const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')) as { name: string; d1_databases: Array<{ binding: string; database_name: string }> }
-  return { worker: config.name, database: config.d1_databases.find((each) => each.binding === 'DB')?.database_name ?? config.name }
-}
-
 function realWorld(): DeployWorld {
   return {
     wrangler: (args) => wrangler(args, { echo: false }),
-    build: (copy) => vite(['build'], { env: { BACKROOM_NAME: copy?.name ?? '', BACKROOM_DATABASE: copy?.database ?? '' } }),
+    build: (env) => vite(['build'], { env }),
     builtConfig,
-    configured: configuredNames,
+    configured: () => readRepoConfig(),
     copies: () => readCopies(),
     async ask(question) {
       const prompt = createInterface({ input: process.stdin, output: process.stdout })
@@ -147,7 +128,6 @@ if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.res
       ...(name !== undefined ? { name } : {}),
       ...(database !== undefined ? { database } : {}),
       ...(process.env.BACKROOM_NAME ? { envName: process.env.BACKROOM_NAME } : {}),
-      ...(process.env.BACKROOM_DATABASE ? { envDatabase: process.env.BACKROOM_DATABASE } : {}),
     })
   } catch (error) {
     if (!(error instanceof Stop)) console.error(error)

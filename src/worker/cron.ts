@@ -34,7 +34,7 @@ export async function runCronJobs(env: Env, scheduledTime: Date): Promise<void> 
   // A copy bound to another copy's database must not write a row, least of all mark its calendar for a reconnect.
   const result = await standing(env)
   if (result !== 'owned') {
-    console.error(JSON.stringify({ message: result === 'claimed' ? 'cron skipped: this database belongs to another Backroom copy' : 'cron skipped: SESSION_KEY is not set' }))
+    console.error(JSON.stringify({ message: result === 'claimed' ? 'cron skipped: this copy’s SESSION_KEY is not the one its database is bound to' : 'cron skipped: SESSION_KEY or TOKEN_KEY is missing, too short or an example value' }))
     return
   }
   // From the scheduled time, not a count kept in memory, so a retried or skipped tick decides the same way.

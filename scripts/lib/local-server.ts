@@ -1,17 +1,19 @@
 import type { ChildProcess } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
+import { localKeys } from './local-keys.ts'
 import { FAKE_GOOGLE_PORT } from './ports.ts'
 import { binPath, repoRoot, runNode, spawnNode, vite, waitForHttp, wrangler } from './run.ts'
 
-/** Stand-in secrets for local servers that tests and probes start. None of them guards anything real. */
-export const localSecrets = {
+/** Stand-ins for what a deployment is told. None of them guards anything real, and none is a key. */
+export const localStandIns = {
   OWNER_EMAIL: 'owner@example.com',
   GOOGLE_CLIENT_ID: 'local-client-id',
   GOOGLE_CLIENT_SECRET: 'local-client-secret',
-  SESSION_KEY: 'local-session-key',
-  TOKEN_KEY: 'local-token-key',
 } as const
+
+/** The secrets of the local servers that tests and probes start. The two keys are this checkout's own, made at random. */
+export const localSecrets = { ...localStandIns, ...localKeys() }
 
 export const DEFAULT_FAKE_GOOGLE = `http://127.0.0.1:${FAKE_GOOGLE_PORT}`
 

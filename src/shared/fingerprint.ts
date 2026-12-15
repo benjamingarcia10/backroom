@@ -1,10 +1,6 @@
 /** The code and message every API request gets from a Worker whose key did not make its database's fingerprint. */
 export const DATABASE_CLAIMED = 'database_claimed'
-export const DATABASE_CLAIMED_MESSAGE = 'This database already belongs to another Backroom copy. Nothing was changed.'
-/** The code and message every API request gets from a Worker that has no SESSION_KEY secret. */
-export const MISSING_KEY = 'not_configured'
-export const MISSING_KEY_MESSAGE =
-  'This copy of Backroom is missing its SESSION_KEY secret, so it serves nothing yet. Add SESSION_KEY in the Cloudflare dashboard, under the Worker’s Settings, Variables and Secrets, or run npm run setup.'
+export const DATABASE_CLAIMED_MESSAGE = 'This copy’s secret key is not the one its database is bound to, so it opened nothing. Nothing was changed.'
 
 const encoder = new TextEncoder()
 
@@ -32,9 +28,6 @@ export async function deploymentFingerprint(sessionKey: string): Promise<string>
  * fingerprint of the key it is about to install. The fingerprint is hex, so
  * it is safe inside the SQL text.
  */
-/** Undoes a re-bind of a database nobody had claimed, when its new key could not be installed. */
-export const RELEASE_STATEMENT = 'DELETE FROM deployment'
-
 export function rebindStatement(fingerprint: string): string {
   if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error('A fingerprint is 64 hex digits')
   return `INSERT INTO deployment (id, fingerprint) VALUES (1, '${fingerprint}') ON CONFLICT (id) DO UPDATE SET fingerprint = excluded.fingerprint, claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
