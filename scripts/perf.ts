@@ -8,6 +8,7 @@
 import { auth } from './perf/auth.ts'
 import { comms } from './perf/comms.ts'
 import { hours } from './perf/hours.ts'
+import { importProbe } from './perf/import.ts'
 import { pin } from './perf/pin.ts'
 import { shell } from './perf/shell.ts'
 import { sync } from './perf/sync.ts'
@@ -17,7 +18,7 @@ import { trade } from './perf/trade.ts'
 import { trend } from './perf/trend.ts'
 import { week } from './perf/week.ts'
 
-const probes: Probe[] = [shell, auth, week, comms, hours, today, trade, trend, pin, sync]
+const probes: Probe[] = [shell, auth, week, comms, hours, today, trade, trend, pin, sync, importProbe]
 
 const name = process.argv[2]
 const probe = probes.find((candidate) => candidate.name === name)
