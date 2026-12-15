@@ -251,7 +251,7 @@ Read this before adding to the app. Each convention names the one place to add a
 ## Run checks from several worktrees
 
 - Set `BACKROOM_PORT_OFFSET` to a whole number, such as `20`, to move every fixed local port by that much. It is 0 when unset. Give each worktree a different offset, at least 10 apart, and run `BACKROOM_PORT_OFFSET=20 npm run e2e`.
-- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4333, 4334, 4335, 4336), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
+- `scripts/lib/ports.ts` is the only file that reads it and the only place with a port literal. It covers the e2e app (4317) and fake Google (5199), the perf probes (4327, 4328, 4329, 4330, 4331, 4332, 4333, 4334, 4335, 4336, 4338), the fresh-clone check (4337), the dev server (5173) and the Worker inspector (9229). Add a new fixed port there.
 - State lives in `.wrangler/` and `dist/` inside each checkout, so worktrees do not share it.
 - `npm run dev` starts the fake Google at the port in `.dev.vars`, which is per checkout. With an offset, edit `GOOGLE_API_BASE` there yourself.
 
@@ -299,3 +299,19 @@ Read this before adding to the app. Each convention names the one place to add a
 - The event id is `eventIdFor(shiftId, calendarId)`, both ids' bytes in hex joined by `v`. `calendar_event` records where an event may exist before it is sent, so a crash leaves nothing unknown.
 - Tokens are sealed with `seal` and `unseal` from `src/worker/calendar/crypto.ts`. Never log one, put one in an audit record or send one to the browser.
 - In Worker tests, `useFakeGoogle()` replaces `fetch`, `connectDirectly(fake)` connects without the browser and `settle()` runs the outbox until it is empty. In browser tests, the fake runs beside the app; see `e2e/b6-calendar.spec.ts` for connecting through its consent page.
+
+## Import schedule history
+
+- The importer understands one standard file: one row per shift with a date, a person, a start, an end and an optional location and note. `importRowSchema` in `src/shared/importFormat.ts` is that format. Nothing in `src/` knows any particular spreadsheet; a sheet in another shape is turned into the standard file outside the app, as `scripts/examples/sheet-to-csv.ts` does for one layout.
+- `src/shared/importFormat.ts` is also the one reader: `parseCsv`, `autoMapping`, `readDate`, `readTimes` and `readRow`. The page and the Worker share it. The rule for a time with no am or pm is `readTimes` and its sentence is `morningRule`; change both together and the table in `docs/import.md`.
+- The page reads the file and sends its rows as written, `IMPORT_CHUNK_ROWS` (40) at a time, with the mapping, the options and the owner's choices. Every part is one request to `POST /api/import/preview` or `POST /api/import/commit`, and the Worker reads each row again. A part binds JSON, not one value per row, so it stays under D1's 100 bound values.
+- `planImport` in `src/worker/import/schedule.ts` is the one plan, for the preview and the import alike. `matchValue` in `src/worker/import/people.ts` matches names and locations: the owner's choice, then exact, then ignoring case and spaces, then email. It never creates a person.
+- `importShifts` in `src/worker/schedule/shifts.ts` is the only write. Its insert skips a row whose person, date and start are already stored, so a repeat adds nothing. A week with no row is made published when it is over and draft otherwise; an existing week keeps its state. Its calendar statement, `queueImportedShifts`, queues only shifts from today on in a published week.
+- Import routes are the owner's, behind the `schedule` module, and refused on a shared device; `test/worker/device.test.ts` lists them.
+
+## Set up and check a deployment
+
+- `npm run setup` (`scripts/setup.ts`) sets up a new deployment from a clone; `--dry-run` lists its steps without running any. Everything it does to the outside world goes through `SetupWorld`, so `test/commands/setup-script.test.ts` runs it against a stand-in for Cloudflare. It never replaces a secret that is set.
+- `npm run rehearse` (`scripts/rehearse.ts`) checks a deployed Worker and reads CPU time from `wrangler tail`. It only reads unless given `--writes`, which it refuses unless the business name contains "Rehearsal".
+- The Deploy to Cloudflare button's repository address lives only in `README.md`. `npm run deploy-button -- <url>` changes it.
+- A new secret goes in `wrangler.jsonc` under `secrets.required`, in `package.json` under `cloudflare.bindings` with a plain description, in `.dev.vars.example`, and in `SECRETS` in `scripts/setup.ts`.

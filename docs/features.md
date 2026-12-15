@@ -59,8 +59,8 @@ First release scope, agreed on 2026-12-13. The retail modules are deferred and d
 
 - A first-run wizard collects the business name, locations, hours, roles, shift templates and which modules to turn on.
 - A business can have several locations.
-- A spreadsheet importer loads existing history.
-- Deployment is a "Deploy to Cloudflare" button plus the wizard.
+- A schedule importer loads existing history. It understands one standard file, one row per shift with a date, a person, a start, an end and an optional location and note, and the owner matches their own columns to those fields on screen. It previews before it saves, matches names without ever adding a person, lists rows it cannot read with their row numbers, flags double bookings and time off instead of dropping them, and adds nothing on a second import of the same file. A separate example converter, outside the app, turns one block-style sheet into that file. See [import.md](import.md).
+- Deployment is a "Deploy to Cloudflare" button plus the wizard, or `npm run setup` from a clone. `npm run rehearse` checks a deployment. See [deploy.md](deploy.md).
 
 ## Later
 

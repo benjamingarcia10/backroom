@@ -34,16 +34,16 @@
         "description": "The Google account email of the business owner. Only this account can run the first-time setup."
       },
       "GOOGLE_CLIENT_ID": {
-        "description": "The OAuth client ID from your Google Cloud project. docs/google-setup.md in the repository walks through every step."
+        "description": "The OAuth client ID from your Google Cloud project. docs/google-setup.md and docs/deploy.md in the repository walk through every step."
       },
       "GOOGLE_CLIENT_SECRET": {
         "description": "The OAuth client secret that belongs to the client ID above."
       },
       "SESSION_KEY": {
-        "description": "A random string that signs sign-in sessions. Generate one with `openssl rand -hex 32`."
+        "description": "A long random string that protects sign-in and PINs. Make one of 40 characters or more with a password manager's generator, or run `openssl rand -hex 32`. Keep it safe: changing it later signs everyone out."
       },
       "TOKEN_KEY": {
-        "description": "A random string that encrypts the stored Google Calendar token. Generate one with `openssl rand -hex 32`."
+        "description": "A second long random string, different from the first, that locks the stored Google Calendar permission. Make it the same way. Changing it later means connecting Calendar again."
       }
     }
   },

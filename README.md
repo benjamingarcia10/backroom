@@ -8,19 +8,23 @@ Backroom replaces the shared spreadsheet that most small shops run on. It covers
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OWNER/backroom)
 
-The button copies this repository into your GitHub account, creates the database in your Cloudflare account, asks for the five secrets below and deploys. Each business gets its own deployment and owns its data.
+The button copies this repository into your GitHub account, creates the database in your Cloudflare account, applies its migrations, asks for the five secrets below and deploys. Each business gets its own deployment and owns its data. [docs/deploy.md](docs/deploy.md) walks through it, and through the terminal way below.
 
 | Secret | What it is |
 | --- | --- |
 | `OWNER_EMAIL` | The Google account email of the business owner. Only this account can run the first-time setup. |
 | `GOOGLE_CLIENT_ID` | The OAuth client ID from your Google Cloud project. |
 | `GOOGLE_CLIENT_SECRET` | The OAuth client secret that belongs to the client ID. |
-| `SESSION_KEY` | A random string that signs sign-in sessions. Generate one with `openssl rand -hex 32`. |
-| `TOKEN_KEY` | A random string that encrypts the stored Google Calendar token. Generate one with `openssl rand -hex 32`. |
+| `SESSION_KEY` | A long random string that protects sign-in and PINs. Make one with a password manager's generator or `openssl rand -hex 32`. |
+| `TOKEN_KEY` | A second long random string that locks the stored Google Calendar permission. |
 
 The Google client ID and secret come from a Google Cloud project you make once. [docs/google-setup.md](docs/google-setup.md) walks through every click, including the Calendar sync settings.
 
-To deploy from a terminal instead, run `npm run deploy`. It builds the app, applies the database migrations and deploys the Worker.
+To set up from a terminal instead, clone the repository and run `npm ci`, `npx wrangler login` and `npm run setup`. It creates the database, applies the migrations, asks for what only you know, makes the random keys and deploys. It is safe to run again. `npm run rehearse -- <your address>` then checks the deployment and reads its real CPU times.
+
+If you publish your own copy of this repository, run `npm run deploy-button -- https://github.com/<you>/backroom` once so the button above points at it.
+
+To bring in the schedule you kept in a spreadsheet, see [docs/import.md](docs/import.md).
 
 ## Run it locally
 
@@ -34,7 +38,7 @@ npm run seed -- --fixture demo
 npm run dev
 ```
 
-`npm run dev` prints a local URL. Open it to see the sign-in page. `GET /api/health` on the same address answers `{"ok":true,"migrations":2}`.
+`npm run dev` prints a local URL. Open it to see the sign-in page. `GET /api/health` on the same address answers `{"ok":true,"migrations":12}`, one for each file in `migrations/`.
 
 Sign-in uses a fake Google on your computer, which `npm run dev` starts for you. Press Continue with Google and choose who to be. No password exists.
 
@@ -60,10 +64,14 @@ To use the real Google instead, remove `GOOGLE_API_BASE` from `.dev.vars` and pu
 | `npm run seed -- --fixture demo` | Loads the invented demo business into the local database. |
 | `npm run fake-google` | Starts the local stand-in for Google sign-in and Calendar. |
 | `npm run deploy` | Builds, migrates the deployed database and deploys. |
+| `npm run setup` | Sets up a new deployment on your Cloudflare account. `-- --dry-run` lists the steps and touches nothing. |
+| `npm run rehearse -- <address>` | Checks a deployment and prints the CPU time Cloudflare reports for each route. |
+| `npm run deploy-button -- <repository>` | Points the README's Deploy to Cloudflare button at your public copy. |
+| `npm run perf -- import` | Measures previewing and importing 750 rows of schedule history. |
 
 ## Status
 
-In progress. Built so far: the app shell, Google sign-in, the setup wizard, people and roles, and settings.
+Every phase of the first release is built: the schedule, time off, trades, hours, tasks and checklists, the shift log, announcements, the handbook, Google Calendar sync, shared store devices, and importing schedule history. Nothing has been deployed to a real account yet; [docs/handoff.md](docs/handoff.md) is the operator's list, in order.
 
 - [docs/features.md](docs/features.md) lists the first release scope.
 - [docs/architecture.md](docs/architecture.md) explains the design.
