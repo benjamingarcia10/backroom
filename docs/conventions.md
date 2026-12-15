@@ -92,7 +92,7 @@ Read this before adding to the app. Each convention names the one place to add a
 - Write a CSV value with `csvCell` from `src/worker/schedule/hoursCsv.ts`. It quotes what needs quoting and stops a value from starting a spreadsheet formula.
 - A future clock in and clock out replaces scheduled times with actual ones inside `hoursReport`. Its callers and the page need not change.
 - The client's hours query sits under the `['schedule']` key, so every schedule change refetches it. In browser tests, `e2e/support/hours.ts` has `PERIOD`, `NEXT_PERIOD`, `openHours`, `personTotal`, `showShifts` and `minutesIn`.
-- A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status or a redirect with a `Location`, because every refusal is JSON.
+- A route may answer a file, such as a CSV. `test/worker/roles.test.ts` reads every answer with `codeOf` from `test/worker/support.ts`, which accepts a body that is not JSON only with a success status, because every refusal is JSON. A route that ends at a page by design, such as the OAuth callback, is listed in that test's `REDIRECTS` and must redirect to a path of the app.
 
 ## Conflicts
 
@@ -117,7 +117,7 @@ Read this before adding to the app. Each convention names the one place to add a
 
 ## Scheduled jobs
 
-- `src/worker/cron.ts` holds the list of jobs. Each is `{ name, run(env, scheduledTime) }`, and every job runs on each five-minute tick. Add one entry to schedule a job.
+- `src/worker/cron.ts` holds the list of jobs. Each is `{ name, everyMinutes, run(env, scheduledTime) }`. The cron ticks every minute; a job with `everyMinutes: 5` runs when the scheduled minute is a multiple of five. Add one entry to schedule a job, and keep the busiest tick's subrequest count in that file's comment under 50.
 - A job must be safe to run again for the same moment. Key what it creates by date (and template, or whatever it copies from) with a unique index, and insert with `onConflictDoNothing()`, so a rerun creates nothing.
 - A date in a job is the business's date: `todayIn(business.timeZone, scheduledTime)`. Never the UTC date of `scheduledTime`.
 - One failing job is logged and does not stop the jobs after it.
@@ -259,9 +259,9 @@ Read this before adding to the app. Each convention names the one place to add a
 
 - `src/worker/calendar/outbox.ts` owns the sync. A change that may alter someone's calendar adds an outbox statement to its own batch: `commit` in `shifts.ts` adds `queueShiftIfChanged` or `queueWeekIfChanged` after each audit record, and the people routes add `queuePersonIfChanged`. A new path that changes a shift goes through `shifts.ts` and needs nothing more. A new path that changes a person's email, name or state adds `queuePersonIfChanged` straight after its write.
 - Each statement is `INSERT ... WHERE changes() > 0`, so it reads the statement just before it. Keep it straight after the write or its audit record, and do not put a statement that relies on `changes()` straight after it. Whether the week is published is read inside the statement, never from a value read before the batch.
-- A row is one person or shift, `(kind, subject_id)`, and says only "look again". Another change bumps `generation`. `drainOutbox(env, { now, calls })` makes Google match the schedule as it is when it runs, so a row sent twice or by two runs ends the same. It is the cron job `send calendar changes to Google`, with at most `RUN_CALLS` (40) Google calls a run. Nothing sends from a request, which keeps every save inside the free plan's CPU.
+- A row is one person or shift, `(kind, subject_id)`, and says only "look again". Another change bumps `generation`. `drainOutbox(env, { now, calls })` makes Google match the schedule as it is when it runs, so a row sent twice or by two runs ends the same. It is the cron job `send calendar changes to Google`, with at most `RUN_CALLS` (15) Google calls a tick. A tick with nothing due reads once and writes nothing. Nothing sends from a request, which keeps every save inside the free plan's CPU.
 - Nothing is queued while no account is connected. Connecting and Resync queue everyone with `queueEverything`. The module switched off pauses sending; the rows wait, one per subject at most.
-- Only a person's own row makes or deletes their calendar. A shift that finds its calendar gone queues the person and waits.
-- The event id is `eventIdFor(shiftId)`, the id's bytes in hex. `calendar_event` records where an event may exist before it is sent, so a crash leaves nothing unknown.
+- Only a person's own row makes or deletes their calendar. A shift that finds its calendar gone queues the person and waits with its own backoff, or until the calendar is made. Every failure counts an attempt and stores a reason in `last_error`; after `MAX_ATTEMPTS` the row gets `failed_at` and waits for the owner. A settings write that changes what every event shows queues the shifts it affects before the write, in the same batch (`queueBusinessChange`, `queueLocationChange`).
+- The event id is `eventIdFor(shiftId, calendarId)`, both ids' bytes in hex joined by `v`. `calendar_event` records where an event may exist before it is sent, so a crash leaves nothing unknown.
 - Tokens are sealed with `seal` and `unseal` from `src/worker/calendar/crypto.ts`. Never log one, put one in an audit record or send one to the browser.
 - In Worker tests, `useFakeGoogle()` replaces `fetch`, `connectDirectly(fake)` connects without the browser and `settle()` runs the outbox until it is empty. In browser tests, the fake runs beside the app; see `e2e/b6-calendar.spec.ts` for connecting through its consent page.

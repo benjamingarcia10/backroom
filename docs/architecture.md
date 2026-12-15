@@ -6,7 +6,7 @@ This page explains the design the build plan assumes. The plan in [plan.md](plan
 
 - One Cloudflare Worker serves a single-page app and a JSON API under `/api`. Static assets use `not_found_handling` set to `single-page-application` and `run_worker_first` for `/api/*`.
 - One D1 database holds all data. Migrations live in `migrations/` and run in the `deploy` script with `wrangler d1 migrations apply DB --remote`.
-- One Cron Trigger runs every five minutes. It sends calendar changes and creates the day's checklist runs.
+- One Cron Trigger runs every minute. Every tick sends calendar changes, so they reach Google within a minute or two. Every fifth minute, by the scheduled time, it also creates the day's checklist runs, ends lapsed trades and deletes expired sessions.
 - TypeScript throughout. The API uses Hono and validates every request body with Zod at the route. The client is React with Vite. Drizzle maps the tables.
 - Tests use Vitest with the Workers pool, so they run against a real local D1. Browser checks use Playwright.
 
@@ -58,9 +58,10 @@ State machines live in one module each. A route asks the module for a transition
 - The refresh token, and the cached access token, are sealed with AES-GCM under a key derived from the `TOKEN_KEY` secret with HKDF and a label of their own, with a fresh nonce for every write.
 - The app creates one calendar per person and shares it with the person's email as a reader.
 - Every shift change writes a `sync_outbox` row in the same batch, only when the change took effect and only while an account is connected. Publishing a week queues its shifts with one statement. A cron step makes Google match the schedule for each queued person or shift.
-- The Google event id is derived from the shift id, so a retried insert cannot create a second event.
-- A failed call stays in the outbox with a retry time. The cron trigger sends it again. A rate limit stops the run; a refused token asks the owner to reconnect and keeps every row.
-- One invocation makes at most 40 Google calls and three D1 round trips. The free plan allows 50 subrequests per invocation.
+- The Google event id is derived from the shift id and the calendar id, so a retried insert cannot create a second event and a shift moved to another calendar never reuses an id.
+- A failed call stays in the outbox with a retry time and its reason. The cron trigger sends it again. After ten attempts the row stops and the settings page shows why; a new change, a reconnect or Resync starts it again. A shift whose person has no calendar yet waits on that calendar instead of being claimed every tick. A rate limit stops the run; a refused token asks the owner to reconnect and keeps every row.
+- One tick makes at most 15 Google calls and four D1 round trips for the calendar, and one D1 read when nothing is due. With the other jobs on a fifth minute the busiest tick uses 25 of the 50 subrequests the free plan allows.
+- A business name or time zone change, and a location name or address change, queue the affected published shifts from today on in the same batch as the settings write.
 - Sync is one-way. The calendars are read-only for staff.
 
 **Google Cloud setup per business.** Each business creates its own OAuth client, as [google-setup.md](google-setup.md) describes. The app must be set to "In production" in the Google consent screen settings. In "Testing" status Google expires the refresh token after seven days. An unverified app shows a warning screen once at connect time, which the owner clicks through. Google caps unverified apps at 100 users, which is far above a small business.

@@ -5,7 +5,7 @@ This page is for the owner of the business. It takes about fifteen minutes, once
 Google needs to know about your Backroom for two things:
 
 - **Sign-in.** Everyone signs in to Backroom with their Google account.
-- **Google Calendar.** If you switch on Google Calendar sync, each person gets a calendar with their shifts in it, which they can see on their phone. They cannot change it. Changes you make to the schedule reach their calendar within five minutes.
+- **Google Calendar.** If you switch on Google Calendar sync, each person gets a calendar with their shifts in it, which they can see on their phone. They cannot change it. Changes you make to the schedule usually reach their calendar within a minute or two.
 
 Both use the same Google project, made once below.
 
@@ -81,11 +81,16 @@ Each person can then open Google Calendar on their phone or computer and find a 
 ## What the states on the card mean
 
 - **Linked.** The person's calendar is made, shared with them and up to date.
-- **Waiting.** Changes are on their way. Backroom sends them every five minutes. Nothing to do.
-- **Needs attention: Google would not share with this address.** The person's email is probably not a Google account. Ask them for a Google address. In People, remove them and invite them again with that address. Their new invitation gets a new calendar.
+- **Waiting.** Changes are on their way. Backroom sends up to 15 changes every minute, and tries again by itself when Google has a hiccup. Nothing to do.
+- **Needs attention: Google would not share with this address.** The person's email is probably not a Google account. Ask them for a Google address. In People, remove them and invite them again with that address. Removing someone deletes their calendar, so their events leave Google. Their shifts stay in the schedule under their old, removed name. The new invitation is a new person with a new calendar and no shifts yet: in the schedule, move their upcoming shifts to the new person, and each published one then appears in the new calendar.
+- **Needs attention, with another reason.** Backroom tried a change about ten times over about four hours, and Google refused it each time. The line under the person's name says what to do. Most often it is **Resync every calendar**, which tries every stopped change again. A line above the list counts the stopped changes, including any for people who have left.
 - **Google stopped accepting the app's access.** The permission was taken back, or the app was left in Testing for more than seven days. Check step 4, then press **Reconnect Google account**. No change is lost: everything made in the meantime is sent once you reconnect.
 
-**Resync every calendar** rebuilds every calendar from the schedule. Use it if someone deleted their calendar, or after you rename the business.
+**Resync every calendar** rebuilds every calendar from the schedule and tries every stopped change again. Use it if someone deleted their calendar. Renaming the business, changing its time zone, or renaming a location or changing its address needs no Resync: Backroom resends the upcoming shifts by itself. Events of shifts that are already over keep the old details.
+
+## If you change TOKEN_KEY
+
+Backroom stores the Google permission encrypted with the `TOKEN_KEY` secret. If you change that secret, Backroom can no longer read the stored permission, and the card asks you to reconnect. Nothing is lost: changes made in the meantime wait, no shift is deleted, and once you press **Reconnect Google account** and connect the same account, Backroom checks every person's calendar and every published shift from the last four weeks and resends what is needed.
 
 ## How to disconnect
 
