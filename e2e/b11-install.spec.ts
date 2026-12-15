@@ -96,7 +96,8 @@ test.describe('installing to a home screen', () => {
     const bottom = 34
     await page.addStyleTag({ content: `:root { --safe-top: ${top}px; --safe-bottom: ${bottom}px; }` })
     const height = page.viewportSize()?.height ?? 0
-    const controls = page.locator('header button, header a, nav a, nav button').filter({ visible: true })
+    // The app's own chrome: a card's header inside the page scrolls, and may sit below the fold.
+    const controls = page.locator(':is(header, nav):not(main *) :is(a, button)').filter({ visible: true })
     const count = await controls.count()
     expect(count).toBeGreaterThan(3)
     for (let index = 0; index < count; index++) {
