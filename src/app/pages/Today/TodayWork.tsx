@@ -25,7 +25,7 @@ function tasksFor(day: DayResponse, personId: string): TaskView[] {
  * siblings of the other cards, and render nothing while the tasks module is off.
  */
 export function TodayWork() {
-  const { business, viewer } = useSession()
+  const { business, viewer, device } = useSession()
   const enabled = business.modules.includes('tasks')
   const day = useToday(enabled)
   const toast = useToast()
@@ -56,7 +56,8 @@ export function TodayWork() {
   const manager = roleAtLeast(viewer.role, 'manager')
   const several = data.locations.filter((place) => place.runs.length > 0 || place.tasks.length > 0).length > 1
   const runs = data.locations.flatMap((place) => place.runs.map((run) => ({ run, place })))
-  const tasks = manager ? data.locations.flatMap((place) => place.tasks) : tasksFor(data, viewer.personId)
+  // A shared device serves everyone at its location, so it shows every task there.
+  const tasks = manager || device ? data.locations.flatMap((place) => place.tasks) : tasksFor(data, viewer.personId)
   const canWork = (task: TaskView) => data.locations.find((place) => place.id === task.locationId)?.canWork ?? false
   const placeName = (task: TaskView) => (several ? data.locations.find((place) => place.id === task.locationId)?.name : undefined)
   const readOnly = !manager && runs.length > 0 && data.locations.every((place) => !place.canWork)

@@ -46,6 +46,9 @@ export const person = sqliteTable('person', {
   role: text('role').$type<Role>().notNull(),
   state: text('state').$type<PersonState>().notNull().default('invited'),
   pinHash: text('pin_hash'),
+  pinSalt: text('pin_salt'),
+  pinFailures: integer('pin_failures').notNull().default(0),
+  pinLockedUntil: text('pin_locked_until'),
   createdAt: text('created_at').notNull().default(utcNow),
   updatedAt: text('updated_at').notNull().default(utcNow),
 })
@@ -76,6 +79,7 @@ export const auditEvent = sqliteTable(
     entity: text('entity').notNull(),
     entityId: text('entity_id'),
     detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>(),
+    deviceId: text('device_id').references(() => device.id, { onDelete: 'set null' }),
   },
   (table) => [
     index('audit_event_entity_idx').on(table.entity, table.entityId),
@@ -393,3 +397,21 @@ export const logEntry = sqliteTable(
     index('log_entry_date_idx').on(table.date),
   ],
 )
+
+export const device = sqliteTable('device', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  locationId: text('location_id')
+    .notNull()
+    .references(() => location.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').unique(),
+  enrolledBy: text('enrolled_by').references(() => person.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull().default(utcNow),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  actingPersonId: text('acting_person_id').references(() => person.id, { onDelete: 'set null' }),
+  actingUntil: text('acting_until'),
+  pinFailures: integer('pin_failures').notNull().default(0),
+  pinWindowEnds: text('pin_window_ends'),
+  pinLockedUntil: text('pin_locked_until'),
+})

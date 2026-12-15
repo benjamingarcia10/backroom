@@ -34,6 +34,8 @@ export interface BootstrapResponse {
   viewer: Viewer | null
   /** Null when nobody is signed in or setup has not run. */
   business: BusinessSummary | null
+  /** Set when this browser is a shared store device. `viewer` is then null. */
+  device: DeviceSummary | null
 }
 
 export interface OpeningHours {
@@ -600,4 +602,52 @@ export interface LogTrendResponse {
   to: IsoDate
   /** Only the days that have an entry, in date order. */
   points: LogTrendPoint[]
+}
+
+/** A shared store device, as the device itself sees it. */
+export interface DeviceSummary {
+  name: string
+  locationId: string
+  locationName: string
+  /** Whoever entered their PIN last, while that entry lasts. */
+  acting: ActingPerson | null
+}
+
+export interface ActingPerson {
+  personId: string
+  displayName: string
+  /** When the PIN entry runs out unless something is done first. */
+  until: string
+}
+
+/** Someone who may enter a PIN on a device: their name and nothing more. */
+export interface DevicePerson {
+  personId: string
+  displayName: string
+}
+
+export interface DevicePeopleResponse {
+  people: DevicePerson[]
+}
+
+export interface UnlockResponse {
+  acting: ActingPerson
+}
+
+/** A shared device as a manager sees it in the list. */
+export interface DeviceView {
+  id: string
+  name: string
+  locationId: string
+  locationName: string
+  enrolledBy: string | null
+  createdAt: string
+}
+
+export interface DevicesResponse {
+  devices: DeviceView[]
+}
+
+export interface PinStatusResponse {
+  set: boolean
 }

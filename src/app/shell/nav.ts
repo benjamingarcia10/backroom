@@ -9,6 +9,7 @@ import {
   NotebookPen,
   Settings,
   Sun,
+  Tablet,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -134,6 +135,15 @@ export const NAV: readonly NavEntry[] = [
     minRole: 'manager',
     module: 'shift_log',
     load: () => import('../pages/Log/LogPage.tsx'),
+  },
+  {
+    id: 'devices',
+    label: 'Devices',
+    icon: Tablet,
+    path: '/devices',
+    minRole: 'manager',
+    module: 'shared_devices',
+    load: () => import('../pages/Settings/Devices.tsx'),
   },
 ]
 

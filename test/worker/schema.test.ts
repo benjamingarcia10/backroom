@@ -46,6 +46,7 @@ describe('migrations', () => {
         'trade',
         'log_field',
         'log_entry',
+        'device',
       ]),
     )
   })

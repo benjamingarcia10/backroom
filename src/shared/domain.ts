@@ -174,3 +174,25 @@ export function workingDate(role: Role, shiftsDayBefore: readonly ShiftClock[], 
 export function canEditLogOf(actor: { personId: string; role: Role }, personId: string): boolean {
   return actor.personId === personId || roleAtLeast(actor.role, 'manager')
 }
+
+/** Wrong PINs in a row before a person's PIN stops working on every shared device for a while. */
+export const PIN_MAX_FAILURES = 5
+/**
+ * Wrong PINs on one shared device, whoever they were for, within
+ * DEVICE_PIN_WINDOW_MINUTES of the first, before it stops taking PINs for a
+ * while. A right PIN does not clear them.
+ */
+export const DEVICE_PIN_MAX_FAILURES = 10
+export const DEVICE_PIN_WINDOW_MINUTES = 15
+export const PIN_LOCK_MINUTES = 15
+/** Times a person may set their PIN in any hour. */
+export const PIN_SETS_PER_HOUR = 5
+/** A PIN entry on a shared device lasts this long after the last thing done with it. */
+export const PIN_IDLE_SECONDS = 60
+
+/** A PIN of one repeated digit, or digits that step up or down by one, such as 1234 or 9876. */
+export function isGuessablePin(pin: string): boolean {
+  const digits = [...pin].map(Number)
+  const steps = digits.slice(1).map((digit, index) => digit - (digits[index] as number))
+  return steps.every((step) => step === 0) || steps.every((step) => step === 1) || steps.every((step) => step === -1)
+}

@@ -13,6 +13,8 @@ const PROBLEMS: Record<string, string> = {
   google: 'Google could not confirm your account. Try again in a moment.',
   not_owner: 'This app has not been set up yet. Only the owner named when it was deployed can set it up.',
   not_invited: 'That Google account is not on the team. Ask a manager to invite that email address, then sign in again.',
+  shared_device:
+    'This browser is the shop’s shared device, so nobody signs in on it. To sign in here, a manager first removes it under Devices on their own phone or computer.',
 }
 
 export default function SignInPage() {

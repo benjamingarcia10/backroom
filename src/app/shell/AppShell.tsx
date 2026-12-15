@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
 import { ROLE_LABELS } from '../../shared/domain.ts'
 import { cx } from '../lib/cx.ts'
 import { AccountSheet } from './AccountSheet.tsx'
+import { DeviceBar } from './DeviceBar.tsx'
 import { isCurrent, MORE_PATH, type NavEntry } from './nav.ts'
 import { useNavBadges, useShell, type Shell } from './useShell.ts'
 import styles from './AppShell.module.css'
@@ -44,7 +45,7 @@ export function AppShell() {
           </span>
           <span className={styles.accountText}>
             <span className={styles.accountName}>{shell.viewer.displayName}</span>
-            <span className={styles.accountRole}>{ROLE_LABELS[shell.viewer.role]}</span>
+            <span className={styles.accountRole}>{shell.device ? shell.device.locationName : ROLE_LABELS[shell.viewer.role]}</span>
           </span>
         </button>
       </aside>
@@ -67,6 +68,7 @@ export function AppShell() {
 
       <main id="main" className={styles.main} tabIndex={-1}>
         <div className={styles.content}>
+          {shell.device && <DeviceBar device={shell.device} />}
           <Outlet />
         </div>
       </main>
@@ -98,7 +100,7 @@ export function AppShell() {
         </ul>
       </nav>
 
-      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} viewer={shell.viewer} />
+      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} viewer={shell.viewer} device={shell.device} />
     </div>
   )
 }

@@ -40,3 +40,5 @@ export const FRESH_CLONE_PORT = 4337 + offset
 export const DEV_PORT = 5173 + offset
 /** The Worker inspector that the Cloudflare Vite plugin opens. Its own default is 9229. */
 export const INSPECTOR_PORT = 9229 + offset
+/** The app the PIN perf probe serves. */
+export const PERF_PIN_PORT = 4335 + offset

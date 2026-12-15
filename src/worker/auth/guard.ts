@@ -4,7 +4,9 @@ import type { Viewer } from '../../shared/api.ts'
 import { roleAtLeast, type Role } from '../../shared/domain.ts'
 import type { ModuleId } from '../../shared/modules.ts'
 import { refuse, type AppEnv, type BusinessRow } from '../app.ts'
-import { readSession } from './session.ts'
+import { database } from '../db/client.ts'
+import { DEVICE_ROLE, keepActing, type DeviceSession } from './device.ts'
+import { readSession, type Principal } from './session.ts'
 
 /**
  * Who may call a route. Every route declares one with `allow(...)` as its
@@ -15,6 +17,10 @@ import { readSession } from './session.ts'
  * `guard` reads the declaration before the route runs, and
  * `test/worker/roles.test.ts` reads the same declarations to try every route
  * as every role. A route with no declaration is refused.
+ *
+ * A shared store device is refused every route that does not name it with
+ * `device`, whoever has entered a PIN on it. `test/worker/device.test.ts`
+ * tries every route as a device.
  */
 export type Access =
   /** Anyone, signed in or not, before or after setup. The route gets no viewer. */
@@ -26,7 +32,17 @@ export type Access =
       module?: ModuleId
       /** Set on the few routes that must work before the setup wizard has run. */
       beforeSetup?: true
+      /**
+       * A shared device may call the route too: `read` as it is, `act` only
+       * while a person's PIN entry lasts, which the call then extends. The
+       * route reads `c.var.principal`, because a device has no viewer.
+       */
+      device?: DeviceUse
     }
+  /** Only a shared device may call the route, such as to take a PIN. */
+  | { deviceOnly: true; module: 'shared_devices' }
+
+export type DeviceUse = 'read' | 'act'
 
 type Handler = MiddlewareHandler<AppEnv>
 
@@ -35,14 +51,18 @@ const declarations = new WeakMap<object, Access>()
 /** What the guard has put on the context by the time a route with this access runs. */
 type Granted<A extends Access> = A extends { public: true }
   ? AppEnv
-  : A extends { beforeSetup: true }
-    ? AppEnv & { Variables: { viewer: Viewer; business: BusinessRow | null } }
-    : AppEnv & { Variables: { viewer: Viewer; business: BusinessRow } }
+  : A extends { deviceOnly: true }
+    ? AppEnv & { Variables: { principal: Principal; device: DeviceSession; business: BusinessRow } }
+    : A extends { device: DeviceUse }
+      ? AppEnv & { Variables: { principal: Principal; business: BusinessRow } }
+      : A extends { beforeSetup: true }
+        ? AppEnv & { Variables: { principal: Principal; viewer: Viewer; business: BusinessRow | null } }
+        : AppEnv & { Variables: { principal: Principal; viewer: Viewer; business: BusinessRow } }
 
 export function allow<const A extends Access>(access: A): MiddlewareHandler<Granted<A>> {
   // Fails closed if a router is ever mounted without the guard in front of it.
   const declared: Handler = (c, next) => {
-    if (!('public' in access) && !c.get('viewer')) throw new Error('A guarded route ran without the guard')
+    if (!('public' in access) && !c.get('principal')) throw new Error('A guarded route ran without the guard')
     return next()
   }
   declarations.set(declared, access)
@@ -60,7 +80,7 @@ export interface Refusal {
  * the refusal, or null to let the request through.
  */
 export function requireRole(
-  access: Exclude<Access, { public: true }>,
+  access: Exclude<Access, { public: true } | { deviceOnly: true }>,
   viewer: Viewer | null,
   business: Pick<BusinessRow, 'modules'> | null,
 ): Refusal | null {
@@ -73,6 +93,39 @@ export function requireRole(
   }
   if (!roleAtLeast(viewer.role, access.role)) {
     return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
+  }
+  return null
+}
+
+type Guarded = Exclude<Access, { public: true }>
+
+/** A person's own session on a route: the role rules, and no route meant for a shared device. */
+function personRefusal(access: Guarded, viewer: Viewer | null, business: BusinessRow | null): Refusal | null {
+  if (!('deviceOnly' in access)) return requireRole(access, viewer, business)
+  return (
+    requireRole({ role: 'staff', module: access.module }, viewer, business) ?? {
+      status: 403,
+      code: 'device_only',
+      message: 'This works only on a shared store device.',
+    }
+  )
+}
+
+/**
+ * The one place that decides what a shared device may do. A route that does
+ * not name devices is refused before anything else is said about it.
+ */
+export function deviceRefusal(access: Guarded, device: DeviceSession, business: Pick<BusinessRow, 'modules'>): Refusal | null {
+  if ('deviceOnly' in access) return null
+  if (!access.device) {
+    return { status: 403, code: 'device_forbidden', message: 'A shared device cannot open this. Use your own phone or computer.' }
+  }
+  if (access.module && !business.modules.includes(access.module)) {
+    return { status: 404, code: 'module_off', message: 'This part of the app is switched off.' }
+  }
+  if (!roleAtLeast(DEVICE_ROLE, access.role)) return { status: 403, code: 'forbidden', message: 'Your role does not allow this.' }
+  if (access.device === 'act' && !device.acting) {
+    return { status: 403, code: 'pin_required', message: 'Enter your PIN to do this.' }
   }
   return null
 }
@@ -113,11 +166,23 @@ export const guard: Handler = async (c, next) => {
   }
   if ('public' in access) return next()
 
-  const { viewer, business } = await readSession(c)
-  const refusal = requireRole(access, viewer, business)
-  if (refusal || !viewer) return refuse(c, refusal?.status ?? 401, refusal?.code ?? 'signed_out', refusal?.message ?? '')
-  c.set('viewer', viewer)
+  const { principal, business } = await readSession(c)
+  const refusal =
+    principal?.kind === 'device' && business
+      ? deviceRefusal(access, principal.device, business)
+      : personRefusal(access, principal?.kind === 'person' ? principal.viewer : null, business)
+  if (refusal || !principal) return refuse(c, refusal?.status ?? 401, refusal?.code ?? 'signed_out', refusal?.message ?? '')
+
+  c.set('principal', principal)
   c.set('business', business)
+  if (principal.kind === 'person') {
+    c.set('viewer', principal.viewer)
+  } else {
+    if ('device' in access && access.device === 'act') {
+      principal.device.actingUntil = await keepActing(database(c.env), principal.device)
+    }
+    c.set('device', principal.device)
+  }
   return next()
 }
 

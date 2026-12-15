@@ -10,6 +10,8 @@ export interface WorkplaceQuery {
   includeArchived?: boolean
   /** Leaves out special days before this date. */
   specialDaysFrom?: IsoDate
+  /** Only this location, for a shared device that belongs to it. */
+  onlyAt?: string
 }
 
 export async function loadWorkplace(db: Database, query: WorkplaceQuery = {}): Promise<WorkplaceResponse> {
@@ -28,8 +30,9 @@ export async function loadWorkplace(db: Database, query: WorkplaceQuery = {}): P
       .orderBy(asc(specialDay.date)),
   ])
 
-  const listed = new Set(locations.map((row) => row.id))
-  const summaries: LocationSummary[] = locations.map((row) => ({
+  const shown = query.onlyAt ? locations.filter((row) => row.id === query.onlyAt) : locations
+  const listed = new Set(shown.map((row) => row.id))
+  const summaries: LocationSummary[] = shown.map((row) => ({
     id: row.id,
     name: row.name,
     address: row.address,

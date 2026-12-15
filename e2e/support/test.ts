@@ -79,6 +79,7 @@ export const SECTIONS = [
   'People',
   'Settings',
   'Shift log',
+  'Devices',
 ] as const
 
 export const DEMO_BUSINESS = 'Maple & Finch'

@@ -12,20 +12,24 @@ import { actingPerson } from '../auth/acting.ts'
 import { allow } from '../auth/guard.ts'
 import { database } from '../db/client.ts'
 import { addTemplate, loadTemplates, removeTemplate, tickItem, updateTemplate } from '../tasks/checklist.ts'
-import { loadDay, loadToday } from '../tasks/day.ts'
+import { loadDay, loadDeviceToday, loadToday } from '../tasks/day.ts'
 import type { Refusal } from '../tasks/outcome.ts'
 import { addRecurring, addTask, loadRecurring, removeRecurring, removeTask, setTaskDone } from '../tasks/recurring.ts'
 import { body } from '../validate.ts'
 
-const staff = allow({ role: 'staff', module: 'tasks' })
 const manager = allow({ role: 'manager', module: 'tasks' })
 const owner = allow({ role: 'owner', module: 'tasks' })
+const onDevice = allow({ role: 'staff', module: 'tasks', device: 'read' })
+const actsOnDevice = allow({ role: 'staff', module: 'tasks', device: 'act' })
 
 const refusal = (c: Context, { status, code, message, fields }: Refusal) => refuse(c, status, code, message, fields)
 
 export const tasks = router()
-  .get('/today', staff, async (c) => {
-    return c.json(await loadToday(database(c.env), c.var.viewer, c.var.business.timeZone))
+  .get('/today', onDevice, async (c) => {
+    const { principal } = c.var
+    const db = database(c.env)
+    const { timeZone } = c.var.business
+    return c.json(principal.kind === 'device' ? await loadDeviceToday(db, principal.device, timeZone) : await loadToday(db, principal.viewer, timeZone))
   })
   .get('/day', manager, async (c) => {
     const date = c.req.query('date')
@@ -34,7 +38,7 @@ export const tasks = router()
     return c.json(await loadDay(database(c.env), { date, viewer: c.var.viewer, timeZone, prepare: date === todayIn(timeZone) }))
   })
 
-  .put('/checklist-items/:id', staff, body(doneSchema), async (c) => {
+  .put('/checklist-items/:id', actsOnDevice, body(doneSchema), async (c) => {
     const clock = { now: new Date(), timeZone: c.var.business.timeZone }
     const outcome = await tickItem(database(c.env), actingPerson(c), clock, c.req.param('id'), c.req.valid('json').done)
     if (!outcome.ok) return refusal(c, outcome.refusal)
@@ -78,7 +82,7 @@ export const tasks = router()
     const response: TaskSaved = { task: outcome.value }
     return c.json(response, 201)
   })
-  .put('/:id', staff, body(doneSchema), async (c) => {
+  .put('/:id', actsOnDevice, body(doneSchema), async (c) => {
     const clock = { now: new Date(), timeZone: c.var.business.timeZone }
     const outcome = await setTaskDone(database(c.env), actingPerson(c), clock, c.req.param('id'), c.req.valid('json').done)
     if (!outcome.ok) return refusal(c, outcome.refusal)

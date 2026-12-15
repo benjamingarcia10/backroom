@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm'
-import type { Viewer } from '../shared/api.ts'
+import { sql, type SQL } from 'drizzle-orm'
+import type { Actor } from './auth/acting.ts'
 import type { Database } from './db/client.ts'
 import { auditEvent } from './db/schema.ts'
 
@@ -18,9 +18,13 @@ export interface AuditEntry {
  * `db.batch([...])` as the change itself, so the record exists exactly when
  * the change does.
  */
-export function audit(db: Database, actor: Pick<Viewer, 'personId'> | null, entry: AuditEntry) {
+/** Who did it, and the shared device it was done on. A device alone, with no person, is something tried there by nobody known. */
+type AuditActor = { personId: Actor['personId'] | null; device?: Pick<NonNullable<Actor['device']>, 'id'> } | null
+
+export function audit(db: Database, actor: AuditActor, entry: AuditEntry) {
   return db.insert(auditEvent).values({
     actorPersonId: actor?.personId ?? null,
+    deviceId: actor?.device?.id ?? null,
     action: entry.action,
     entity: entry.entity,
     entityId: entry.entityId ?? null,
@@ -34,10 +38,15 @@ export function audit(db: Database, actor: Pick<Viewer, 'personId'> | null, entr
  * the version it expects, so a refused stale save leaves no trace of a change
  * that never happened.
  */
-export function auditIfChanged(db: Database, actor: Pick<Viewer, 'personId'> | null, entry: AuditEntry) {
+export function auditIfChanged(db: Database, actor: AuditActor, entry: AuditEntry) {
+  return auditWhen(db, actor, entry, sql`changes() > 0`)
+}
+
+/** The same record, written only when `condition` holds as the batch reaches it. */
+export function auditWhen(db: Database, actor: AuditActor, entry: AuditEntry, condition: SQL) {
   // The columns of audit_event in table order. A null id takes the next number.
   return db.insert(auditEvent).select(sql`
     SELECT NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ${actor?.personId ?? null}, ${entry.action}, ${entry.entity},
-      ${entry.entityId ?? null}, ${entry.detail ? JSON.stringify(entry.detail) : null}
-    WHERE changes() > 0`)
+      ${entry.entityId ?? null}, ${entry.detail ? JSON.stringify(entry.detail) : null}, ${actor?.device?.id ?? null}
+    WHERE ${condition}`)
 }
