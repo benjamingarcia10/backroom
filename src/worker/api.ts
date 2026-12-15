@@ -8,6 +8,7 @@ import { bootstrap } from './routes/bootstrap.ts'
 import { handbook } from './routes/handbook.ts'
 import { health } from './routes/health.ts'
 import { hours } from './routes/hours.ts'
+import { importer } from './routes/import.ts'
 import { log } from './routes/log.ts'
 import { people } from './routes/people.ts'
 import { schedule } from './routes/schedule.ts'
@@ -49,6 +50,7 @@ export const api = router()
   .route('/pin', pin)
   .route('/manifest', manifest)
   .route('/calendar', calendar)
+  .route('/import', importer)
 
 api.notFound((c) => refuse(c, 404, 'not_found', `No route for ${c.req.method} ${c.req.path}`))
 

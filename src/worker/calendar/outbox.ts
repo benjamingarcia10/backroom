@@ -94,6 +94,21 @@ export function queueWeekIfChanged(db: Database, weekId: string): Statement {
   return enqueue(db, sql`SELECT 'shift' AS kind, id FROM shift WHERE week_id = ${weekId} AND changes() > 0 AND ${connected}`)
 }
 
+/**
+ * Queues the imported shifts dated `from` or later in a published week. An
+ * import of past history therefore queues nothing: only an upcoming shift ever
+ * reaches a calendar. The ids are fresh, so a shift the import found already
+ * there is not among them.
+ */
+export function queueImportedShifts(db: Database, shiftIds: readonly string[], from: IsoDate): Statement {
+  return enqueue(
+    db,
+    sql`SELECT 'shift' AS kind, shift.id AS id FROM shift JOIN schedule_week ON schedule_week.id = shift.week_id
+      WHERE shift.id IN (SELECT value FROM json_each(${JSON.stringify(shiftIds)}))
+        AND shift.date >= ${from} AND schedule_week.state = 'published' AND ${connected}`,
+  )
+}
+
 /** Queues a person's calendar after the statement before it changed their row. */
 export function queuePersonIfChanged(db: Database, personId: string): Statement {
   return enqueue(db, sql`SELECT 'person' AS kind, ${personId} AS id WHERE changes() > 0 AND ${connected}`)

@@ -439,3 +439,6 @@ export const calendarCallbackSchema = z.object({
   state: z.string().optional(),
   error: z.string().optional(),
 })
+
+/** One part of an imported schedule file. The format and its reading live in `importFormat.ts`, which the page shares. */
+export { importChunkSchema, type ImportChunkInput } from './importFormat.ts'

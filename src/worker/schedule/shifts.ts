@@ -13,7 +13,7 @@ import { isClosure, overlapWindow, specialDayFor, type ShiftTimes } from '../../
 import type { ShiftInput, ShiftUpdateInput, WeekRefInput } from '../../shared/schemas.ts'
 import { addDays, daysBetween, formatDate, weekStartOf, type IsoDate } from '../../shared/time.ts'
 import { audit, auditIfChanged, type AuditEntry } from '../audit.ts'
-import { queueShiftIfChanged, queueWeekIfChanged } from '../calendar/outbox.ts'
+import { queueImportedShifts, queueShiftIfChanged, queueWeekIfChanged } from '../calendar/outbox.ts'
 import type { Database } from '../db/client.ts'
 import { location, person, scheduleWeek, shift, specialDay, task } from '../db/schema.ts'
 import { conflictReason, findConflicts, type Conflict, type ConflictKind } from './conflicts.ts'
@@ -47,6 +47,7 @@ export type ScheduleChange =
   | { kind: 'shift_removed'; week: WeekRef; published: boolean; before: ShiftRow }
   | { kind: 'week_published'; week: WeekRef }
   | { kind: 'week_copied'; week: WeekRef; from: IsoDate; copied: number; skipped: number; flagged: number }
+  | { kind: 'shifts_imported'; ids: string[]; today: IsoDate; rows: number; flagged: number; overrode: ConflictKind[]; weeksPublished: number; first: IsoDate; last: IsoDate }
 
 interface Write {
   /** The statements that make the change. The last one decides whether a conditional change happened. */
@@ -96,6 +97,19 @@ function auditEntry(change: ScheduleChange): AuditEntry {
         entityId: change.week.weekId,
         detail: { from: change.from, copied: change.copied, skipped: change.skipped, flagged: change.flagged },
       }
+    case 'shifts_imported':
+      return {
+        action: 'schedule.imported',
+        entity: 'shift',
+        detail: {
+          rows: change.rows,
+          first: change.first,
+          last: change.last,
+          flagged: change.flagged,
+          weeksPublished: change.weeksPublished,
+          ...overridden(change.overrode),
+        },
+      }
   }
 }
 
@@ -116,6 +130,8 @@ function calendarRow(db: Database, change: ScheduleChange): Statement[] {
       return [queueWeekIfChanged(db, change.week.weekId)]
     case 'week_copied':
       return []
+    case 'shifts_imported':
+      return [queueImportedShifts(db, change.ids, change.today)]
   }
 }
 
@@ -527,4 +543,83 @@ export async function copyWeek(db: Database, actor: Actor, business: WeekSetting
   if (inserted?.length) return done(result)
   const now = await db.select({ state: scheduleWeek.state }).from(scheduleWeek).where(eq(scheduleWeek.id, week.weekId)).get()
   return now?.state === 'published' ? ALREADY_PUBLISHED : NOT_EMPTY
+}
+
+/** One shift an import adds, with the week it belongs to. */
+export interface ImportedShift {
+  id: string
+  weekId: string
+  personId: string
+  date: IsoDate
+  starts: number
+  ends: number
+  note: string | null
+}
+
+/** A week an import needs that has no row yet. A week that is over is made published, so its hours count; any other starts as a draft. */
+export interface ImportedWeek {
+  id: string
+  locationId: string
+  weekStart: IsoDate
+  over: boolean
+}
+
+export interface ImportWrite {
+  shifts: ImportedShift[]
+  weeks: ImportedWeek[]
+  /** The business's today. Only shifts from today on, in a published week, are queued for calendars. */
+  today: IsoDate
+  flagged: number
+  overrode: ConflictKind[]
+}
+
+const field = (name: string) => sql.raw(`json_extract(value, '$.${name}')`)
+
+/**
+ * Adds imported shifts in one batch with one audit record. A shift is keyed
+ * by person, date and start: the insert skips any row whose key is already
+ * stored, so importing a file twice, or retrying part of one, adds nothing.
+ * Weeks are made first and never change state if they already exist. Each
+ * statement binds one JSON value, whatever the number of rows.
+ */
+export async function importShifts(db: Database, actor: Actor, write: ImportWrite): Promise<string[]> {
+  if (write.shifts.length === 0) return []
+  const stamp = new Date().toISOString()
+  const weeks = write.weeks.map((week) => {
+    const state = week.over ? (nextWeekState('draft', 'publish') ?? 'draft') : 'draft'
+    const published = state === 'published'
+    return { ...week, state, publishedAt: published ? stamp : null, publishedBy: published ? actor.personId : null }
+  })
+  const now = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+  const makeWeeks = db
+    .insert(scheduleWeek)
+    .select(
+      sql`SELECT ${field('id')}, ${field('locationId')}, ${field('weekStart')}, ${field('state')}, ${field('publishedAt')}, ${field('publishedBy')}, ${now}, ${now}
+        FROM json_each(${JSON.stringify(weeks)}) WHERE true`,
+    )
+    .onConflictDoNothing()
+  const insert = db
+    .insert(shift)
+    .select(
+      sql`SELECT rows.*, 1, ${now}, ${now} FROM (
+          SELECT ${field('id')} AS id, ${field('weekId')} AS week_id, ${field('personId')} AS person_id, ${field('date')} AS date,
+            ${field('starts')} AS starts, ${field('ends')} AS ends, ${field('note')} AS note
+          FROM json_each(${JSON.stringify(write.shifts)})) AS rows
+        WHERE NOT EXISTS (SELECT 1 FROM shift AS stored WHERE stored.person_id = rows.person_id AND stored.date = rows.date AND stored.starts = rows.starts)`,
+    )
+    .returning({ id: shift.id })
+  const dates = write.shifts.map((row) => row.date).toSorted()
+  const change: ScheduleChange = {
+    kind: 'shifts_imported',
+    ids: write.shifts.map((row) => row.id),
+    today: write.today,
+    rows: write.shifts.length,
+    flagged: write.flagged,
+    overrode: write.overrode,
+    weeksPublished: weeks.filter((week) => week.state === 'published').length,
+    first: dates[0] ?? write.today,
+    last: dates.at(-1) ?? write.today,
+  }
+  const [inserted] = await commit(db, actor, [{ statements: [insert], change, conditional: true }], weeks.length > 0 ? [makeWeeks] : [])
+  return (inserted as Array<{ id: string }> | undefined)?.map((row) => row.id) ?? []
 }
