@@ -238,7 +238,7 @@ export function readTimes(startText: string, endText: string | null, morningFrom
     return { ok: false, problem: endText === null ? `“${startText}” is not a start and end time.` : 'A start or end time is missing.' }
   }
   const [startClock, endClock] = parts.map(readClock)
-  if (!startClock || !endClock) return { ok: false, problem: `“${parts.join(' – ')}” is not a time it can read.` }
+  if (!startClock || !endClock) return { ok: false, problem: `“${endText === null ? startText.trim() : parts.join(' – ')}” is not a time it can read.` }
   let starts: Minutes
   let ends: Minutes
   if (startClock.fixed || !endClock.fixed) {
