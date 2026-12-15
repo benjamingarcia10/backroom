@@ -7,7 +7,7 @@
  * trusted.
  */
 import { sql } from 'drizzle-orm'
-import type { ImportPreviewResponse, ImportRowResult, ImportWeekState } from '../../shared/api.ts'
+import type { ImportLanding, ImportPreviewResponse, ImportRowResult, ImportWeekState } from '../../shared/api.ts'
 import { findConflicts, type ConflictKind, type ConflictShift } from '../../shared/conflicts.ts'
 import { readRow, type ImportChunkInput } from '../../shared/importFormat.ts'
 import { isClosure, overlapWindow, specialDayFor, weekIdOf } from '../../shared/schedule.ts'
@@ -25,6 +25,8 @@ export interface ImportPlan {
   /** The shifts that meet another shift, time off or availability. They are imported all the same. */
   flagged: Set<string>
   overrode: ConflictKind[]
+  /** What staff see of each planned shift, by its id. */
+  lands: Map<string, ImportLanding>
 }
 
 interface Candidate {
@@ -172,7 +174,10 @@ export async function planImport(db: Database, business: { weekStart: number }, 
   }
 
   const calendarConnected = accounts.length > 0
+  const lands = new Map<string, ImportLanding>()
   for (const row of creating) {
+    const where: ImportLanding = row.week === 'draft' ? 'draft' : row.date >= today ? 'visible' : 'history'
+    lands.set(row.id, where)
     results.set(row.line, {
       line: row.line,
       status: 'create',
@@ -182,7 +187,7 @@ export async function planImport(db: Database, business: { weekStart: number }, 
       starts: row.starts,
       ends: row.ends,
       week: row.week,
-      lands: row.week === 'draft' ? 'draft' : row.date >= today ? 'visible' : 'history',
+      lands: where,
       conflicts: [...(kindsOf.get(row.id) ?? [])],
       toCalendar: calendarConnected && row.week === 'published' && row.date >= today,
     })
@@ -198,5 +203,6 @@ export async function planImport(db: Database, business: { weekStart: number }, 
     weeks: [...newWeeks.values()],
     flagged: new Set(kindsOf.keys()),
     overrode: [...new Set(conflicts.map((conflict) => conflict.kind))],
+    lands,
   })
 }

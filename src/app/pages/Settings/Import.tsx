@@ -175,7 +175,7 @@ export default function ImportPage() {
 
   async function importAll() {
     if (!file) return
-    const total: ImportCommitResponse = { created: 0, existing: 0, flagged: 0, notImported: 0 }
+    const total: ImportCommitResponse = { created: 0, existing: 0, flagged: 0, notImported: 0, lands: { visible: 0, draft: 0, history: 0 } }
     setRun({ state: 'running', verb: 'Importing', done: 0, total: file.rows.length })
     try {
       let done = 0
@@ -185,6 +185,7 @@ export default function ImportPage() {
         total.existing += answer.existing
         total.flagged += answer.flagged
         total.notImported += answer.notImported
+        for (const where of LANDINGS) total.lands[where] += answer.lands[where]
         done += part.length
         setRun({ state: 'running', verb: 'Importing', done, total: file.rows.length })
       }
@@ -391,6 +392,17 @@ export default function ImportPage() {
               <Count term="Not imported">{result.notImported}</Count>
             </dl>
             <p className={styles.note}>The schedule marks each flagged shift. Importing the same file again adds nothing.</p>
+            {preview && LANDINGS.some((where) => result.lands[where] !== landingCounts(preview.rows)[where]) && (
+              <>
+                <h3 className={styles.subheading}>Who sees them changed since the check</h3>
+                <p className={styles.note}>A week was published or changed while you were checking, so the shifts did not all land where the check said.</p>
+                <dl className={styles.counts}>
+                  <Count term="Staff saw at once">{result.lands.visible}</Count>
+                  <Count term="Went into draft weeks">{result.lands.draft}</Count>
+                  <Count term="Past shifts added as history">{result.lands.history}</Count>
+                </dl>
+              </>
+            )}
             <div className={styles.actions}>
               <Button variant="secondary" onClick={() => go('choose')}>
                 Import another file
@@ -548,12 +560,17 @@ function Count({ term, children }: { term: string; children: number }) {
   )
 }
 
+const LANDINGS: readonly ImportLanding[] = ['visible', 'draft', 'history']
+
+function landingCounts(rows: readonly ImportRowResult[]): Record<ImportLanding, number> {
+  const counts = { visible: 0, draft: 0, history: 0 }
+  for (const row of rows) if (row.status === 'create') counts[row.lands] += 1
+  return counts
+}
+
 function Summary({ preview, calendarConnected }: { preview: Preview; calendarConnected: boolean }) {
   const count = (test: (row: ImportRowResult) => boolean) => preview.rows.filter(test).length
-  const lands = (where: ImportLanding) => count((row) => row.status === 'create' && row.lands === where)
-  const visible = lands('visible')
-  const drafts = lands('draft')
-  const history = lands('history')
+  const { visible, draft: drafts, history } = landingCounts(preview.rows)
   return (
     <Card title="What will happen">
       <dl className={styles.counts}>

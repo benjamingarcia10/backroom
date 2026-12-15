@@ -153,12 +153,12 @@ describe('importing', () => {
     const sam = await addPerson('sam.park@example.com', 'staff')
     const choices: ImportChoices = { people: { 'Sam P.': sam, 'sam p': sam, Samuel: sam }, locations: {} }
     const first = await commit(rows, choices)
-    expect(first).toEqual({ created: 3, existing: 0, flagged: 0, notImported: 0 })
+    expect(first).toEqual({ created: 3, existing: 0, flagged: 0, notImported: 0, lands: { visible: 0, draft: 0, history: 3 } })
     expect(await shiftCount(sam)).toBe(3)
 
     const again = await preview(rows, choices)
     expect(statuses(again.rows)).toEqual(['exists', 'exists', 'exists'])
-    expect(await commit(rows, choices)).toEqual({ created: 0, existing: 3, flagged: 0, notImported: 0 })
+    expect(await commit(rows, choices)).toEqual({ created: 0, existing: 3, flagged: 0, notImported: 0, lands: { visible: 0, draft: 0, history: 0 } })
     expect(await shiftCount(sam)).toBe(3)
   })
 
@@ -207,7 +207,7 @@ describe('importing', () => {
     ]
     const result = await preview(rows)
     expect(result.rows.map((row) => (row.status === 'create' ? row.lands : row.status))).toEqual(['history', 'draft', 'visible'])
-    await commit(rows)
+    expect((await commit(rows)).lands).toEqual({ visible: 1, draft: 1, history: 1 })
     const visible = await env.DB.prepare(
       "SELECT shift.date FROM shift JOIN schedule_week ON schedule_week.id = shift.week_id WHERE schedule_week.state = 'published' AND shift.person_id = ? AND shift.date >= ?",
     )
@@ -217,13 +217,21 @@ describe('importing', () => {
     expect(visible.results.map((row) => row.date)).not.toContain(addDays(NEXT_WEEK, 35))
   })
 
+  it('reports from the import where shifts landed when a week was published after the check', async () => {
+    const week = addDays(NEXT_WEEK, 42)
+    const rows: Cells[] = [[addDays(week, 3), 'Ana Reyes', '9-5']]
+    expect((await preview(rows)).rows[0]).toMatchObject({ status: 'create', lands: 'draft' })
+    await call('/api/schedule/weeks/publish', { method: 'POST', cookie: owner, body: { locationId: MAIN, weekStart: week } })
+    expect(await commit(rows)).toMatchObject({ created: 1, lands: { visible: 1, draft: 0, history: 0 } })
+  })
+
   it('imports past shifts for someone who has left without bringing them back, and skips their upcoming ones', async () => {
     const week = addDays(PAST_WEEK, 35)
     const result = await commit([
       [week, 'Lee Former', '9-5'],
       [NEXT_WEEK, 'Lee Former', '9-5'],
     ])
-    expect(result).toEqual({ created: 1, existing: 0, flagged: 0, notImported: 1 })
+    expect(result).toEqual({ created: 1, existing: 0, flagged: 0, notImported: 1, lands: { visible: 0, draft: 0, history: 1 } })
     const row = await env.DB.prepare('SELECT state FROM person WHERE id = ?').bind(former).first('state')
     expect(row).toBe('removed')
   })
@@ -245,7 +253,7 @@ describe('importing', () => {
         [week, 'Ana Reyes', '1-6'],
         [addDays(week, 2), 'Ana Reyes', '9-5'],
       ]),
-    ).toEqual({ created: 3, existing: 0, flagged: 3, notImported: 0 })
+    ).toEqual({ created: 3, existing: 0, flagged: 3, notImported: 0, lands: { visible: 0, draft: 0, history: 3 } })
     const audit = await env.DB.prepare("SELECT actor_person_id, detail FROM audit_event WHERE action = 'schedule.imported' ORDER BY id DESC LIMIT 1").first<{
       actor_person_id: string
       detail: string

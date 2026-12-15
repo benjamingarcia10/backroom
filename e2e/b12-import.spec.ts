@@ -119,6 +119,7 @@ test.describe('importing schedule history', () => {
       expect(stored, person.name).toBe(expected)
     }
 
+    await expect(page.getByRole('heading', { name: 'Who sees them changed since the check' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Import another file' }).click()
     await upload(page, 'history.csv', csv)
     await mapYearColumns(page)
@@ -180,8 +181,13 @@ test.describe('importing schedule history', () => {
     await expect(count(page, 'into-draft-weeks')).toHaveText('1')
     await expect(count(page, 'past-shifts-as-history')).toHaveText('1')
     await expect(page.getByText('2 shifts land today or later in weeks that are already published. Staff see them as soon as the import runs.')).toBeVisible()
+    // A manager publishes the draft week while the owner is still on the check step.
+    await sql(`INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('${mainStreet}_${draft}', '${mainStreet}', '${draft}', 'published', '2026-01-01T00:00:00Z')`)
     await confirmAndImport(page, 'Import 4 shifts')
     await expect(page.getByRole('heading', { name: 'Import finished' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Who sees them changed since the check' })).toBeVisible()
+    await expect(count(page, 'staff-saw-at-once')).toHaveText('3')
+    await expect(count(page, 'went-into-draft-weeks')).toHaveText('0')
   })
 
   test('works on a phone without the page scrolling sideways', async ({ page, isMobile }) => {

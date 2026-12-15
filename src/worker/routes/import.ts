@@ -57,6 +57,11 @@ export const importer = router()
       existing: rows.filter((row) => row.status === 'exists').length + plan.shifts.length - created.length,
       flagged: created.filter((id) => plan.flagged.has(id)).length,
       notImported: rows.filter((row) => row.status !== 'create' && row.status !== 'exists').length,
+      lands: { visible: 0, draft: 0, history: 0 },
+    }
+    for (const id of created) {
+      const where = plan.lands.get(id)
+      if (where) response.lands[where] += 1
     }
     return c.json(response)
   })

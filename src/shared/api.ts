@@ -772,4 +772,6 @@ export interface ImportCommitResponse {
   flagged: number
   /** Rows that were unreadable, unmatched or skipped in this part of the file. */
   notImported: number
+  /** The shifts added, by what staff see of them, as they landed. A week published since the check moves shifts from draft to visible. */
+  lands: Record<ImportLanding, number>
 }
