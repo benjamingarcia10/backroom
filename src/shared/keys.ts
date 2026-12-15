@@ -44,5 +44,5 @@ const SAID: Record<KeyProblem, string> = {
 export const NOT_CONFIGURED = 'not_configured'
 
 export function notConfiguredMessage({ secret, problem }: ConfigurationProblem): string {
-  return `This copy of Backroom serves nothing yet: its ${secret} secret ${SAID[problem]}. Set ${secret} to a new random value of ${MIN_KEY_LENGTH} characters or more in the Cloudflare dashboard, under the Worker’s Settings, Variables and Secrets, or run npm run setup.`
+  return `This copy of Backroom serves nothing yet: its ${secret} secret ${SAID[problem]}. Set ${secret} to a new random value of ${MIN_KEY_LENGTH} characters or more in the Cloudflare dashboard, under the Worker’s Settings, Variables and Secrets.`
 }

@@ -37,6 +37,8 @@ test.describe('a copy that cannot open its database', () => {
     expect(tops).toEqual(tops.toSorted((a, b) => a - b))
 
     await expect(newCopy).toContainText('Give this copy a database of its own')
+    await expect(newCopy).toContainText('To delete the Worker: in the Cloudflare dashboard open Workers & Pages')
+    await expect(newCopy).toContainText('Leave everything under D1 databases as it is.')
     await expect(newCopy).toContainText('Do not run the command further down')
     await expect(newCopy).toContainText('“A second copy on the same account”')
     await expect(newCopy.locator('code')).toHaveCount(0)
@@ -60,6 +62,7 @@ test.describe('a copy that cannot open its database', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'This copy of Backroom is not set up yet' })).toBeVisible()
     await expect(page.getByRole('main')).toContainText('SESSION_KEY and TOKEN_KEY, are each set to a new random value of 32 characters or more')
     await expect(page.getByRole('main')).toContainText('Variables and Secrets')
+    await expect(page.getByRole('main')).toContainText('npm run setup keeps the keys a Worker has')
     expect(await hasNoHorizontalScroll(page)).toBe(true)
     await shot(page, isMobile ? 'missing-key-phone' : 'missing-key')
   })

@@ -25,13 +25,13 @@ function read(file: string): LocalKeys | null {
  * `.wrangler/` (git-ignored). The test runner, the browser tests and the
  * server they start are separate processes that must agree on the keys, so
  * they are made once and linked into place: of several first runs at once,
- * one file wins whole and the rest read it.
+ * one file wins whole and the rest read it. A file that is there is never
+ * replaced, since another process may already hold its keys.
  */
 export function localKeys(file = LOCAL_KEYS_FILE): LocalKeys {
   const existing = read(file)
   if (existing) return existing
   mkdirSync(path.dirname(file), { recursive: true })
-  rmSync(file, { force: true })
   const draft = `${file}.${process.pid}.${randomBytes(4).toString('hex')}`
   writeFileSync(draft, JSON.stringify({ SESSION_KEY: newKey(), TOKEN_KEY: newKey() }), { mode: 0o600 })
   try {
@@ -42,6 +42,6 @@ export function localKeys(file = LOCAL_KEYS_FILE): LocalKeys {
     rmSync(draft, { force: true })
   }
   const made = read(file)
-  if (!made) throw new Error(`Could not make local keys at ${file}`)
+  if (!made) throw new Error(`The local keys file at ${file} cannot be read. Delete it and run this again.`)
   return made
 }

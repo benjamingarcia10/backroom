@@ -48,7 +48,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { deploymentFingerprint, rebindStatement } from '../src/shared/fingerprint.ts'
 import { recordCopy } from './lib/copies.ts'
-import { BACKROOM_SECRETS, buildEnv, deploymentName, markDatabase, NAME_RULE, parseJson, readRepoConfig, resolveCopy, SOURCE_SAID, Stop, tail, type RepoConfig, type ResolvedCopy } from './lib/copy.ts'
+import { BACKROOM_SECRETS, buildEnv, deploymentName, markDatabase, NAME_RULE, parseJson, readRepoConfig, resolveCopy, SOURCE_SAID, Stop, tail, targetCopy, type RepoConfig, type ResolvedCopy } from './lib/copy.ts'
 import { flag, repoRoot, vite, wrangler, type RunResult } from './lib/run.ts'
 
 export { deploymentName, Stop }
@@ -88,6 +88,8 @@ export interface SetupWorld {
   accountId: string | null
   /** Notes in git-ignored local state that a copy with this name was set up from this clone, so `npm run deploy` can ask which. */
   recordCopy(name: string): Promise<void>
+  /** The environment, for WRANGLER_CI_OVERRIDE_NAME, which `wrangler deploy` obeys over --name. */
+  env: Record<string, string | undefined>
   nodeMajor: number
   hasPackages: boolean
   log(line: string): void
@@ -278,13 +280,14 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
     if (!world.hasPackages) throw new Stop('Run npm ci first, then npm run setup again.')
 
     step(2)
-    let name = options.name ?? null
-    while (name === null) {
+    let asked = options.name ?? null
+    while (asked === null) {
       const answer = (await world.ask(`Name for this copy of Backroom. It becomes the start of its web address (press Enter for ${DEFAULT_NAME}): `)).trim()
-      name = deploymentName(answer === '' ? DEFAULT_NAME : answer)
-      if (name === null) world.log(`   ${NAME_RULE}`)
+      asked = deploymentName(answer === '' ? DEFAULT_NAME : answer)
+      if (asked === null) world.log(`   ${NAME_RULE}`)
     }
-    world.log(`   ${name}`)
+    const { name, config, overridden } = targetCopy(asked, await world.configured(), world.env)
+    world.log(overridden ? `   ${name}, from WRANGLER_CI_OVERRIDE_NAME in your environment, which Wrangler deploys to in place of ${asked}. Unset it to set up ${asked}.` : `   ${name}`)
     const again = `npm run setup -- --name ${name}${options.newSessionKey ? ' --new-session-key' : ''}`
 
     step(3)
@@ -293,7 +296,7 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
     step(4)
     const copy = await resolveCopy(world.wrangler, {
       name,
-      config: await world.configured(),
+      config,
       command: again,
       ...(options.database !== undefined ? { database: options.database } : {}),
       ...(options.newSessionKey ? { liveOnly: `A new SESSION_KEY is made only when Cloudflare itself confirms which database ${name} is bound to. Nothing was changed. ${MANUAL_REBIND}` } : {}),
@@ -306,7 +309,7 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
       world.log(database.id === null ? `   There is no database called ${database.name} yet, so setup will make one.` : `   An empty database called ${database.name} is on this account and no copy has used it, so setup will use it.`)
     } else {
       world.log(`   A Worker called ${name} is already on this account. Already set: ${[...existing].join(', ')}. Those are kept as they are.`)
-      world.log(`   Its database is ${database.name}, ${SOURCE_SAID[copy.source]}; its data stays.`)
+      world.log(copy.born ? `   It has not run Backroom yet. Its database will be ${database.name}.` : `   Its database is ${database.name}, ${SOURCE_SAID[copy.source]}; its data stays.`)
       if (!options.yes) {
         await askToGoOn(world, `Update the copy called ${name} to this version? Its data, sign-ins and keys stay as they are. (y/N): `, `Nothing was changed. To make a separate copy instead, run npm run setup -- --name <another-name>.`)
       }
@@ -349,9 +352,9 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
 
     step(9)
     world.log('   Applying any new database changes. This can take a minute.')
-    const config = await world.builtConfig()
-    if (!config) throw new Stop(`The build did not leave its Worker configuration in dist/. Nothing was deployed. Run ${again} again.`)
-    const migrated = await world.wrangler(['d1', 'migrations', 'apply', database.name, '--remote', '--config', config])
+    const builtPath = await world.builtConfig()
+    if (!builtPath) throw new Stop(`The build did not leave its Worker configuration in dist/. Nothing was deployed. Run ${again} again.`)
+    const migrated = await world.wrangler(['d1', 'migrations', 'apply', database.name, '--remote', '--config', builtPath])
     if (migrated.code !== 0) {
       if (/Couldn't find a D1 DB/i.test(migrated.output)) {
         throw new Stop(`Cloudflare does not list the database called ${database.name} yet. A new database can take a minute to appear. Nothing was deployed. Wait a minute, then run ${again} again: it will use the same database.${tail(migrated.output)}`)
@@ -457,6 +460,7 @@ export function realWorld(): SetupWorld {
     },
     interactive: Boolean(process.stdin.isTTY),
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID || null,
+    env: process.env,
     recordCopy: (name) => recordCopy(name),
     nodeMajor: Number(process.versions.node.split('.')[0]),
     hasPackages: existsSync(path.join(repoRoot, 'node_modules', 'wrangler', 'package.json')),

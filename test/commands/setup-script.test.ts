@@ -19,6 +19,7 @@ interface Person {
   accountId?: string | null
   /** wrangler.jsonc in the folder setup runs from. */
   config?: RepoConfig
+  env?: Record<string, string>
 }
 
 /** The person at the terminal and their clone, in front of one Cloudflare account, recording what setup asked and said. */
@@ -50,6 +51,7 @@ function fakeWorld(cloud: FakeCloudflare, answersOrPerson: string[] | Person = [
     holdInterrupt: () => ({ interrupted: () => pressed, release: () => undefined }),
     interactive: person.interactive ?? true,
     accountId: person.accountId ?? null,
+    env: person.env ?? {},
     recordCopy: async (name) => void recorded.push(name),
     nodeMajor: 24,
     hasPackages: true,
@@ -222,7 +224,7 @@ describe('npm run setup', () => {
       const { world, questions, lines } = fakeWorld(cloud, { answers: ['y', 'yes', 'shop'] })
       await unchanged(cloud, () => expect(setup(world, run('shop', { yes: true })), why).rejects.toBeInstanceOf(Stop))
       expect(lines.at(-1), why).toContain(says)
-      expect(lines.at(-1), why).toContain('Nothing was changed. Give the new copy another name, and it gets a database of its own: npm run setup -- --name <another-name>')
+      expect(lines.at(-1), why).toContain('Nothing was changed. Give the new copy a database of its own. With npm run setup, choose another name: npm run setup -- --name <another-name>')
       expect(questions, why).toEqual([])
       expect(cloud.workers.shop, why).toBeUndefined()
     }
@@ -231,7 +233,7 @@ describe('npm run setup', () => {
   it('refuses --database for a copy that does not exist yet', async () => {
     const cloud = fakeCloudflare()
     cloud.create('spare')
-    await unchanged(cloud, async () => expect(await stopped(cloud, run('shop', { database: 'spare' }))).toContain('--database is only for a copy that already exists'))
+    await unchanged(cloud, async () => expect(await stopped(cloud, run('shop', { database: 'spare' }))).toContain('--database is only for a copy that is already running'))
   })
 
   it('uses an empty database of the copy’s name that no copy has used, so a run that failed half way finishes on the next', async () => {
@@ -380,6 +382,30 @@ describe('npm run setup', () => {
     await unchanged(cloud, async () => expect(await stopped(cloud, run('backroom', { yes: true }))).toContain('it is some other app'))
   })
 
+  it('finishes a Worker that exists with its secrets but has never run, on a database of its own, and never on one in use', async () => {
+    const cloud = fakeCloudflare()
+    cloud.madeByButton('shop')
+    const { world, said } = fakeWorld(cloud)
+    await setup(world, run('shop', { yes: true, answers: {} }))
+    expect(said()).toContain('It has not run Backroom yet. Its database will be shop.')
+    expect(cloud.database('shop')).toMatchObject({ owner: 'shop', migrated: 1 })
+    expect(await cloud.serve('shop')).toBe('served')
+
+    const taken = fakeCloudflare()
+    await taken.copy('cafe', 'shop')
+    taken.madeByButton('shop')
+    await unchanged(taken, async () => expect(await stopped(taken, run('shop', { yes: true }))).toContain('marked as belonging to the copy called cafe, not shop'))
+  })
+
+  it('sets up the Worker WRANGLER_CI_OVERRIDE_NAME names, since that is where Wrangler would deploy', async () => {
+    const cloud = fakeCloudflare()
+    const { world, said } = fakeWorld(cloud, { env: { WRANGLER_CI_OVERRIDE_NAME: 'real-shop' } })
+    await setup(world, run('shop'))
+    expect(said()).toContain('real-shop, from WRANGLER_CI_OVERRIDE_NAME in your environment')
+    expect(Object.keys(cloud.workers)).toEqual(['real-shop'])
+    expect(cloud.database('real-shop').owner).toBe('real-shop')
+  })
+
   it('notes each copy it deploys, for npm run deploy to ask about', async () => {
     const cloud = fakeCloudflare()
     const { world, recorded } = fakeWorld(cloud)
@@ -458,7 +484,7 @@ describe('npm run setup -- --new-session-key', () => {
 
   it('refuses a Worker that is not there, one without Backroom’s secrets, and a database no copy has claimed', async () => {
     const cloud = fakeCloudflare()
-    await unchanged(cloud, async () => expect(await stopped(cloud, run('shop', REBIND))).toContain('There is no copy called shop on this account'))
+    await unchanged(cloud, async () => expect(await stopped(cloud, run('shop', REBIND))).toContain('shop has never run, so there is no key to replace'))
     const { worker, database } = await cloud.copy('shop')
     delete worker.secrets.TOKEN_KEY
     await unchanged(cloud, async () => expect(await stopped(cloud, run('shop', REBIND), ['shop', 'shop'])).toContain('is missing TOKEN_KEY'))

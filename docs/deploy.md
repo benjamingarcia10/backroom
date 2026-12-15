@@ -45,6 +45,18 @@ For the button, make each random string with a password manager's generator (40 
 
 Then go to **After either way**, below.
 
+What the build in step 6 does, in order. It is `npm run deploy`, and it changes nothing until the checks pass:
+
+1. It takes the Worker's name from Cloudflare's build system (`WRANGLER_CI_OVERRIDE_NAME`) when that is set, otherwise from `wrangler.jsonc`. Wrangler deploys to that same name, so the checks and the deploy always agree.
+2. It asks Cloudflare whether that Worker exists and what it is bound to. On a first build Cloudflare has usually made the Worker already, with your five answers and nothing deployed. The script treats that as a copy that has not run yet.
+3. It takes the database from the configuration Cloudflare wrote into your copy of the repository: by its id when one is there, otherwise by its name. If no such database exists yet, it makes it.
+4. It reads whose database that is. Empty and never used, or already marked for this copy: go on. In use, or marked for another copy: stop. The build log then says to delete this Worker, press the button again and type a different database name.
+5. It builds, applies the migrations, marks the database with the copy's name, and deploys.
+
+Every later build finds the Worker's live binding and the mark, and updates in place. A button copy never needs a command typed by hand.
+
+If Cloudflare refuses the build's own token permission for one of the reads in steps 2 to 4, and only inside Cloudflare's build, the script goes on with the database the configuration names, does not mark it, and prints "Not checked, because Cloudflare refused this build's token" with what it could not check. The copy is then protected by the Worker alone, which opens nothing in a database bound to another copy's key. A lost connection or any other failure still stops the build.
+
 ### A second copy on the same account
 
 Give the second copy a **new database name** on Cloudflare's setup page, such as `corner-shop`, not only a new Worker name.
@@ -97,13 +109,17 @@ Running it again with the same name is safe. It reuses the database, applies onl
 
 **A new copy** (no Worker of that name yet) gets a database of its own name. Setup makes it. If a database of that name is already there, setup uses it only when it is empty and no copy has used it, which is what a run that failed half way leaves behind. If it holds a business, is bound to a copy's key, is marked for another copy, or holds some other app's tables, setup stops before changing anything and tells you to choose another name. There is no way to make a new copy take over a database that is in use.
 
-**A copy that exists** uses the database its Worker is bound to. The scripts read that from Cloudflare, in this order:
+**A Worker that exists but has never run Backroom** (Cloudflare made it for the button and nothing is deployed, or its live version has no database bound) is treated the same way as a new copy. Its database is the one `wrangler.jsonc` in the folder gives it, by id when there is one and by name otherwise, and it must be empty and never used, or already marked for this copy.
+
+**A copy that is running** uses the database its Worker is bound to. The scripts read that from Cloudflare, in this order:
 
 1. the D1 binding called `DB` of the version Cloudflare is serving (`wrangler deployments status`, then `wrangler versions view`);
 2. if that cannot be read, the database id in this folder's `wrangler.jsonc`, when that file names the same Worker. The Deploy button writes the id into the copy of the repository it makes for you, so a clone of that copy works here; the original repository has no id;
 3. if neither answers, the script stops, changes nothing, and says where to look: in the Cloudflare dashboard open **Workers & Pages**, select the Worker, then **Bindings** (under **Settings** on some accounts). The D1 database listed for the binding `DB` is the one. Pass its name as `--database <that-database-name>`.
 
-`--database` is only that last resort. When Cloudflare can be read, a `--database` that disagrees with it stops the run. It never works for a new copy.
+`--database` is only that last resort. When Cloudflare can be read, a `--database` that disagrees with it stops the run. It never works for a copy that has not run yet.
+
+If `WRANGLER_CI_OVERRIDE_NAME` is set, it is the copy's name for every script, because `wrangler deploy` obeys it over `--name`. Only Cloudflare's build system sets it. Setup says so when it applies; unset it to work on another copy.
 
 **Whose database it is** is read from the database itself. The first time a script sets a copy up on a database, it writes the copy's name into a one-row table, `database_owner`. Before any script migrates, deploys or re-binds, it reads that name:
 
@@ -268,7 +284,8 @@ npm run dev
 - **"… is marked as belonging to the copy called …"**: the copy is pointed at another copy's database. Nothing was changed. See **A second copy on the same account**.
 - **"… is in use but is not marked"**: see **Marking a database by hand**.
 - **"This copy of Backroom cannot open its database"**: a copy you have just made was pointed at another copy's database (**A second copy on the same account**); a copy that was working had its `SESSION_KEY` changed (**A new SESSION_KEY**).
-- **"This copy of Backroom is not set up yet"**: `SESSION_KEY` or `TOKEN_KEY` is missing, shorter than 32 characters, or an example value. Set both, as **The five answers** says.
+- **"This copy of Backroom is not set up yet"**: `SESSION_KEY` or `TOKEN_KEY` is missing, shorter than 32 characters, or an example value. Set both in the Cloudflare dashboard: the Worker, then **Settings**, then **Variables and Secrets**. `npm run setup` makes a key the Worker does not have, but it keeps one that is there, so it does not replace a short one.
+- **The button's build log says "Not checked, because Cloudflare refused this build's token"**: the copy was deployed without the ownership check. Open it. If it shows the sign-in page, it has its own database. If it says it cannot open its database, it was pointed at another copy's: follow **A second copy on the same account**. Later, `npm run deploy` from your own computer will say the database "is in use but is not marked"; see **Marking a database by hand**.
 
 ## What has and has not been proven
 

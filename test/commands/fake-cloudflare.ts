@@ -55,6 +55,8 @@ export function fakeCloudflare(options: { loggedIn?: boolean; accounts?: Array<{
   const calls: string[][] = []
   const faults: Fault[] = []
   const hidden = new Set<string>()
+  const refusedReads: Array<(args: string[]) => boolean> = []
+  const REFUSED = failed('A request to the Cloudflare API (/accounts/acc-1/...) failed.\n\n  Authentication error [code: 10000]')
   let files: Record<string, Record<string, string>> = {}
   let built: Record<string, string> | null = null
   let made = 0
@@ -108,13 +110,14 @@ export function fakeCloudflare(options: { loggedIn?: boolean; accounts?: Array<{
     if (command === 'deployments status') {
       const worker = workers[named(args)]
       if (!worker) return failed('A request to the Cloudflare API failed.\n  This Worker does not exist on your account. [code: 10007]')
-      if (hidden.has(named(args))) return failed('A request to the Cloudflare API failed.\n  Authentication error [code: 10000]')
+      if (hidden.has(named(args))) return failed('fetch failed')
+      if (worker.deploys === 0) return failed(`The Worker ${named(args)} has no deployments.`)
       return ok(JSON.stringify({ id: 'deployment-1', source: 'wrangler', strategy: 'percentage', versions: [{ version_id: `version-${named(args)}-${worker.deploys}`, percentage: 100 }] }, null, 2))
     }
     if (command === 'versions view') {
       const worker = workers[named(args)]
       if (!worker || hidden.has(named(args))) return failed('A request to the Cloudflare API failed.')
-      const bindings = [{ type: 'd1', name: 'DB', id: worker.database }, { type: 'assets', name: 'ASSETS' }, ...Object.keys(worker.secrets).map((name) => ({ type: 'secret_text', name }))]
+      const bindings = [...(worker.database ? [{ type: 'd1', name: 'DB', id: worker.database }] : []), { type: 'assets', name: 'ASSETS' }, ...Object.keys(worker.secrets).map((name) => ({ type: 'secret_text', name }))]
       return ok(JSON.stringify({ id: args[2], number: worker.deploys, resources: { bindings, script: { handlers: ['fetch', 'scheduled'] } } }, null, 2))
     }
     if (command === 'd1 execute') return execute(args)
@@ -164,6 +167,7 @@ export function fakeCloudflare(options: { loggedIn?: boolean; accounts?: Array<{
     create,
     async wrangler(args: string[]): Promise<RunResult> {
       calls.push(args)
+      if (refusedReads.some((when) => when(args))) return REFUSED
       const fault = faults.find((each) => each.times > 0 && each.when(args))
       if (!fault) return run(args)
       fault.times -= 1
@@ -197,6 +201,13 @@ export function fakeCloudflare(options: { loggedIn?: boolean; accounts?: Array<{
     /** Cloudflare will not show this Worker's deployment or bindings, as with a token that may not read them. */
     hideBinding: (name: string) => void hidden.add(name),
     showBinding: (name: string) => void hidden.delete(name),
+    /** Cloudflare refuses the token for every matching command, with its permission code. */
+    refuse: (when: (args: string[]) => boolean) => void refusedReads.push(when),
+    /** A Worker Cloudflare made before the first build: its secrets set, nothing deployed, or a placeholder version with no database. */
+    madeByButton(name: string, placeholderVersion = false): FakeWorker {
+      workers[name] = { secrets: { OWNER_EMAIL: 'owner@example.com', GOOGLE_CLIENT_ID: 'client-id', GOOGLE_CLIENT_SECRET: 'client-secret', SESSION_KEY: keyNumbered(++keys), TOKEN_KEY: keyNumbered(++keys) }, database: '', deploys: placeholderVersion ? 1 : 0 }
+      return workers[name]
+    },
     /** A copy that is set up, opened and in use, as setup and a first sign-in leave it. */
     async copy(name: string, database = name): Promise<{ worker: FakeWorker; database: FakeDatabase }> {
       const secrets = { OWNER_EMAIL: 'owner@example.com', GOOGLE_CLIENT_ID: 'client-id', GOOGLE_CLIENT_SECRET: 'client-secret', SESSION_KEY: keyNumbered(++keys), TOKEN_KEY: keyNumbered(++keys) }

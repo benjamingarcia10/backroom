@@ -16,6 +16,7 @@ interface Clone {
   interactive?: boolean
   /** wrangler.jsonc in this clone. */
   config?: RepoConfig
+  env?: Record<string, string>
 }
 
 function fakeWorld(cloud: FakeCloudflare, clone: Clone = {}) {
@@ -33,6 +34,7 @@ function fakeWorld(cloud: FakeCloudflare, clone: Clone = {}) {
     copies: async () => clone.copies ?? [],
     ask: async () => answers.shift() ?? '',
     interactive: clone.interactive ?? true,
+    env: clone.env ?? {},
     log: (line) => lines.push(line),
   }
   return { world, lines, said: () => lines.join('\n') }
@@ -125,9 +127,154 @@ describe('npm run deploy', () => {
     const made = cloud.create('shop-db')
     const { world, said } = fakeWorld(cloud, { config: { worker: 'shop', database: 'shop-db', databaseId: made.id }, interactive: false })
     await deploy(world, {})
-    expect(said()).toContain('Deploying the Worker shop with the database shop-db (a new copy).')
+    expect(said()).toContain('Deploying the Worker shop with the database shop-db (a copy that has not run yet).')
     expect(made).toMatchObject({ tables: 'backroom', owner: 'shop', migrated: 1 })
     expect(cloud.workers.shop?.database).toBe(made.id)
+  })
+
+  describe('in the first build the Deploy to Cloudflare button runs', () => {
+    const BUILD = { WORKERS_CI: '1', WRANGLER_CI_MATCH_TAG: 'tag-of-the-worker' }
+    const states = [
+      { state: 'no deployment', placeholder: false },
+      { state: 'a live version with no database bound', placeholder: true },
+    ]
+    for (const { state, placeholder } of states) {
+      for (const withId of [true, false]) {
+        it(`migrates, marks and deploys a Worker that exists with its secrets and ${state}, ${withId ? 'with' : 'without'} a database id in wrangler.jsonc, then updates it in place`, async () => {
+          const cloud = fakeCloudflare()
+          const bystander = await cloud.copy('cafe')
+          const before = JSON.stringify(bystander)
+          const worker = cloud.madeByButton('shop', placeholder)
+          const keys = structuredClone(worker.secrets)
+          const made = cloud.create('shop-db')
+          const config = { worker: 'shop', database: 'shop-db', databaseId: withId ? made.id : null }
+
+          const first = fakeWorld(cloud, { config, interactive: false, env: BUILD })
+          await deploy(first.world, {})
+          expect(first.lines[0]).toBe('Deploying the Worker shop with the database shop-db (a copy that has not run yet).')
+          expect(first.said()).not.toContain('Not checked')
+          expect(made).toMatchObject({ tables: 'backroom', owner: 'shop', migrated: 1 })
+          expect(worker).toMatchObject({ database: made.id, secrets: keys })
+          expect(cloud.databases).toHaveLength(2)
+          expect(await cloud.serve('shop')).toBe('served')
+
+          const second = fakeWorld(cloud, { config, interactive: false, env: BUILD })
+          await deploy(second.world, {})
+          expect(second.lines[0]).toBe('Deploying the Worker shop with the database shop-db (read from its live binding in Cloudflare).')
+          expect(made.migrated).toBe(2)
+          expect(await cloud.serve('shop')).toBe('served')
+
+          const clone = fakeWorld(cloud, { config })
+          await deploy(clone.world, { name: 'shop' })
+          expect(cloud.calls.filter(matches('INSERT INTO database_owner'))).toHaveLength(1)
+          expect(JSON.stringify(bystander)).toBe(before)
+        })
+      }
+    }
+
+    it('makes the database when Cloudflare has not, for a Worker that exists and has never run', async () => {
+      const cloud = fakeCloudflare()
+      cloud.madeByButton('shop')
+      await deploy(fakeWorld(cloud, { config: { worker: 'shop', database: 'shop-db', databaseId: null }, interactive: false, env: BUILD }).world, {})
+      expect(cloud.database('shop-db')).toMatchObject({ owner: 'shop', migrated: 1 })
+      expect(cloud.workers.shop?.database).toBe(cloud.database('shop-db').id)
+    })
+
+    it('checks, marks and deploys under WRANGLER_CI_OVERRIDE_NAME when wrangler.jsonc still carries another name, and the second build is not refused', async () => {
+      const cloud = fakeCloudflare()
+      cloud.madeByButton('real-shop')
+      const made = cloud.create('shop-db')
+      const env = { ...BUILD, WRANGLER_CI_OVERRIDE_NAME: 'real-shop' }
+      const config = { worker: 'backroom', database: 'shop-db', databaseId: made.id }
+      for (const build of [1, 2]) {
+        const { world, said } = fakeWorld(cloud, { config, interactive: false, env })
+        await deploy(world, {})
+        expect(said(), `build ${build}`).toContain('Copy: real-shop, from WRANGLER_CI_OVERRIDE_NAME, which Wrangler deploys to in place of backroom.')
+      }
+      expect(made).toMatchObject({ owner: 'real-shop', migrated: 2 })
+      expect(Object.keys(cloud.workers)).toEqual(['real-shop'])
+      expect(cloud.workers['real-shop']).toMatchObject({ deploys: 2, database: made.id })
+      expect(cloud.calls.filter((args) => args.includes('backroom'))).toEqual([])
+    })
+
+    it('refuses a second button copy whose configured database is the first copy’s, before migrating, and says what to do on Cloudflare’s form', async () => {
+      for (const placeholder of [false, true]) {
+        const cloud = fakeCloudflare()
+        const first = await cloud.copy('backroom')
+        const before = JSON.stringify(first)
+        cloud.madeByButton('second', placeholder)
+        for (const databaseId of [first.database.id, null]) {
+          const last = await stopped(cloud, {}, { config: { worker: 'second', database: 'backroom', databaseId }, interactive: false, env: BUILD })
+          expect(last).toContain('The database called backroom is marked as belonging to the copy called backroom, not second. Nothing was changed.')
+          expect(last).toContain('delete the Worker called second in the Cloudflare dashboard (not the database), press the button again and type a different database name on Cloudflare\'s form')
+        }
+        expect(JSON.stringify(first)).toBe(before)
+        expect(await cloud.serve('backroom')).toBe('served')
+      }
+    })
+
+    it('goes on without the check it is refused permission for, says so, marks nothing, and only inside Cloudflare’s build', async () => {
+      const reads = [
+        { refused: 'secret list', says: 'which secrets shop has' },
+        { refused: 'deployments status', says: 'which database shop is bound to' },
+        { refused: 'd1 list', says: 'whose the database called shop-db is' },
+        { refused: 'd1 execute', says: 'whose the database called shop-db is' },
+      ]
+      for (const { refused, says } of reads) {
+        const cloud = fakeCloudflare()
+        const { database, worker } = await cloud.copy('shop', 'shop-db')
+        database.owner = null
+        cloud.refuse(matches(refused))
+        const config = { worker: 'shop', database: 'shop-db', databaseId: database.id }
+
+        expect(await stopped(cloud, {}, { config, interactive: false }), refused).toMatch(/Nothing was changed/)
+        expect(await stopped(cloud, {}, { config, interactive: false, env: { WORKERS_CI: '1' } }), refused).toMatch(/Nothing was changed/)
+        expect(await stopped(cloud, {}, { config, interactive: false, env: { WRANGLER_CI_MATCH_TAG: 'tag' } }), refused).toMatch(/Nothing was changed/)
+
+        const { world, said } = fakeWorld(cloud, { config, interactive: false, env: BUILD })
+        if (refused === 'secret list' || refused === 'deployments status') {
+          // The database itself can still be read, so its owner is still checked: in use and not marked is refused.
+          await expect(deploy(world, {}), refused).rejects.toBeInstanceOf(Stop)
+          database.owner = 'shop'
+          await deploy(fakeWorld(cloud, { config, interactive: false, env: BUILD }).world, {})
+        } else {
+          await deploy(world, {})
+          expect(said(), refused).toContain("Not checked, because Cloudflare refused this build's token:")
+          expect(said(), refused).toContain(says)
+          expect(database.owner, refused).toBeNull()
+        }
+        expect(worker.deploys, refused).toBe(2)
+        expect(worker.database, refused).toBe(database.id)
+        expect(cloud.calls.filter(matches('INSERT INTO d')), refused).toEqual([])
+      }
+    })
+
+    it('still stops inside Cloudflare’s build on a failure that is not a refusal of permission', async () => {
+      const cloud = fakeCloudflare()
+      const { database } = await cloud.copy('shop', 'shop-db')
+      const config = { worker: 'shop', database: 'shop-db', databaseId: null }
+      cloud.hideBinding('shop')
+      expect(await stopped(cloud, {}, { config, interactive: false, env: BUILD })).toContain('they never guess')
+      cloud.showBinding('shop')
+      cloud.fail(matches('d1 list'), { output: 'fetch failed' })
+      expect(await stopped(cloud, {}, { config, interactive: false, env: BUILD })).toContain('Could not list the databases')
+      expect(database.migrated).toBe(1)
+    })
+
+    it('leaves a copy that skipped the check for lack of permission to the Worker’s own guard when the database is another copy’s', async () => {
+      const cloud = fakeCloudflare()
+      const cafe = await cloud.copy('cafe')
+      const fingerprint = cafe.database.fingerprint
+      cloud.madeByButton('shop')
+      cloud.refuse(matches('d1 execute'))
+      const { world, said } = fakeWorld(cloud, { config: { worker: 'shop', database: 'cafe', databaseId: cafe.database.id }, interactive: false, env: BUILD })
+      await deploy(world, {})
+      expect(said()).toContain('The app itself still refuses a database that is bound to another copy')
+      expect(await cloud.serve('shop')).toBe('refused')
+      expect(await cloud.serve('cafe')).toBe('served')
+      expect(cafe.database).toMatchObject({ fingerprint, owner: 'cafe' })
+      // With the token refused D1 reads, the re-bind cannot run either: it needs the mark, which it cannot read.
+    })
   })
 
   it('refuses, before migrating, a database that belongs to another copy, however the copy came to point at it', async () => {
@@ -135,7 +282,7 @@ describe('npm run deploy', () => {
     const cafe = await cloud.copy('cafe')
     const fork = { worker: 'shop', database: 'cafe', databaseId: cafe.database.id }
     expect(await stopped(cloud, {}, { config: fork })).toContain('marked as belonging to the copy called cafe, not shop')
-    expect(await stopped(cloud, { name: 'shop', database: 'cafe' })).toContain('--database is only for a copy that already exists')
+    expect(await stopped(cloud, { name: 'shop', database: 'cafe' })).toContain('--database is only for a copy that is already running')
 
     cloud.workers.shop = { secrets: { ...cafe.worker.secrets, SESSION_KEY: `shops-own-key-${'s'.repeat(32)}` }, database: cafe.database.id, deploys: 1 }
     expect(await stopped(cloud, { name: 'shop' })).toContain('marked as belonging to the copy called cafe, not shop')
@@ -163,7 +310,7 @@ describe('setup, deploy and rehearse', () => {
     const { database } = await cloud.copy('shop', 'shop-db')
     cloud.create('shop')
     const lines: string[] = []
-    const base = { wrangler: cloud.wrangler, build: cloud.build, builtConfig: async () => 'dist/backroom/wrangler.json', configured: async () => UPSTREAM, interactive: false, log: (line: string) => lines.push(line) }
+    const base = { wrangler: cloud.wrangler, build: cloud.build, builtConfig: async () => 'dist/backroom/wrangler.json', configured: async () => UPSTREAM, interactive: false, env: {}, log: (line: string) => lines.push(line) }
 
     const setupWorld: SetupWorld = { ...base, ask: async () => 'y', writeSecretsFile: cloud.writeSecretsFile, randomKey: cloud.randomKey, holdInterrupt: () => ({ interrupted: () => false, release: () => undefined }), accountId: null, recordCopy: async () => undefined, nodeMajor: 24, hasPackages: true }
     await setup(setupWorld, { dryRun: false, yes: true, answers: {}, name: 'shop' })

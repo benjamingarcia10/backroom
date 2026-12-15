@@ -22,7 +22,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { readCopies } from './lib/copies.ts'
-import { buildEnv, deploymentName, markDatabase, NAME_RULE, readRepoConfig, resolveCopy, SOURCE_SAID, Stop, tail, type RepoConfig } from './lib/copy.ts'
+import { buildEnv, deploymentName, markDatabase, NAME_RULE, readRepoConfig, resolveCopy, SOURCE_SAID, Stop, tail, targetCopy, workersBuild, type RepoConfig } from './lib/copy.ts'
 import { flag, vite, wrangler, type RunResult } from './lib/run.ts'
 import { builtConfig } from './setup.ts'
 
@@ -37,6 +37,8 @@ export interface DeployWorld {
   copies(): Promise<string[]>
   ask(question: string): Promise<string>
   interactive: boolean
+  /** The environment, for the variables Cloudflare's build system sets for Wrangler. */
+  env: Record<string, string | undefined>
   log(line: string): void
 }
 
@@ -71,22 +73,40 @@ export async function deploy(world: DeployWorld, options: DeployOptions): Promis
   try {
     if (options.database !== undefined && !deploymentName(options.database)) throw new Stop(`"${options.database}" cannot be a database name. ${NAME_RULE}`)
     const configured = await world.configured()
-    const name = await chooseCopy(world, options, configured)
-    const copy = await resolveCopy(world.wrangler, { name, config: configured, command: `npm run deploy -- --name ${name}`, ...(options.database !== undefined ? { database: options.database } : {}) })
+    const chosen = await chooseCopy(world, options, configured)
+    const { name, config, overridden } = targetCopy(chosen, configured, world.env)
+    if (overridden) world.log(`Copy: ${name}, from WRANGLER_CI_OVERRIDE_NAME, which Wrangler deploys to in place of ${chosen}.`)
+    const copy = await resolveCopy(world.wrangler, {
+      name,
+      config,
+      command: `npm run deploy -- --name ${name}`,
+      workersBuild: workersBuild(world.env),
+      ...(options.database !== undefined ? { database: options.database } : {}),
+    })
     const { database } = copy
-    if (database.id === null) {
+    const checked = copy.unchecked.length === 0
+    if (database.id === null && copy.secrets === null) {
       throw new Stop(`There is no copy called ${name} on this account yet, and no database for one. Nothing was changed. Make the copy with: npm run setup -- --name ${name}`)
     }
     world.log(`Deploying the Worker ${name} with the database ${database.name} (${SOURCE_SAID[copy.source]}).`)
+    if (!checked) {
+      world.log(`Not checked, because Cloudflare refused this build's token: ${copy.unchecked.join('; ')}. Going on with the database this repository's configuration names, and not marking it. The app itself still refuses a database that is bound to another copy's key.`)
+    }
 
     world.log('Building. This takes about a minute.')
     const built = await world.build(buildEnv(copy))
     if (built.code !== 0) throw new Stop(`The build failed, so nothing was sent to Cloudflare.${tail(built.output)}`)
 
+    if (database.id === null && checked) {
+      const created = await world.wrangler(['d1', 'create', database.name])
+      if (created.code !== 0) throw new Stop(`Could not make a database called ${database.name}. Nothing else was changed.${tail(created.output)}`)
+      world.log(`Made a database called ${database.name}.`)
+    }
+
     world.log(`Applying any new database changes to ${database.name}.`)
-    const config = await world.builtConfig()
-    if (!config) throw new Stop('The build did not leave its Worker configuration in dist/. Nothing was deployed.')
-    const migrated = await world.wrangler(['d1', 'migrations', 'apply', database.name, '--remote', '--config', config])
+    const builtPath = await world.builtConfig()
+    if (!builtPath) throw new Stop('The build did not leave its Worker configuration in dist/. Nothing was deployed.')
+    const migrated = await world.wrangler(['d1', 'migrations', 'apply', database.name, '--remote', '--config', builtPath])
     if (migrated.code !== 0) throw new Stop(`The database changes did not apply, so nothing was deployed.${tail(migrated.output)}`)
     await markDatabase(world.wrangler, copy)
 
@@ -116,6 +136,7 @@ function realWorld(): DeployWorld {
       }
     },
     interactive: Boolean(process.stdin.isTTY),
+    env: process.env,
     log: (line) => console.log(line),
   }
 }
