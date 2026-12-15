@@ -83,7 +83,7 @@ Each person can then open Google Calendar on their phone or computer and find a 
 - **Linked.** The person's calendar is made, shared with them and up to date.
 - **Waiting.** Changes are on their way. Backroom sends up to 15 changes every minute, and tries again by itself when Google has a hiccup. Nothing to do.
 - **Needs attention: Google would not share with this address.** The person's email is probably not a Google account. Ask them for a Google address. In People, remove them and invite them again with that address. Removing someone deletes their calendar, so their events leave Google. Their shifts stay in the schedule under their old, removed name. The new invitation is a new person with a new calendar and no shifts yet: in the schedule, move their upcoming shifts to the new person, and each published one then appears in the new calendar.
-- **Needs attention, with another reason.** Backroom tried a change about ten times over about four hours, and Google refused it each time. The line under the person's name says what to do. Most often it is **Resync every calendar**, which tries every stopped change again. A line above the list counts the stopped changes, including any for people who have left.
+- **Needs attention, with another reason.** Backroom tried a change about ten times over about four hours, and Google refused it each time. (When Google is simply down, nothing shows as Needs attention: Backroom keeps trying at least hourly and sends everything once Google is back.) The line under the person's name says what to do. Most often it is **Resync every calendar**, which tries every stopped change again. A line above the list counts the stopped changes, including any for people who have left.
 - **Google stopped accepting the app's access.** The permission was taken back, or the app was left in Testing for more than seven days. Check step 4, then press **Reconnect Google account**. No change is lost: everything made in the meantime is sent once you reconnect.
 
 **Resync every calendar** rebuilds every calendar from the schedule and tries every stopped change again. Use it if someone deleted their calendar. Renaming the business, changing its time zone, or renaming a location or changing its address needs no Resync: Backroom resends the upcoming shifts by itself. Events of shifts that are already over keep the old details.
@@ -91,6 +91,18 @@ Each person can then open Google Calendar on their phone or computer and find a 
 ## If you change TOKEN_KEY
 
 Backroom stores the Google permission encrypted with the `TOKEN_KEY` secret. If you change that secret, Backroom can no longer read the stored permission, and the card asks you to reconnect. Nothing is lost: changes made in the meantime wait, no shift is deleted, and once you press **Reconnect Google account** and connect the same account, Backroom checks every person's calendar and every published shift from the last four weeks and resends what is needed.
+
+## If you connect a different Google account
+
+Connecting another account while one is connected (with **Reconnect Google account** and a different choice) makes new calendars in the new account and shares them again. The old account's calendars stay where they were, still shared with your staff and no longer updated, so staff would see two schedules. Backroom cannot delete them, because it no longer has access to that account.
+
+The calendar card shows a notice naming the old account. To clear it:
+
+1. Open Google Calendar signed in as the old account.
+2. Under **My calendars**, find each calendar named after your business and a person. Open its **Settings and sharing** and choose **Delete**.
+3. Back in Backroom, press **I deleted them** on the notice.
+
+If you disconnected first and then connected another account, no notice appears: step 2 of **How to disconnect** below already covers those calendars.
 
 ## How to disconnect
 
