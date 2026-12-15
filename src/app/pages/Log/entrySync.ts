@@ -54,8 +54,12 @@ export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) =
 export function createEntrySync(deps: EntrySyncDeps) {
   const states = new Map<string, { slot: LogSlot; state: SlotState }>()
   const listeners = new Map<string, Set<() => void>>()
+  const watchers = new Set<() => void>()
+  // Bumped by `clear`, so an answer to a request sent before it changes nothing.
+  let generation = 0
 
   const get = (slot: LogSlot): SlotState => states.get(slotId(slot))?.state ?? IDLE
+  const pending = () => [...states.values()].reduce((sum, { state }) => sum + state.ops.length, 0)
 
   function put(slot: LogSlot, state: SlotState) {
     const id = slotId(slot)
@@ -63,6 +67,7 @@ export function createEntrySync(deps: EntrySyncDeps) {
     if (saved) states.delete(id)
     else states.set(id, { slot, state: { ...state, stalled: state.ops.length === 0 ? null : state.stalled } })
     for (const listener of listeners.get(id) ?? []) listener()
+    for (const watcher of watchers) watcher()
   }
 
   function pump(slot: LogSlot) {
@@ -71,12 +76,15 @@ export function createEntrySync(deps: EntrySyncDeps) {
     if (!op || state.sending || state.stalled) return
     if (!deps.online()) return put(slot, { ...state, stalled: 'offline' })
     put(slot, { ...state, sending: true })
+    const sent = generation
     deps.send(slot, op).then(
       async (entry) => {
+        if (sent !== generation) return
         await deps.accepted(slot, entry)
-        finish(slot, op, null)
+        if (sent === generation) finish(slot, op, null)
       },
       (error: unknown) => {
+        if (sent !== generation) return
         const message = deps.refusalOf(error)
         if (message !== null) finish(slot, op, { message, value: op.kind === 'set' ? op.value : op.at })
         else put(slot, { ...get(slot), sending: false, stalled: deps.online() ? 'failed' : 'offline' })
@@ -134,6 +142,30 @@ export function createEntrySync(deps: EntrySyncDeps) {
     },
     /** How many entries hold something the Worker has not accepted, or a refusal still shown. */
     unsaved: () => states.size,
+    /** How many changes the Worker has not accepted yet, the one out included. */
+    pending,
+    /** Calls `watcher` after any change to any entry. */
+    watch(watcher: () => void) {
+      watchers.add(watcher)
+      return () => {
+        watchers.delete(watcher)
+      }
+    },
+    /**
+     * Forgets everything, such as when the person on a shared device changes. Nothing listed is sent, and the answer
+     * to a request already out is ignored. Returns how many changes were not accepted.
+     */
+    clear() {
+      const dropped = pending()
+      generation += 1
+      const slots = [...states.values()].map(({ slot }) => slot)
+      states.clear()
+      for (const slot of slots) {
+        for (const listener of listeners.get(slotId(slot)) ?? []) listener()
+      }
+      for (const watcher of watchers) watcher()
+      return dropped
+    },
   }
 }
 

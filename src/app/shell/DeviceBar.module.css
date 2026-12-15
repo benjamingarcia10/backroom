@@ -29,3 +29,23 @@
 .muted {
   color: var(--color-text-muted);
 }
+
+.lost {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text);
+}
+
+.lost > svg {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--color-danger);
+}
+
+.lost > span {
+  flex: 1;
+}

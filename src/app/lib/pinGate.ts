@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import type { ActingPerson } from '../../shared/api.ts'
+import type { ActingPerson, StillActingResponse } from '../../shared/api.ts'
 import { PIN_IDLE_SECONDS } from '../../shared/domain.ts'
+import { api, ApiRequestError } from './api.ts'
 
 /**
  * On a shared device, who has entered their PIN, and the one PIN prompt that
@@ -33,13 +34,48 @@ export function noteAction() {
   if (acting) setActing({ ...acting, until: new Date(Date.now() + PIN_IDLE_SECONDS * 1000).toISOString() })
 }
 
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 export function useActing(): ActingPerson | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
+  return useSyncExternalStore(subscribe, () => acting)
+}
+
+export const currentActing = () => acting
+
+/** Calls `listener` with whoever is acting each time that changes, their PIN entry's new end included. */
+export function watchActing(listener: (next: ActingPerson | null) => void) {
+  return subscribe(() => listener(acting))
+}
+
+/** True on a shared device, where the device shell has registered the PIN prompt. */
+export const onSharedDevice = () => asker !== null
+
+/** How often typing tells the Worker the person is still at it: well inside PIN_IDLE_SECONDS, and not on every key. */
+const STILL_ACTING_MS = 15_000
+let toldAt = 0
+
+/**
+ * The acting person is typing, which saves nothing until they leave the field. Typing is still an action, so the
+ * Worker, and then this page, give their PIN entry another PIN_IDLE_SECONDS.
+ */
+export function stillActing() {
+  const person = acting?.personId
+  if (!person || Date.now() - toldAt < STILL_ACTING_MS) return
+  toldAt = Date.now()
+  api<StillActingResponse>('/device/active', { method: 'POST', actingAs: person }).then(
+    (answer) => {
+      if (answer.acting?.personId === acting?.personId) setActing(answer.acting)
     },
-    () => acting,
+    (error: unknown) => {
+      toldAt = 0
+      // The Worker no longer has this person acting, so the page must not either.
+      if (error instanceof ApiRequestError && error.code === 'acting_changed' && acting?.personId === person) setActing(null)
+    },
   )
 }
 

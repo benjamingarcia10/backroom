@@ -243,3 +243,28 @@ describe('a times field', () => {
     ])
   })
 })
+
+describe('clearing the record when the person on a shared device changes', () => {
+  it('drops every change, sends none of them, and ignores the answer to one already out', async () => {
+    const { sync, calls, accepted, last } = harness()
+    sync.set(slot, 4, null)
+    sync.set(slot, 5, null)
+    sync.add(other, '2026-03-08T15:00:00.000Z')
+    expect(calls).toHaveLength(2)
+    expect(sync.pending()).toBe(3)
+
+    const watched = vi.fn()
+    sync.watch(watched)
+    expect(sync.clear()).toBe(3)
+    expect(watched).toHaveBeenCalled()
+    expect(sync.pending()).toBe(0)
+    expect(phaseOf(sync.get(slot))).toBeNull()
+
+    await calls[0]?.accept({ fieldId: slot.fieldId, personId: slot.personId, locationId: slot.locationId, date: slot.date, value: 4, updatedAt: '', updatedByName: null })
+    await last().fail(new Refused('Someone else is using this device now.'))
+    expect(accepted).toHaveLength(0)
+    expect(calls).toHaveLength(2)
+    expect(sync.get(slot)).toEqual(sync.get(other))
+    expect(sync.get(other).refusal).toBeNull()
+  })
+})

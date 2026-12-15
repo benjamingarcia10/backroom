@@ -79,7 +79,7 @@ export default function TodayPage() {
             )}
           </Card>
         )}
-        {!device && <ShiftLog />}
+        <ShiftLog />
         <TodayWork />
         <Card title="Open today" flush className={styles.locations}>
           {workplace.data ? (

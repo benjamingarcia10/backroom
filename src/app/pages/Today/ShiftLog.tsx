@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Clock, NotebookPen, TriangleAlert, WifiOff, X } from 'lucide-react'
+import { Clock, KeyRound, NotebookPen, TriangleAlert, WifiOff, X } from 'lucide-react'
 import { Link } from 'react-router'
 import type { LogEntryView, LogFieldView, LogPlace } from '../../../shared/api.ts'
 import { roleAtLeast } from '../../../shared/domain.ts'
 import { parseLogValue, readNumberInput, type LogValue } from '../../../shared/log.ts'
 import { formatTimeRange } from '../../../shared/time.ts'
 import { useSession } from '../../lib/bootstrap.ts'
+import { askForPin, stillActing, useActing } from '../../lib/pinGate.ts'
 import { Button, Card, EmptyState, Field, IconButton, Input, SegmentedControl, Textarea } from '../../ui/index.ts'
 import { useEntrySync, useLogToday } from '../Log/data.ts'
 import { phaseOf, sameValue, shownTimes, shownValue, unsavedTimes, type LogSlot, type Phase } from '../Log/entrySync.ts'
@@ -15,14 +16,41 @@ import styles from '../Log/Log.module.css'
 /**
  * The shift log on Today: one card per place the person works that day, with
  * the business's fields to fill in. It renders nothing while the module is
- * off or the person has no shift.
+ * off or the person has no shift. On a shared device it is the log of whoever entered their PIN, and a new person
+ * gets a fresh card, so nothing typed by the last one shows.
  */
 export function ShiftLog() {
-  const { business, viewer } = useSession()
+  const { business, viewer, device } = useSession()
+  const acting = useActing()
   const enabled = business.modules.includes('shift_log')
-  const log = useLogToday(enabled)
+  const personId = device ? (acting?.personId ?? null) : viewer.personId
 
-  if (!enabled || log.isPending) return null
+  if (!enabled) return null
+  if (personId === null) {
+    return (
+      <Card title="Shift log">
+        <EmptyState
+          icon={<KeyRound />}
+          title="Fill in your shift log"
+          action={
+            <Button variant="secondary" onClick={() => void askForPin()}>
+              Enter your PIN
+            </Button>
+          }
+        >
+          Your log for today opens once you enter your PIN.
+        </EmptyState>
+      </Card>
+    )
+  }
+  return <PersonLog key={personId} personId={personId} />
+}
+
+function PersonLog({ personId }: { personId: string }) {
+  const { viewer } = useSession()
+  const log = useLogToday(personId, true)
+
+  if (log.isPending) return null
   if (log.isError) {
     return (
       <Card title="Shift log">
@@ -45,11 +73,20 @@ export function ShiftLog() {
     )
   }
   return places.map((place) => (
-    <LogCard key={place.locationId} place={place} fields={fields} date={date} entries={log.data.entries} several={places.length > 1} />
+    <LogCard
+      key={place.locationId}
+      personId={personId}
+      place={place}
+      fields={fields}
+      date={date}
+      entries={log.data.entries}
+      several={places.length > 1}
+    />
   ))
 }
 
 interface LogCardProps {
+  personId: string
   place: LogPlace
   fields: LogFieldView[]
   entries: LogEntryView[]
@@ -57,8 +94,8 @@ interface LogCardProps {
   several: boolean
 }
 
-function LogCard({ place, fields, entries, date, several }: LogCardProps) {
-  const { business, viewer } = useSession()
+function LogCard({ personId, place, fields, entries, date, several }: LogCardProps) {
+  const { business } = useSession()
   const [status, setStatus] = useState('')
   const title = several ? `Shift log, ${place.name}` : 'Shift log'
   const entryFor = (field: LogFieldView) => entries.find((entry) => entry.fieldId === field.id && entry.locationId === place.locationId)
@@ -85,7 +122,7 @@ function LogCard({ place, fields, entries, date, several }: LogCardProps) {
           const props: FieldControlProps = {
             field,
             value: entry?.value ?? null,
-            slot: { personId: viewer.personId, fieldId: field.id, locationId: place.locationId, date },
+            slot: { personId, fieldId: field.id, locationId: place.locationId, date },
             onSaved: setStatus,
           }
           return <FieldControl key={field.id} {...props} />
@@ -254,6 +291,8 @@ function TypedField(props: FieldControlProps) {
       setError(undefined)
       setText(event.target.value)
       revert(read(event.target.value))
+      // Typing saves nothing until the person leaves the field, so on a shared device it must keep their turn alive.
+      stillActing()
     },
     onFocus: () => {
       focused.current = true
