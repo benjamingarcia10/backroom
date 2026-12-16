@@ -82,6 +82,8 @@ export interface IdTokenOverrides {
   exp?: number
   iss?: string
   email_verified?: boolean
+  /** The Google account's own id. Each email gets one of its own unless a test says otherwise. */
+  sub?: string
 }
 
 export interface SignInAttempt {
@@ -130,6 +132,7 @@ export async function signIn(
   const claims = {
     iss: 'https://accounts.google.com',
     aud: authorize.searchParams.get('client_id'),
+    sub: `google-${email.toLowerCase()}`,
     email,
     email_verified: true,
     nonce: authorize.searchParams.get('nonce'),

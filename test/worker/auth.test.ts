@@ -49,6 +49,12 @@ describe('before setup', () => {
     expect(bootstrap).toMatchObject({ setup: false, viewer: { email: OWNER, role: 'owner' }, business: null })
   })
 
+  it('refuses another Google account that holds the owner’s address', async () => {
+    const attempt = await signIn(OWNER, { claims: { sub: 'not-the-owner' } })
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=other_account')
+    expect(attempt.cookie).toBeNull()
+  })
+
   it('keeps every other route shut until the wizard has run', async () => {
     const { cookie } = await signIn(OWNER)
     for (const path of ['/api/people', '/api/settings', '/api/workplace']) {
@@ -184,6 +190,30 @@ describe('after setup', () => {
     const out = await call('/api/auth/sign-out', { method: 'POST', cookie: cookie ?? '' })
     expect(out.status).toBe(200)
     expect((await call('/api/people', { cookie: cookie ?? '' })).status).toBe(401)
+  })
+})
+
+describe('the Google account a person signs in with', () => {
+  const BOUND = 'bound@example.com'
+  const location = async (sub: string) => (await signIn(BOUND, { claims: { sub } })).response.headers.get('location')
+
+  it('is the first one to sign in, and another account that later holds the address is refused', async () => {
+    await addPerson(BOUND, 'staff', 'invited')
+    expect(await location('first-account')).toBe(`${ORIGIN}/`)
+    const other = await signIn(BOUND, { claims: { sub: 'second-account' } })
+    expect(other.response.headers.get('location')).toBe('/sign-in?error=other_account')
+    expect(other.cookie).toBeNull()
+    expect(await location('first-account')).toBe(`${ORIGIN}/`)
+  })
+
+  it('changes only when a manager removes the address and invites it again', async () => {
+    const owner = (await signIn(OWNER)).cookie ?? ''
+    expect((await call(`/api/people/per-${BOUND}`, { method: 'DELETE', cookie: owner })).status).toBe(200)
+    const invited = await call('/api/people', { method: 'POST', cookie: owner, body: { email: BOUND, displayName: 'Bound', role: 'staff' } })
+    expect(invited.status).toBe(201)
+
+    expect(await location('second-account')).toBe(`${ORIGIN}/`)
+    expect(await location('first-account')).toBe('/sign-in?error=other_account')
   })
 })
 
