@@ -151,16 +151,20 @@ function queuePeople(db: Database, personIds: string[]): Statement {
  * values being replaced. Every event shows the business name and its times
  * depend on the time zone, so a change to either queues each published shift
  * from `from` on. A new name also renames every calendar. Events before
- * `from` keep the old values: those shifts are over.
+ * `from` keep the old values: those shifts are over. `saves` is the save's own
+ * condition, so a save it refuses queues nothing.
  */
-export function queueBusinessChange(db: Database, next: BusinessInfo, from: IsoDate): [Statement, Statement] {
+export function queueBusinessChange(db: Database, next: BusinessInfo, from: IsoDate, saves: SQL): [Statement, Statement] {
   return [
     enqueue(
       db,
       sql`SELECT 'shift' AS kind, id FROM (${publishedSince(from)})
-        WHERE ${connected} AND EXISTS (SELECT 1 FROM business WHERE name IS NOT ${next.name} OR time_zone IS NOT ${next.timeZone})`,
+        WHERE ${connected} AND EXISTS (SELECT 1 FROM business WHERE (name IS NOT ${next.name} OR time_zone IS NOT ${next.timeZone}) AND (${saves}))`,
     ),
-    enqueue(db, sql`SELECT 'person' AS kind, person_id AS id FROM calendar_link WHERE ${connected} AND EXISTS (SELECT 1 FROM business WHERE name IS NOT ${next.name})`),
+    enqueue(
+      db,
+      sql`SELECT 'person' AS kind, person_id AS id FROM calendar_link WHERE ${connected} AND EXISTS (SELECT 1 FROM business WHERE name IS NOT ${next.name} AND (${saves}))`,
+    ),
   ]
 }
 

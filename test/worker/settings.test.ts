@@ -1,8 +1,11 @@
+import { env } from 'cloudflare:workers'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SettingsResponse, WorkplaceResponse } from '../../src/shared/api.ts'
 import { router } from '../../src/worker/app.ts'
 import { allow, guard } from '../../src/worker/auth/guard.ts'
-import { auditActions, call, cookieFor, errorCode, migrate, seedBusiness, useApp } from './support.ts'
+import { enrol } from './device-support.ts'
+import { raceBeforeBatch } from './race-support.ts'
+import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, useApp } from './support.ts'
 
 let owner: string | undefined
 let staff: string | undefined
@@ -230,6 +233,27 @@ describe('the week start', () => {
     expect(renamed.status).toBe(200)
     expect((await settings()).business).toMatchObject({ name: 'Shop Renamed Again', weekStart: 1 })
   })
+
+  it('queues no calendar changes when a new week start is refused', async () => {
+    const place = (await settings()).locations.find((location) => !location.archived)
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO calendar_account (id, email, refresh_token) VALUES (1, 'calendars@example.com', 'sealed')"),
+      env.DB.prepare("INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('wk-later', ?, '2099-07-06', 'published', '2031-01-01T00:00:00Z')").bind(place?.id),
+      env.DB.prepare("INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES ('shift-later', 'wk-later', 'per-staff@example.com', '2099-07-06', 540, 1020)"),
+    ])
+    try {
+      const refused = await put('/api/settings/business', { ...business(0), name: 'Shop Never Renamed' })
+      expect(refused.status).toBe(409)
+      const queued = await env.DB.prepare('SELECT count(*) AS total FROM sync_outbox').first<{ total: number }>()
+      expect(queued?.total).toBe(0)
+
+      expect((await put('/api/settings/business', { ...business(1), name: 'Shop Renamed Once More' })).status).toBe(200)
+      const requeued = await env.DB.prepare("SELECT count(*) AS total FROM sync_outbox WHERE kind = 'shift' AND subject_id = 'shift-later'").first<{ total: number }>()
+      expect(requeued?.total).toBe(1)
+    } finally {
+      await env.DB.batch([env.DB.prepare('DELETE FROM sync_outbox'), env.DB.prepare('DELETE FROM calendar_account')])
+    }
+  })
 })
 
 describe('anyone below owner', () => {
@@ -241,5 +265,45 @@ describe('anyone below owner', () => {
       expect((await call('/api/settings/locations', { method: 'POST', cookie, body: { name: 'X', hours: [] } })).status).toBe(403)
       expect((await call('/api/workplace', { cookie })).status).toBe(200)
     }
+  })
+})
+
+describe('archiving locations', () => {
+  const addPlace = async (name: string): Promise<string> => ((await (await post('/api/settings/locations', { name, hours: [] })).json()) as { id: string }).id
+  const active = async () => (await settings()).locations.filter((location) => !location.archived).map((location) => location.id)
+
+  it('signs out its shared devices for good, so restoring it brings none back', async () => {
+    await addPerson('manager@example.com', 'manager')
+    const popUp = await addPlace('Pop-up')
+    const tablet = (await enrol('manager@example.com', popUp)).cookie
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(200)
+
+    expect((await remove(`/api/settings/locations/${popUp}`)).status).toBe(200)
+    expect((await put(`/api/settings/locations/${popUp}`, { name: 'Pop-up', hours: [] })).status).toBe(200)
+
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(401)
+  })
+
+  it('keeps the shared devices of a location whose archive is refused', async () => {
+    const only = await addPlace('Only Place')
+    await env.DB.prepare('UPDATE location SET archived_at = ?1 WHERE archived_at IS NULL AND id <> ?2').bind(new Date().toISOString(), only).run()
+    const tablet = (await enrol('manager@example.com', only)).cookie
+    expect((await remove(`/api/settings/locations/${only}`)).status).toBe(409)
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(200)
+  })
+
+  it('keeps one location when the others are archived at the same moment', async () => {
+    const kept = await addPlace('Harbour')
+    raceBeforeBatch(/^update "?location"?/i, () =>
+      env.DB.prepare('UPDATE location SET archived_at = ?1 WHERE archived_at IS NULL AND id <> ?2').bind(new Date().toISOString(), kept).run(),
+    )
+    try {
+      const refused = await remove(`/api/settings/locations/${kept}`)
+      expect(refused.status).toBe(409)
+      expect(await errorCode(refused)).toBe('last_location')
+    } finally {
+      useApp(null)
+    }
+    expect(await active()).toEqual([kept])
   })
 })
