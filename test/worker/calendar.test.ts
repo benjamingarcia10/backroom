@@ -157,6 +157,13 @@ describe('connecting the business account', () => {
     expect(cleared).toMatch(/; Path=\/(;|$)/i)
   })
 
+  it('marks the pending connection Secure on a custom domain served over plain http too', async () => {
+    const base = 'http://shop.example'
+    const owner = (await signIn('owner@example.com', { base })).cookie ?? ''
+    const start = await call('/api/calendar/connect', { method: 'POST', base, cookie: owner })
+    expect(start.headers.getSetCookie().find((value) => value.startsWith('__Host-backroom_calendar='))).toMatch(/; Secure(;|$)/i)
+  })
+
   it('ignores a pending connection without the prefix, as one planted by another subdomain arrives', async () => {
     expect((await connectThroughGoogle({ pendingName: 'backroom_calendar' })).response.headers.get('location')).toBe('/settings?calendar=expired#calendar')
     expect((await status()).connection).toBeNull()

@@ -23,16 +23,18 @@ export interface CallOptions {
   /** Set to null to send the request the way another site's page would, with no Origin. */
   origin?: string | null
   headers?: Record<string, string>
+  /** Another address the app is served at, such as a custom domain over plain http. Origin follows it. */
+  base?: string
 }
 
 export function call(path: string, options: CallOptions = {}): Promise<Response> {
-  const { method = 'GET', body, cookie, origin = ORIGIN } = options
+  const { method = 'GET', body, cookie, base = ORIGIN, origin = base } = options
   const headers = new Headers(options.headers)
   if (cookie) headers.set('cookie', cookie)
   if (origin) headers.set('origin', origin)
   if (body !== undefined) headers.set('content-type', 'application/json')
   return target(
-    new Request(`${ORIGIN}${path}`, {
+    new Request(`${base}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -108,10 +110,12 @@ export async function signIn(
     callbackCookie?: string
     /** Sends the pending sign-in back under this cookie name, as a cookie planted by another subdomain would arrive. */
     pendingName?: string
+    /** Signs in at another address the app is served at. See `CallOptions.base`. */
+    base?: string
   } = {},
 ): Promise<SignInAttempt> {
   const query = options.query ?? (options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : '')
-  const start = await call(`/api/auth/google/start${query}`)
+  const start = await call(`/api/auth/google/start${query}`, { base: options.base })
   const authorize = new URL(start.headers.get('location') ?? '')
   const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
   let pending = cookieFrom(start, '__Host-backroom_signin') ?? cookieFrom(start, 'backroom_signin')
@@ -139,8 +143,8 @@ export async function signIn(
   try {
     const state = options.tamperState ? 'not-the-state' : authorize.searchParams.get('state')
     const cookie = [pending, options.callbackCookie].filter(Boolean).join('; ') || undefined
-    const response = await call(`/api/auth/google/callback?code=test-code&state=${state}`, { cookie })
-    return { response, cookie: cookieFrom(response, SESSION_COOKIE), tokenUrl }
+    const response = await call(`/api/auth/google/callback?code=test-code&state=${state}`, { cookie, base: options.base })
+    return { response, cookie: cookieFrom(response, SESSION_COOKIE) ?? cookieFrom(response, 'backroom_session'), tokenUrl }
   } finally {
     vi.unstubAllGlobals()
   }

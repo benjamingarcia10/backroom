@@ -268,6 +268,14 @@ describe('enrolling a device', () => {
     const response = await call('/api/devices', { method: 'POST', cookie: manager, body: { name: 'Tablet', locationId: 'nowhere' } })
     expect(response.status).toBe(404)
   })
+
+  it('sets the cookie Secure and bound to the host on a custom domain served over plain http too', async () => {
+    const base = 'http://shop.example'
+    const { cookie } = await signIn('manager@example.com', { base })
+    const response = await call('/api/devices', { method: 'POST', base, cookie: cookie ?? '', body: { name: 'Plain http tablet', locationId: MAIN } })
+    expect(response.status).toBe(201)
+    expect(setCookieHeader(response, DEVICE_COOKIE)).toMatch(/; Secure(;|$)/i)
+  })
 })
 
 async function auditCount(action: string) {

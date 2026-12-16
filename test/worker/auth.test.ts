@@ -300,6 +300,23 @@ describe('the pending sign-in cookie', () => {
   })
 })
 
+describe('the cookies on each kind of host', () => {
+  const header = (response: Response, name: string) => response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`))
+
+  it('are Secure and bound to the host on a custom domain served over plain http', async () => {
+    const base = 'http://shop.example'
+    expect(header(await call('/api/auth/google/start', { base }), '__Host-backroom_signin')).toMatch(/; Secure(;|$)/i)
+    expect(header((await signIn(OWNER, { base })).response, '__Host-backroom_session')).toMatch(/; Secure(;|$)/i)
+  })
+
+  it.each(['http://127.0.0.1:4317', 'http://localhost:5173'])('keep the plain name, without Secure, on %s where local development runs', async (base) => {
+    expect(header(await call('/api/auth/google/start', { base }), 'backroom_signin')).not.toMatch(/Secure/i)
+    const attempt = await signIn(OWNER, { base })
+    expect(header(attempt.response, 'backroom_session')).not.toMatch(/Secure/i)
+    expect((await call('/api/people', { base, cookie: attempt.cookie ?? '' })).status).toBe(200)
+  })
+})
+
 describe('requests from another site', () => {
   it('cannot change anything, even with a valid session cookie', async () => {
     const { cookie } = await signIn(OWNER)
