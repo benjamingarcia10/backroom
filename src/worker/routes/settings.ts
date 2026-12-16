@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, count, eq, sql } from 'drizzle-orm'
 import type { SettingsResponse } from '../../shared/api.ts'
 import { normalizeModules } from '../../shared/modules.ts'
 import { todayIn } from '../../shared/time.ts'
@@ -131,19 +131,18 @@ export const settings = router()
     const db = database(c.env)
     const row = await db.select().from(location).where(eq(location.id, id)).get()
     if (!row) return refuse(c, 404, 'not_found', 'That location no longer exists.')
-    const others = await db
-      .select({ total: count() })
-      .from(location)
-      .where(and(isNull(location.archivedAt), ne(location.id, id)))
-      .get()
-    if (!others?.total) {
+    // Archived, not deleted, so schedules that already point at the location keep their history.
+    const [archived] = await db.batch([
+      db
+        .update(location)
+        .set({ archivedAt: now() })
+        .where(and(eq(location.id, id), sql`EXISTS (SELECT 1 FROM location AS other WHERE other.archived_at IS NULL AND other.id <> location.id)`))
+        .returning({ id: location.id }),
+      auditIfChanged(db, c.var.viewer, { action: 'location.archived', entity: 'location', entityId: id, detail: { name: row.name } }),
+    ])
+    if (archived.length === 0) {
       return refuse(c, 409, 'last_location', 'A business needs at least one location. Add another before archiving this one.')
     }
-    // Archived, not deleted, so schedules that already point at the location keep their history.
-    await db.batch([
-      db.update(location).set({ archivedAt: now() }).where(eq(location.id, id)),
-      audit(db, c.var.viewer, { action: 'location.archived', entity: 'location', entityId: id, detail: { name: row.name } }),
-    ])
     return c.json({ ok: true })
   })
 
