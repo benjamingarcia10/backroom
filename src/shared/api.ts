@@ -25,6 +25,9 @@ export interface Viewer {
   role: Role
 }
 
+/** Why a sign-in ended on the sign-in page. The page turns each into a sentence. */
+export type SignInError = 'cancelled' | 'expired' | 'google' | 'not_owner' | 'not_invited' | 'other_account' | 'shared_device'
+
 export interface BootstrapResponse {
   /** False until the owner has finished the setup wizard. */
   setup: boolean

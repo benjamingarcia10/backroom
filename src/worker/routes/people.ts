@@ -62,7 +62,7 @@ export const people = router()
     const fields = { displayName: input.displayName, role: input.role, state: 'invited' as const }
     await db.batch([
       existing
-        ? db.update(person).set({ ...fields, updatedAt: new Date().toISOString() }).where(eq(person.id, id))
+        ? db.update(person).set({ ...fields, googleSub: null, updatedAt: new Date().toISOString() }).where(eq(person.id, id))
         : db.insert(person).values({ id, email: input.email, ...fields }),
       audit(db, viewer, {
         action: 'person.invited',

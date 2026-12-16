@@ -6,6 +6,7 @@ import type { CalendarConnectResult, CalendarConnectStart, CalendarPersonStatus,
 import { calendarCallbackSchema } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
 import { audit } from '../audit.ts'
+import { appCookie } from '../auth/cookies.ts'
 import { base64Url, fromBase64Url, randomToken, sha256 } from '../auth/encoding.ts'
 import { emailFromIdToken } from '../auth/google.ts'
 import { allow } from '../auth/guard.ts'
@@ -16,7 +17,7 @@ import { database } from '../db/client.ts'
 import { calendarAccount, calendarLink, person, syncOutbox } from '../db/schema.ts'
 import { query } from '../validate.ts'
 
-/** Only an owner connects the business's Google account, and only while the module is on. */
+/** Only an owner connects the business's Google account, and only while the module is on. Disconnecting works with it off. */
 const owner = allow({ role: 'owner', module: 'calendar_sync' })
 
 const PENDING_COOKIE = 'backroom_calendar'
@@ -28,14 +29,9 @@ function callbackUrl(c: Context): string {
   return `${new URL(c.req.url).origin}/api/calendar/callback`
 }
 
-function pendingCookieOptions(c: Context) {
-  return {
-    path: '/api/calendar',
-    httpOnly: true,
-    secure: new URL(c.req.url).protocol === 'https:',
-    // Lax, because the browser arrives at the callback from Google's site.
-    sameSite: 'Lax',
-  } as const
+function pendingCookie(c: Context) {
+  // Lax, because the browser arrives at the callback from Google's site.
+  return appCookie(c, PENDING_COOKIE, 'Lax')
 }
 
 const backToSettings = (c: Context, result: CalendarConnectResult) => c.redirect(`/settings?calendar=${result}#calendar`, 302)
@@ -128,17 +124,16 @@ export const calendar = router()
       access_type: 'offline',
       prompt: 'consent select_account',
     }).toString()
-    setCookie(c, PENDING_COOKIE, base64Url(new TextEncoder().encode(JSON.stringify(pending))), {
-      ...pendingCookieOptions(c),
-      maxAge: PENDING_SECONDS,
-    })
+    const pendingAt = pendingCookie(c)
+    setCookie(c, pendingAt.name, base64Url(new TextEncoder().encode(JSON.stringify(pending))), { ...pendingAt.options, maxAge: PENDING_SECONDS })
     const body: CalendarConnectStart = { url: url.toString() }
     return c.json(body)
   })
 
   .get('/callback', owner, query(calendarCallbackSchema), async (c) => {
-    const cookie = getCookie(c, PENDING_COOKIE)
-    deleteCookie(c, PENDING_COOKIE, pendingCookieOptions(c))
+    const pendingAt = pendingCookie(c)
+    const cookie = getCookie(c, pendingAt.name)
+    deleteCookie(c, pendingAt.name, pendingAt.options)
     const answer = c.req.valid('query')
 
     let pending: z.infer<typeof pendingSchema>
@@ -229,7 +224,8 @@ export const calendar = router()
     return c.json({ ok: true })
   })
 
-  .post('/disconnect', owner, async (c) => {
+  // With no module, so an owner who switched calendar sync off can still take back the app's Google access.
+  .post('/disconnect', allow({ role: 'owner' }), async (c) => {
     const db = database(c.env)
     const account = await db.select().from(calendarAccount).get()
     if (!account) return c.json({ ok: true })

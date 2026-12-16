@@ -268,6 +268,14 @@ describe('enrolling a device', () => {
     const response = await call('/api/devices', { method: 'POST', cookie: manager, body: { name: 'Tablet', locationId: 'nowhere' } })
     expect(response.status).toBe(404)
   })
+
+  it('sets the cookie Secure and bound to the host on a custom domain served over plain http too', async () => {
+    const base = 'http://shop.example'
+    const { cookie } = await signIn('manager@example.com', { base })
+    const response = await call('/api/devices', { method: 'POST', base, cookie: cookie ?? '', body: { name: 'Plain http tablet', locationId: MAIN } })
+    expect(response.status).toBe(201)
+    expect(setCookieHeader(response, DEVICE_COOKIE)).toMatch(/; Secure(;|$)/i)
+  })
 })
 
 async function auditCount(action: string) {
@@ -456,7 +464,7 @@ describe('a browser is a shared device or someoneâ€™s own, never both', () 
     const start = await call('/api/auth/google/start', { cookie: device })
     expect(start.status).toBe(302)
     expect(start.headers.get('location')).toBe('/sign-in?error=shared_device')
-    expect(setCookieHeader(start, 'backroom_signin')).toBeUndefined()
+    expect(start.headers.getSetCookie().filter((header) => header.includes('backroom_signin='))).toEqual([])
   })
 
   it('creates no personal session at the sign-in callback while a device cookie is present, live or dead', async () => {
