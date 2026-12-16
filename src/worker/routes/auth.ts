@@ -55,7 +55,7 @@ function nameFromEmail(email: string): string {
 
 /**
  * Whether `sub` is the Google account this person signs in with. Their first sign-in records it.
- * coalesce, so of two accounts signing in at once only the first is recorded and the other is refused.
+ * The write keeps an account already recorded, so of two accounts signing in at once only the first is kept and the other is refused.
  */
 async function isTheirAccount(db: Database, row: { id: string; googleSub: string | null }, sub: string): Promise<boolean> {
   if (row.googleSub) return row.googleSub === sub
