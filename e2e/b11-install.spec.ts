@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { PINS, setPinAs } from './support/devices.ts'
-import { DEMO_ACCOUNTS, DEMO_BUSINESS, expect, resetDatabase, shellReady, test } from './support/test.ts'
+import { addStyles, DEMO_ACCOUNTS, DEMO_BUSINESS, expect, resetDatabase, shellReady, test } from './support/test.ts'
 
 async function openAccount(page: Page) {
   await page.getByTestId('account-button').filter({ visible: true }).click()
@@ -94,7 +94,7 @@ test.describe('installing to a home screen', () => {
     // An iPhone with a notch reports these insets; the browser here has none, so the test supplies them.
     const top = 59
     const bottom = 34
-    await page.addStyleTag({ content: `:root { --safe-top: ${top}px; --safe-bottom: ${bottom}px; }` })
+    await addStyles(page, `:root { --safe-top: ${top}px; --safe-bottom: ${bottom}px; }`)
     const height = page.viewportSize()?.height ?? 0
     // The app's own chrome: a card's header inside the page scrolls, and may sit below the fold.
     const controls = page.locator(':is(header, nav):not(main *) :is(a, button)').filter({ visible: true })

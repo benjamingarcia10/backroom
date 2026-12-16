@@ -95,6 +95,15 @@ export async function shellReady(page: Page): Promise<void> {
 }
 
 /** True when nothing makes the page wider than the screen. */
+/** Adds CSS to the page through a constructed sheet, which the page's style-src policy allows where a <style> tag is refused. */
+export async function addStyles(page: Page, css: string): Promise<void> {
+  await page.evaluate((text) => {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(text)
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+  }, css)
+}
+
 export async function hasNoHorizontalScroll(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const root = document.documentElement
