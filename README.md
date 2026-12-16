@@ -90,3 +90,7 @@ Every phase of the first release is built: the schedule, time off, trades, hours
 - Setup is a deploy button plus the wizard, and the same steps work for every new business.
 - Modules are switches, so a business turns on only what it uses.
 - The app works on a laptop and on a phone.
+
+## License
+
+[MIT](LICENSE)
