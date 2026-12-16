@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { router, type AppEnv } from '../app.ts'
 import { audit } from '../audit.ts'
+import { appCookie } from '../auth/cookies.ts'
 import { base64Url, fromBase64Url } from '../auth/encoding.ts'
 import { deviceToken } from '../auth/device.ts'
 import { beginSignIn, completeSignIn } from '../auth/google.ts'
@@ -40,14 +41,9 @@ function safeReturnUrl(c: Context, value: string | undefined): string {
   return url?.origin === origin ? `${origin}${url.pathname}${url.search}${url.hash}` : `${origin}/`
 }
 
-function pendingCookieOptions(c: Context) {
-  return {
-    path: '/api/auth',
-    httpOnly: true,
-    secure: new URL(c.req.url).protocol === 'https:',
-    // Lax, because the browser arrives at the callback from Google's site.
-    sameSite: 'Lax',
-  } as const
+function pendingCookie(c: Context) {
+  // Lax, because the browser arrives at the callback from Google's site.
+  return appCookie(c, PENDING_COOKIE, 'Lax')
 }
 
 function backToSignIn(c: Context, error: SignInError) {
@@ -94,12 +90,14 @@ export const auth = router()
     const value = base64Url(
       new TextEncoder().encode(JSON.stringify({ ...pending, returnTo: safeReturnUrl(c, c.req.query('return')) })),
     )
-    setCookie(c, PENDING_COOKIE, value, { ...pendingCookieOptions(c), maxAge: PENDING_SECONDS })
+    const pendingAt = pendingCookie(c)
+    setCookie(c, pendingAt.name, value, { ...pendingAt.options, maxAge: PENDING_SECONDS })
     return c.redirect(url, 302)
   })
   .get('/google/callback', allow({ public: true }), async (c) => {
-    const cookie = getCookie(c, PENDING_COOKIE)
-    deleteCookie(c, PENDING_COOKIE, pendingCookieOptions(c))
+    const pendingAt = pendingCookie(c)
+    const cookie = getCookie(c, pendingAt.name)
+    deleteCookie(c, pendingAt.name, pendingAt.options)
     if (deviceToken(c)) return backToSignIn(c, 'shared_device')
 
     let pending: z.infer<typeof pendingSchema>

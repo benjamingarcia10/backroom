@@ -5,6 +5,7 @@ import type { Viewer } from '../../shared/api.ts'
 import type { BusinessRow } from '../app.ts'
 import { database, type Database } from '../db/client.ts'
 import { business, person, session } from '../db/schema.ts'
+import { appCookie } from './cookies.ts'
 import { deviceSession, deviceStatement, deviceToken, forgetDevice, tokenHash, type DeviceSession } from './device.ts'
 import { hmacSha256, randomToken } from './encoding.ts'
 
@@ -16,13 +17,8 @@ const RENEW_BELOW_DAYS = 15
 /** Any route's context, whatever its guard granted. Only the request, the cookies and the bindings are read. */
 type WithEnv = { Bindings: Env }
 
-function isHttps<E extends WithEnv>(c: Context<E>): boolean {
-  return new URL(c.req.url).protocol === 'https:'
-}
-
-function cookieName<E extends WithEnv>(c: Context<E>): string {
-  // The __Host- prefix makes a browser refuse the cookie unless it is Secure and bound to this host alone.
-  return isHttps(c) ? '__Host-backroom_session' : 'backroom_session'
+function sessionCookie<E extends WithEnv>(c: Context<E>) {
+  return appCookie(c, 'backroom_session', 'Lax')
 }
 
 /**
@@ -34,13 +30,8 @@ function sessionId(env: Env, token: string): Promise<string> {
 }
 
 function writeCookie<E extends WithEnv>(c: Context<E>, token: string) {
-  setCookie(c, cookieName(c), token, {
-    path: '/',
-    httpOnly: true,
-    secure: isHttps(c),
-    sameSite: 'Lax',
-    maxAge: SESSION_DAYS * 86_400,
-  })
+  const cookie = sessionCookie(c)
+  setCookie(c, cookie.name, token, { ...cookie.options, maxAge: SESSION_DAYS * 86_400 })
 }
 
 function expiry(now: Date): string {
@@ -78,7 +69,7 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
   if (device) {
     const [devices, businesses] = await db.batch([deviceStatement(db, await tokenHash(c.env, device), now), db.select().from(business)])
     // The device cookie is SameSite=Strict and the sign-in callback arrives from Google, so a session can still be made beside it.
-    if (getCookie(c, cookieName(c))) await endSession(c)
+    if (getCookie(c, sessionCookie(c).name)) await endSession(c)
     const shop = businesses[0] ?? null
     const found = devices[0]
     if (!found) forgetDevice(c)
@@ -86,7 +77,7 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
     return { principal: { kind: 'device', device: await deviceSession(c, db, found, device, now) }, business: shop }
   }
 
-  const token = getCookie(c, cookieName(c))
+  const token = getCookie(c, sessionCookie(c).name)
   if (!token) return { principal: null, business: (await db.select().from(business).get()) ?? null }
 
   const id = await sessionId(c.env, token)
@@ -116,13 +107,14 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
 }
 
 export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void> {
-  const token = getCookie(c, cookieName(c))
+  const cookie = sessionCookie(c)
+  const token = getCookie(c, cookie.name)
   if (token) {
     await database(c.env)
       .delete(session)
       .where(eq(session.id, await sessionId(c.env, token)))
   }
-  deleteCookie(c, cookieName(c), { path: '/', secure: isHttps(c) })
+  deleteCookie(c, cookie.name, cookie.options)
 }
 
 /** Signs a person out everywhere. Put it in the batch that removes them. */
