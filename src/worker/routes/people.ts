@@ -7,7 +7,7 @@ import { audit, auditIfChanged } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
 import { queuePersonIfChanged, queuePersonIfChangedRaw } from '../calendar/outbox.ts'
 import { database } from '../db/client.ts'
-import { person, session } from '../db/schema.ts'
+import { device, person, session } from '../db/schema.ts'
 import { nextPersonState } from '../people/state.ts'
 import { body } from '../validate.ts'
 
@@ -122,7 +122,7 @@ export const people = router()
     const [changed] = await db.batch([
       db
         .update(person)
-        .set({ state: next, updatedAt: new Date().toISOString() })
+        .set({ state: next, updatedAt: new Date().toISOString(), pinHash: null, pinSalt: null, pinFailures: 0, pinLockedUntil: null })
         .where(and(eq(person.id, id), sql.raw(NOT_THE_LAST_OWNER)))
         .returning({ id: person.id }),
       auditIfChanged(db, viewer, {
@@ -134,6 +134,10 @@ export const people = router()
       // Someone who leaves loses their calendar. The audit record just before exists exactly when they left.
       queuePersonIfChanged(db, id),
       db.delete(session).where(and(eq(session.personId, id), removed)),
+      db
+        .update(device)
+        .set({ actingPersonId: null, actingUntil: null, actingTurnEnds: null })
+        .where(and(eq(device.actingPersonId, id), removed)),
     ])
     if (changed.length === 0) return refuse(c, 409, 'last_owner', lastOwner)
     return c.json({ ok: true })
