@@ -6,7 +6,7 @@ Backroom replaces the shared spreadsheet that most small shops run on. It covers
 
 ## Deploy
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OWNER/backroom)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/benjamingarcia10/backroom)
 
 The button copies this repository into your GitHub account, creates the database in your Cloudflare account, applies its migrations, asks for the five secrets below and deploys. Each business gets its own deployment and owns its data. [docs/deploy.md](docs/deploy.md) walks through it, and through the terminal way below.
 
