@@ -17,7 +17,7 @@ import { queueImportedShifts, queueShiftIfChanged, queueWeekIfChanged } from '..
 import type { Database } from '../db/client.ts'
 import { location, person, scheduleWeek, shift, specialDay, task } from '../db/schema.ts'
 import { conflictReason, findConflicts, type Conflict, type ConflictKind } from './conflicts.ts'
-import { approvedTimeOffBetween, availabilityOf, shiftSummary, specialDaysAt, type ShiftRow } from './read.ts'
+import { approvedTimeOffBetween, availabilityOf, onPublishedWeek, shiftSummary, specialDaysAt, type ShiftRow } from './read.ts'
 import { isWeekStart, nextWeekState, weekIdOf } from './week.ts'
 
 type Statement = BatchItem<'sqlite'>
@@ -188,13 +188,26 @@ const personOf = (db: Database, id: string) =>
 const specialDaysOn = (db: Database, locationId: string, from: IsoDate, to: IsoDate = from) =>
   db.select().from(specialDay).where(and(between(specialDay.date, from, to), specialDaysAt(locationId)))
 
+interface NearbyScope {
+  exceptId?: string
+  /** For a check whose answer staff see, which must not reveal a shift on a draft week. */
+  publishedOnly?: boolean
+}
+
 /** Every shift of one person that could overlap a shift on `date`, at any location. */
-function nearbyShifts(db: Database, personId: string, date: IsoDate, exceptId = '') {
+function nearbyShifts(db: Database, personId: string, date: IsoDate, { exceptId = '', publishedOnly = false }: NearbyScope = {}) {
   const window = overlapWindow(date)
   return db
     .select()
     .from(shift)
-    .where(and(eq(shift.personId, personId), between(shift.date, window.from, window.to), ne(shift.id, exceptId)))
+    .where(
+      and(
+        eq(shift.personId, personId),
+        between(shift.date, window.from, window.to),
+        ne(shift.id, exceptId),
+        publishedOnly ? onPublishedWeek(shift.weekId) : undefined,
+      ),
+    )
 }
 
 function closedMessage(label: string, date: IsoDate): string {
@@ -206,9 +219,9 @@ function closedMessage(label: string, date: IsoDate): string {
  * around that day at any location, their availability, and their approved
  * time off around that day.
  */
-function conflictQueries(db: Database, personId: string, date: IsoDate, exceptId = '') {
+function conflictQueries(db: Database, personId: string, date: IsoDate, scope: NearbyScope = {}) {
   const window = overlapWindow(date)
-  return [nearbyShifts(db, personId, date, exceptId), availabilityOf(db, [personId]), approvedTimeOffBetween(db, window.from, window.to, [personId])] as const
+  return [nearbyShifts(db, personId, date, scope), availabilityOf(db, [personId]), approvedTimeOffBetween(db, window.from, window.to, [personId])] as const
 }
 
 /**
@@ -224,9 +237,13 @@ function unlessOverridden(conflicts: Conflict[], override: boolean, name: string
 
 const kindsOf = (conflicts: Conflict[]) => [...new Set(conflicts.map((conflict) => conflict.kind))]
 
-/** What would stand in the way of `personId` working the shift: their other shifts around it, their availability and their approved time off. */
+/**
+ * What would stand in the way of `personId` working the shift: their other
+ * published shifts around it, their availability and their approved time
+ * off. Staff see the answer, so shifts on draft weeks do not count.
+ */
 export async function conflictsIfWorkedBy(db: Database, subject: ShiftTimes & { id: string }, personId: string): Promise<Conflict[]> {
-  const [nearby, rules, timeOff] = await db.batch([...conflictQueries(db, personId, subject.date, subject.id)])
+  const [nearby, rules, timeOff] = await db.batch([...conflictQueries(db, personId, subject.date, { exceptId: subject.id, publishedOnly: true })])
   return findConflicts([{ ...subject, personId }], { shifts: nearby, rules, timeOff })
 }
 
@@ -336,7 +353,7 @@ export async function updateShiftAsRead(
   const [people, days, nearby, rules, timeOff] = await db.batch([
     personOf(db, input.personId),
     specialDaysOn(db, week.locationId, input.date),
-    ...conflictQueries(db, input.personId, input.date, id),
+    ...conflictQueries(db, input.personId, input.date, { exceptId: id }),
   ])
   const who = people[0]
   // Someone who has left keeps the shifts they worked, and those stay editable for the hours record.
