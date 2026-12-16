@@ -51,7 +51,7 @@ function fakeWorld(cloud: FakeCloudflare, answersOrPerson: string[] | Person = [
     holdInterrupt: () => ({ interrupted: () => pressed, release: () => undefined }),
     interactive: person.interactive ?? true,
     accountId: person.accountId ?? null,
-    env: person.env ?? {},
+    env: person.env ?? OWNER_ENV,
     recordCopy: async (name) => void recorded.push(name),
     nodeMajor: 24,
     hasPackages: true,
@@ -60,7 +60,8 @@ function fakeWorld(cloud: FakeCloudflare, answersOrPerson: string[] | Person = [
   return { world, lines, questions, recorded, said: () => lines.join('\n'), pressCtrlC: () => void (pressed = true) }
 }
 
-const OWNER_ANSWERS = { 'owner-email': 'owner@example.com', 'google-client-id': 'client-id', 'google-client-secret': 'client-secret' }
+const OWNER_ANSWERS = { 'owner-email': 'owner@example.com', 'google-client-id': 'client-id' }
+const OWNER_ENV = { GOOGLE_CLIENT_SECRET: 'client-secret' }
 const run = (name?: string, extra: Partial<SetupOptions> = {}): SetupOptions => ({ dryRun: false, yes: false, answers: OWNER_ANSWERS, ...(name ? { name } : {}), ...extra })
 
 /** Runs setup expecting it to stop, and returns what it said last. */
@@ -142,14 +143,14 @@ describe('npm run setup', () => {
   it('takes the Google client secret from GOOGLE_CLIENT_SECRET in the environment without asking for it', async () => {
     const cloud = fakeCloudflare()
     const { world, questions } = fakeWorld(cloud, { env: { GOOGLE_CLIENT_SECRET: 'secret-from-env' } })
-    await setup(world, run('backroom', { answers: { 'owner-email': 'owner@example.com', 'google-client-id': 'client-id' } }))
+    await setup(world, run('backroom'))
     expect(cloud.workers.backroom?.secrets.GOOGLE_CLIENT_SECRET).toBe('secret-from-env')
     expect(questions.join('\n')).not.toMatch(/secret/i)
   })
 
   it('makes a new copy its own database, marks it, deploys, and the copy claims it on its first request', async () => {
     const cloud = fakeCloudflare()
-    const { world, lines, questions } = fakeWorld(cloud, ['', 'not an email', 'owner@example.com', 'client-id', 'client-secret'])
+    const { world, lines, questions } = fakeWorld(cloud, { answers: ['', 'not an email', 'owner@example.com', 'client-id', 'client-secret'], env: {} })
     expect(await setup(world, run(undefined, { answers: {} }))).toBe('https://backroom.shop-name.workers.dev')
     expect(cloud.databases).toMatchObject([{ name: 'backroom', tables: 'backroom', owner: 'backroom', fingerprint: null, migrated: 1 }])
     expect(cloud.workers.backroom).toEqual({
@@ -417,7 +418,7 @@ describe('npm run setup', () => {
 
   it('sets up the Worker WRANGLER_CI_OVERRIDE_NAME names, since that is where Wrangler would deploy', async () => {
     const cloud = fakeCloudflare()
-    const { world, said } = fakeWorld(cloud, { env: { WRANGLER_CI_OVERRIDE_NAME: 'real-shop' } })
+    const { world, said } = fakeWorld(cloud, { env: { ...OWNER_ENV, WRANGLER_CI_OVERRIDE_NAME: 'real-shop' } })
     await setup(world, run('shop'))
     expect(said()).toContain('real-shop, from WRANGLER_CI_OVERRIDE_NAME in your environment')
     expect(Object.keys(cloud.workers)).toEqual(['real-shop'])

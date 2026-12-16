@@ -26,8 +26,9 @@
  * Calendar connection working.
  *
  * Answers can come from flags instead of prompts: --owner-email,
- * --google-client-id, --google-client-secret, and --yes to update an
- * existing copy and use the account without asking.
+ * --google-client-id, and --yes to update an existing copy and use the
+ * account without asking. The Google client secret comes from
+ * GOOGLE_CLIENT_SECRET in the environment, never a flag.
  *
  *   npm run setup -- --name <name> --new-session-key
  *
@@ -57,13 +58,14 @@ export const DEFAULT_NAME = 'backroom'
 const MIN_NODE = 24
 
 type SecretName = (typeof BACKROOM_SECRETS)[number]
-type Secret = { name: SecretName; flag: string; question: string } | { name: SecretName; random: true }
+/** flag null: only the environment variable of the same name answers it, because a flag leaves the secret in shell history and the process list. */
+type Secret = { name: SecretName; flag: string | null; question: string } | { name: SecretName; random: true }
 
 /** The secrets a deployment needs, in the order they are asked for. The random ones are made, never asked. */
 export const SECRETS: readonly Secret[] = [
   { name: 'OWNER_EMAIL', flag: 'owner-email', question: 'The Google account email of the business owner. Only this account can run the first-time setup in the app' },
   { name: 'GOOGLE_CLIENT_ID', flag: 'google-client-id', question: 'The OAuth client ID from your Google Cloud project (docs/google-setup.md shows where to find it)' },
-  { name: 'GOOGLE_CLIENT_SECRET', flag: 'google-client-secret', question: 'The OAuth client secret that belongs to that client ID' },
+  { name: 'GOOGLE_CLIENT_SECRET', flag: null, question: 'The OAuth client secret that belongs to that client ID' },
   { name: 'SESSION_KEY', random: true },
   { name: 'TOKEN_KEY', random: true },
 ]
@@ -319,7 +321,7 @@ export async function setup(world: SetupWorld, options: SetupOptions): Promise<s
     const values: Record<string, string> = {}
     for (const secret of SECRETS) {
       if ('random' in secret || existing.has(secret.name)) continue
-      let answer = options.answers[secret.flag]?.trim() ?? ''
+      let answer = (secret.flag === null ? world.env[secret.name] : options.answers[secret.flag])?.trim() ?? ''
       while (answer === '' || (secret.name === 'OWNER_EMAIL' && !EMAIL.test(answer))) {
         if (answer !== '') world.log('   That does not look like an email address. Try again.')
         answer = (await world.ask(`${secret.question}: `)).trim()
@@ -470,7 +472,11 @@ export function realWorld(): SetupWorld {
 
 if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
   const args = new Set(process.argv.slice(2))
-  const answers = Object.fromEntries(SECRETS.flatMap((secret) => ('flag' in secret && flag(secret.flag) ? [[secret.flag, flag(secret.flag)]] : [])))
+  if (process.argv.slice(2).some((arg) => arg === '--google-client-secret' || arg.startsWith('--google-client-secret='))) {
+    console.error('Setup no longer takes --google-client-secret, because a secret on the command line is kept in your shell history and shown to other programs. Nothing was changed. Leave it out to be asked for it, or set GOOGLE_CLIENT_SECRET in the environment (docs/deploy.md shows how).')
+    process.exit(1)
+  }
+  const answers = Object.fromEntries(SECRETS.flatMap((secret) => ('flag' in secret && secret.flag !== null && flag(secret.flag) ? [[secret.flag, flag(secret.flag)]] : [])))
   const name = flag('name')
   const database = flag('database')
   try {

@@ -99,7 +99,17 @@ Then it writes:
 9. deploys the Worker with the cron and the pages, sending only the answers that are new, through a temporary file it deletes straight after, and on Ctrl+C;
 10. prints your address, the two web addresses to add in Google, and what to do next.
 
-To see the steps without doing anything, run `npm run setup -- --dry-run`. It contacts nobody. To answer without prompts, pass `--owner-email`, `--google-client-id`, `--google-client-secret` and, to update an existing copy, `--yes`.
+To see the steps without doing anything, run `npm run setup -- --dry-run`. It contacts nobody. To answer without prompts, pass `--owner-email`, `--google-client-id` and, to update an existing copy, `--yes`, and set `GOOGLE_CLIENT_SECRET` in the environment. Setup takes the client secret only from there, never from the command line, which would keep it in your shell history. Put it in the environment without typing it into a command:
+
+```sh
+# macOS or Linux: paste the secret, then press Enter
+read -rs GOOGLE_CLIENT_SECRET && export GOOGLE_CLIENT_SECRET
+```
+
+```powershell
+# Windows PowerShell 7
+$env:GOOGLE_CLIENT_SECRET = Read-Host -MaskInput 'Client secret'
+```
 
 Running it again with the same name is safe. It reuses the database, applies only new migrations, and keeps every answer already set, so nobody is signed out and Calendar stays connected. Running it with another name makes a separate copy and never touches the first.
 
