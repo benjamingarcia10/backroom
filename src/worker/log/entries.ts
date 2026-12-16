@@ -244,6 +244,9 @@ export async function addStamp(db: Database, actor: Actor, clock: Clock, input: 
   if (field.kind !== 'times') return refused(400, 'invalid', 'This field does not take times.', 'at')
   const at = new Date(input.at).toISOString()
   if (Date.parse(at) > clock.now.getTime() + CLOCK_SKEW_MS) return refused(400, 'invalid', 'That time has not happened yet.', 'at')
+  const on = todayIn(clock.timeZone, new Date(at))
+  // A closing shift runs past midnight, so its moments may fall on the next day.
+  if (on !== input.date && on !== addDays(input.date, 1)) return refused(400, 'invalid', 'That time is not on this log’s day.', 'at')
 
   await db.batch([
     db
