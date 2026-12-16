@@ -35,17 +35,27 @@ interface FeedRow {
 }
 
 /**
- * Every post with the viewer's own read state and, for a manager, how many
- * active people have read it. One query, so the feed costs one round trip.
+ * The posts the viewer may see, with their own read state and, for a manager,
+ * how many active people have read it. One query, so the feed costs one round trip.
+ * Managers see every post, past ones included. Staff see live posts only, found
+ * through `announcement_expires_idx`; the `+` keeps SQLite from walking the
+ * feed index for its order instead, which would read every post.
  */
-const FEED = `
+export function feedQuery(live: boolean) {
+  return `
   SELECT a.id, a.title, a.body, a.pinned, a.expires_on, a.created_at, p.display_name AS author,
     EXISTS (SELECT 1 FROM announcement_ack k WHERE k.announcement_id = a.id AND k.person_id = ?1) AS read,
     (SELECT count(*) FROM announcement_ack k JOIN person r ON r.id = k.person_id AND r.state = 'active'
       WHERE k.announcement_id = a.id) AS read_count
   FROM announcement a LEFT JOIN person p ON p.id = a.author_person_id
-  WHERE ?2 = 1 OR a.expires_on IS NULL OR a.expires_on >= ?3
-  ORDER BY a.pinned DESC, a.created_at DESC`
+  ${live ? 'WHERE a.expires_on IS NULL OR a.expires_on >= ?2 ORDER BY +a.pinned DESC' : 'ORDER BY a.pinned DESC'}, a.created_at DESC`
+}
+
+/** Live posts the person has not read, through `announcement_expires_idx` as in `feedQuery`. */
+export const UNREAD = `SELECT a.id, a.title, a.pinned, a.created_at FROM announcement a
+       WHERE (a.expires_on IS NULL OR a.expires_on >= ?1)
+         AND NOT EXISTS (SELECT 1 FROM announcement_ack k WHERE k.announcement_id = a.id AND k.person_id = ?2)
+       ORDER BY +a.pinned DESC, a.created_at DESC`
 
 export const announcements = router()
   .get('/', anyone, async (c) => {
@@ -53,7 +63,7 @@ export const announcements = router()
     const isManager = roleAtLeast(viewer.role, 'manager')
     const today = todayIn(c.var.business.timeZone)
     const [feed, audience] = await c.env.DB.batch<FeedRow | { total: number }>([
-      c.env.DB.prepare(FEED).bind(viewer.personId, isManager ? 1 : 0, today),
+      isManager ? c.env.DB.prepare(feedQuery(false)).bind(viewer.personId) : c.env.DB.prepare(feedQuery(true)).bind(viewer.personId, today),
       c.env.DB.prepare("SELECT count(*) AS total FROM person WHERE state = 'active'"),
     ])
     const everyone = (audience?.results[0] as { total: number } | undefined)?.total ?? 0
@@ -84,12 +94,7 @@ export const announcements = router()
   })
 
   .get('/unread', anyone, async (c) => {
-    const { results } = await c.env.DB.prepare(
-      `SELECT a.id, a.title, a.pinned, a.created_at FROM announcement a
-       WHERE (a.expires_on IS NULL OR a.expires_on >= ?1)
-         AND NOT EXISTS (SELECT 1 FROM announcement_ack k WHERE k.announcement_id = a.id AND k.person_id = ?2)
-       ORDER BY a.pinned DESC, a.created_at DESC`,
-    )
+    const { results } = await c.env.DB.prepare(UNREAD)
       .bind(todayIn(c.var.business.timeZone), c.var.viewer.personId)
       .all<{ id: string; title: string; pinned: number; created_at: string }>()
     const response: UnreadAnnouncementsResponse = {

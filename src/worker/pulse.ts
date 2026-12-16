@@ -25,6 +25,23 @@ interface Reading {
   count: (rows: never, viewer: Viewer, clock: Clock) => number
 }
 
+/**
+ * Live posts the person has not read. Each half of the OR is a search of
+ * `announcement_expires_idx`, which holds the posts with no last day under NULL,
+ * so past posts are never read.
+ */
+export function unreadCountQuery(db: Database, personId: string, today: string) {
+  return db
+    .select({ n: sql<number>`count(*)` })
+    .from(announcement)
+    .where(
+      and(
+        or(isNull(announcement.expiresOn), gte(announcement.expiresOn, today)),
+        sql`NOT EXISTS (SELECT 1 FROM ${announcementAck} WHERE ${announcementAck.announcementId} = ${announcement.id} AND ${announcementAck.personId} = ${personId})`,
+      ),
+    )
+}
+
 const first = (rows: { n: number }[]) => rows[0]?.n ?? 0
 const everyone = () => true
 const manages = (viewer: Viewer) => roleAtLeast(viewer.role, 'manager')
@@ -38,16 +55,7 @@ const READINGS: readonly Reading[] = [
     key: 'announcements',
     module: 'announcements',
     applies: everyone,
-    query: (db, viewer, clock) =>
-      db
-        .select({ n: sql<number>`count(*)` })
-        .from(announcement)
-        .where(
-          and(
-            or(isNull(announcement.expiresOn), gte(announcement.expiresOn, todayIn(clock.timeZone, clock.now))),
-            sql`NOT EXISTS (SELECT 1 FROM ${announcementAck} WHERE ${announcementAck.announcementId} = ${announcement.id} AND ${announcementAck.personId} = ${viewer.personId})`,
-          ),
-        ),
+    query: (db, viewer, clock) => unreadCountQuery(db, viewer.personId, todayIn(clock.timeZone, clock.now)),
     count: first,
   },
   {

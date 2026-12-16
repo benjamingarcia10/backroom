@@ -313,7 +313,7 @@ Where to change these: `src/worker/auth/device.ts` and `pin.ts` for turns, PINs 
 
 ### From task 13, operator feedback round 1
 
-- *Verified locally.* **The pulse is one request per open page every 30 seconds.** It reads in one D1 batch and writes nothing. The unread count reads every current post, as the old badge did, so a business with hundreds of posts that never end reads more rows per check. A post with a last day stops counting once that day passes.
+- *Verified locally.* **The pulse is one request per open page every 30 seconds.** It reads in one D1 batch and writes nothing. The unread count reads only live posts, through `announcement_expires_idx` (migration 0015): the posts with no last day, and the posts whose last day is today or later, plus one read check per live post. Past posts are never read, by this count, the unread list or a staff member's feed; tests check each query plan. A manager's feed still reads every post, because it lists past posts. A business with hundreds of posts that never end still reads that many rows per check.
 
 ### From B12, import and setup
 

@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { BootstrapResponse, PulseResponse } from '../../src/shared/api.ts'
 import { MODULES } from '../../src/shared/modules.ts'
 import { addDays, todayIn } from '../../src/shared/time.ts'
+import { database } from '../../src/worker/db/client.ts'
+import { unreadCountQuery } from '../../src/worker/pulse.ts'
 import { addLocations, enrol, publishShift } from './device-support.ts'
 import { addPerson, call, cookieFor, migrate, seedBusiness, signIn } from './support.ts'
 
@@ -76,6 +78,27 @@ describe('the pulse', () => {
     expect((await pulse(manager)).counts.announcements).toBe(0)
     await call(`/api/announcements/${id}/ack`, { method: 'POST', cookie: staff })
     expect((await pulse(staff)).counts.announcements).toBe(0)
+  })
+
+  it('counts posts with no last day and posts ending today, and not posts that have ended', async () => {
+    const today = todayIn('America/Chicago')
+    await addPerson('reader@example.com', 'staff')
+    const reader = (await signIn('reader@example.com')).cookie ?? undefined
+    const before = (await pulse(reader)).counts.announcements ?? 0
+    const post = env.DB.prepare("INSERT INTO announcement (id, title, body, expires_on) VALUES (?, 'Post', 'Body.', ?)")
+    await env.DB.batch([post.bind('ann-open', null), post.bind('ann-today', today), post.bind('ann-ended', addDays(today, -1))])
+    expect((await pulse(reader)).counts.announcements).toBe(before + 2)
+  })
+
+  it('counts unread posts by searching the expiry index, never by scanning every post', async () => {
+    const { sql, params } = unreadCountQuery(database(env), staffId, todayIn('America/Chicago')).toSQL()
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .bind(...params)
+      .all<{ detail: string }>()
+    const plan = results.map((row) => row.detail)
+    expect(plan).toContain('SEARCH announcement USING INDEX announcement_expires_idx (expires_on=?)')
+    expect(plan).toContain('SEARCH announcement USING INDEX announcement_expires_idx (expires_on>?)')
+    expect(plan.filter((step) => step.startsWith('SCAN'))).toEqual([])
   })
 
   it('gives managers a reads mark that moves when anyone reads a post, and staff none', async () => {
