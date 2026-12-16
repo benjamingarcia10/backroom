@@ -38,6 +38,10 @@ describe('every API answer', () => {
     const missing = await call('/api/nope')
     expect(missing.status).toBe(404)
     expectSecurityHeaders(missing, 'not found')
+
+    const tooLarge = await call('/api/handbook', { method: 'POST', cookie: staff, body: { title: 'x', body: 'x'.repeat(700_000) } })
+    expect(tooLarge.status).toBe(413)
+    expectSecurityHeaders(tooLarge, 'too large')
   })
 
   it('carries them on the sign-in redirect', async () => {

@@ -32,12 +32,26 @@ import { manifest } from './routes/manifest.ts'
  */
 const MAX_BODY_BYTES = 640 * 1024
 
+/** An API answer is data, never a page: nothing in it may run, load or be framed. */
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+}
+
 /**
- * Every API route is mounted here, one line each. The database's owner check
- * runs first, then the guard, which holds each route to the access it declared with `allow(...)`.
+ * Every API route is mounted here, one line each. Every answer gets the
+ * security headers and every body the size cap. Then the database's owner check
+ * runs, then the guard, which holds each route to the access it declared with `allow(...)`.
  */
 export const api = router()
   .basePath('/api')
+  .use('*', async (c, next) => {
+    await next()
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value)
+  })
   .use(
     '*',
     bodyLimit({

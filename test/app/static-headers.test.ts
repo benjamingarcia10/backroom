@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import headersFile from '../../public/_headers?raw'
 
 /** The headers Workers static assets add to every page and file, read from the `_headers` file vite copies into the build. */
 function headersForEveryPath(): Map<string, string> {
-  const lines = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8').split(/\r?\n/)
+  const lines = headersFile.split(/\r?\n/)
   const headers = new Map<string, string>()
   let inBlock = false
   for (const line of lines) {
@@ -24,8 +24,8 @@ function directives(policy: string): Map<string, string[]> {
     policy
       .split(';')
       .map((part) => part.trim().split(/\s+/))
-      .filter(([name]) => name)
-      .map(([name, ...sources]) => [name, sources]),
+      .filter((words) => words[0])
+      .map(([name = '', ...sources]) => [name, sources]),
   )
 }
 
