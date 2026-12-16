@@ -48,16 +48,17 @@ export const settings = router()
     const db = database(c.env)
     const before = businessSummary(c.var.business)
     const today = [todayIn(before.timeZone), todayIn(input.timeZone)].toSorted()[0] ?? todayIn(input.timeZone)
-    const [queueShifts, queuePeople] = queueBusinessChange(db, { name: input.name, timeZone: input.timeZone }, today)
+    // Weeks are keyed by their first day, so a new week start would orphan every week already built.
+    const saves = sql`${business.weekStart} = ${input.weekStart} OR NOT EXISTS (SELECT 1 FROM schedule_week)`
+    const [queueShifts, queuePeople] = queueBusinessChange(db, { name: input.name, timeZone: input.timeZone }, today, saves)
     const [, , updated] = await db.batch([
       // Before the update, so the calendar statements compare with the values it replaces.
       queueShifts,
       queuePeople,
-      // Weeks are keyed by their first day, so a new week start would orphan every week already built.
       db
         .update(business)
         .set({ ...input, updatedAt: now() })
-        .where(sql`${business.weekStart} = ${input.weekStart} OR NOT EXISTS (SELECT 1 FROM schedule_week)`),
+        .where(saves),
       auditIfChanged(db, c.var.viewer, {
         action: 'business.updated',
         entity: 'business',
