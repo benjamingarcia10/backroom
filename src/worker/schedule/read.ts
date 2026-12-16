@@ -1,4 +1,4 @@
-import { and, asc, between, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
+import { and, asc, between, eq, gte, inArray, isNull, lte, or, sql, type AnyColumn } from 'drizzle-orm'
 import type { MyShift, ScheduleWeekResponse, ShiftSummary } from '../../shared/api.ts'
 import { specialDayFor } from '../../shared/schedule.ts'
 import { addDays, type IsoDate } from '../../shared/time.ts'
@@ -8,6 +8,10 @@ import { findConflicts, type ApprovedTimeOff, type AvailabilityRule } from './co
 import { weekIdOf } from './week.ts'
 
 export type ShiftRow = typeof shift.$inferSelect
+
+/** The shift with this week id is on a published week. Staff never learn of any other shift, their own included. */
+export const onPublishedWeek = (weekId: AnyColumn) =>
+  sql`EXISTS (SELECT 1 FROM ${scheduleWeek} WHERE ${scheduleWeek.id} = ${weekId} AND ${scheduleWeek.state} = 'published')`
 
 export function shiftSummary(row: ShiftRow): ShiftSummary {
   return {
