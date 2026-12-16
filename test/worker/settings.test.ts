@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SettingsResponse, WorkplaceResponse } from '../../src/shared/api.ts'
 import { router } from '../../src/worker/app.ts'
@@ -229,6 +230,27 @@ describe('the week start', () => {
     const renamed = await put('/api/settings/business', { ...business(1), name: 'Shop Renamed Again' })
     expect(renamed.status).toBe(200)
     expect((await settings()).business).toMatchObject({ name: 'Shop Renamed Again', weekStart: 1 })
+  })
+
+  it('queues no calendar changes when a new week start is refused', async () => {
+    const place = (await settings()).locations.find((location) => !location.archived)
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO calendar_account (id, email, refresh_token) VALUES (1, 'calendars@example.com', 'sealed')"),
+      env.DB.prepare("INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('wk-later', ?, '2099-07-06', 'published', '2031-01-01T00:00:00Z')").bind(place?.id),
+      env.DB.prepare("INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES ('shift-later', 'wk-later', 'per-staff@example.com', '2099-07-06', 540, 1020)"),
+    ])
+    try {
+      const refused = await put('/api/settings/business', { ...business(0), name: 'Shop Never Renamed' })
+      expect(refused.status).toBe(409)
+      const queued = await env.DB.prepare('SELECT count(*) AS total FROM sync_outbox').first<{ total: number }>()
+      expect(queued?.total).toBe(0)
+
+      expect((await put('/api/settings/business', { ...business(1), name: 'Shop Renamed Once More' })).status).toBe(200)
+      const requeued = await env.DB.prepare("SELECT count(*) AS total FROM sync_outbox WHERE kind = 'shift' AND subject_id = 'shift-later'").first<{ total: number }>()
+      expect(requeued?.total).toBe(1)
+    } finally {
+      await env.DB.batch([env.DB.prepare('DELETE FROM sync_outbox'), env.DB.prepare('DELETE FROM calendar_account')])
+    }
   })
 })
 
