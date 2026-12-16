@@ -3,8 +3,8 @@
  * screen. It never produces an HTML string: Markdown is parsed into tokens
  * and each allowed token becomes a React element. Raw HTML in the source is
  * shown as the text that was typed, so a script tag or an event attribute
- * has nothing to run in. Links and images keep only the schemes `safeHref`
- * allows.
+ * has nothing to run in. Links keep only the schemes `safeHref` allows, and
+ * images only https.
  *
  * It pulls in the Markdown parser, so only lazy pages import it. Never
  * export it from `src/app/ui/index.ts`.
@@ -26,7 +26,7 @@ export interface RenderedMarkdown {
 }
 
 const LINK_SCHEMES = new Set(['http:', 'https:', 'mailto:'])
-const IMAGE_SCHEMES = new Set(['http:', 'https:'])
+const IMAGE_SCHEMES = new Set(['https:'])
 
 const APP = new URL('https://app.invalid/')
 

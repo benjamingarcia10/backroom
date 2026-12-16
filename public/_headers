@@ -1,0 +1,11 @@
+# Workers static assets add these to the page and every built file. API answers
+# are made by the Worker, which sets its own in src/worker/api.ts.
+# The built page has no inline script or style, so nothing needs 'unsafe-inline'.
+# img-src allows https: for Markdown images and data: for the icons inlined in the stylesheets.
+# Referrer-Policy is never no-referrer: that would send Origin: null on the app's own writes, which the Worker refuses.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Cross-Origin-Opener-Policy: same-origin
