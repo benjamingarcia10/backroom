@@ -15,6 +15,7 @@ const manager = allow({ role: 'manager' })
 
 const outranked = 'Your role does not allow changing this person.'
 const lastOwner = 'A business needs at least one owner. Make someone else an owner first.'
+const stale = 'Someone else changed this person while you had them open. Reload to see the latest, then make your change again.'
 
 /**
  * True for every person except the only active owner. It sits inside the
@@ -87,15 +88,21 @@ export const people = router()
 
     const role = input.role ?? target.role
     const displayName = input.displayName ?? target.displayName
-    const [changed] = await c.env.DB.batch([
+    const [changed, , after] = await c.env.DB.batch([
+      // The role read above is the one canManage judged, so the save holds only while it is still the role.
       c.env.DB.prepare(
         `UPDATE person SET role = ?1, display_name = ?2, updated_at = ?3
-         WHERE id = ?4 AND (?1 = 'owner' OR ${NOT_THE_LAST_OWNER})`,
-      ).bind(role, displayName, new Date().toISOString(), id),
+         WHERE id = ?4 AND role = ?5 AND (?1 = 'owner' OR ${NOT_THE_LAST_OWNER})`,
+      ).bind(role, displayName, new Date().toISOString(), id, target.role),
       // The calendar's name carries the display name.
       queuePersonIfChangedRaw(c.env.DB, id),
+      c.env.DB.prepare('SELECT role FROM person WHERE id = ?1').bind(id),
     ])
-    if (!changed || changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
+    if (!changed || changed.meta.changes === 0) {
+      const [now] = (after?.results ?? []) as { role: string }[]
+      if (now?.role !== target.role) return refuse(c, 409, 'stale', stale)
+      return refuse(c, 409, 'last_owner', lastOwner)
+    }
 
     if (role !== target.role) {
       await audit(db, viewer, {
