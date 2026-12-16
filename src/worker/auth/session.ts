@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { Viewer } from '../../shared/api.ts'
 import type { BusinessRow } from '../app.ts'
-import { database, type Database } from '../db/client.ts'
+import { database } from '../db/client.ts'
 import { business, person, session } from '../db/schema.ts'
 import { appCookie } from './cookies.ts'
 import { deviceSession, deviceStatement, deviceToken, forgetDevice, tokenHash, type DeviceSession } from './device.ts'
@@ -120,11 +120,6 @@ export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void
       .where(eq(session.id, await sessionId(c.env, token)))
   }
   deleteCookie(c, cookie.name, cookie.options)
-}
-
-/** Signs a person out everywhere. Put it in the batch that removes them. */
-export function endSessionsOf(db: Database, personId: string) {
-  return db.delete(session).where(eq(session.personId, personId))
 }
 
 export async function deleteExpiredSessions(env: Env, now: Date): Promise<void> {
