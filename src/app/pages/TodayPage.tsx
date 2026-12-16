@@ -33,6 +33,9 @@ function hoursToday(location: LocationSummary, today: IsoDate, specialDays: Spec
  * The locations the Open today card lists. Staff in a business with several
  * locations see where they work today, or else where their next shift is, and
  * nothing when they have none. Everyone else sees every location.
+ * This is a convenience, not an access control: opening hours are not private
+ * and `/api/workplace` sends every location. The enforced filter is the
+ * checklists', in the Worker (`ownPart` in `src/worker/tasks/day.ts`).
  */
 function placesShown(locations: LocationSummary[], mine: MyShift[] | undefined, today: IsoDate): LocationSummary[] | undefined {
   if (locations.length < 2) return locations

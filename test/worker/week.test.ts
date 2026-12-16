@@ -113,6 +113,9 @@ describe('publishing', () => {
     expect((await mine('from=2031-03-31&to=2031-03-01')).status).toBe(400)
     expect((await mine('from=soon')).status).toBe(400)
     expect((await mine('from=2031-01-01&to=2031-12-31')).status).toBe(400)
+    expect((await mine('to=2031-03-31')).status, 'a last day with no first day').toBe(400)
+    expect((await mine('from=2031-03-01&to=2031-05-01')).status, '62 days, the most one read may span').toBe(200)
+    expect((await mine('from=2031-03-01&to=2031-05-02')).status, '63 days').toBe(400)
   })
 
   it('a second time changes nothing', async () => {
