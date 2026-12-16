@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { LogEntrySaved, LogFieldSaved, LogFieldsResponse } from '../../src/shared/api.ts'
 import { TIMES_ONE_AT_A_TIME } from '../../src/shared/log.ts'
-import { todayIn } from '../../src/shared/time.ts'
+import { todayIn, zonedInstant } from '../../src/shared/time.ts'
 import { auditActions, call, cookieFor, errorCode, migrate, seedBusiness } from './support.ts'
 
 const MAIN = 'loc-main'
@@ -123,7 +123,7 @@ describe('an entry', () => {
   it('in a times field keeps at most 48 moments', async () => {
     const field = await addField({ label: 'Many moments', kind: 'times' })
     const stamp = (minute: number) =>
-      call('/api/log/stamps', { method: 'POST', cookie: staff, body: { fieldId: field.id, locationId: MAIN, date: today, at: `2026-03-08T10:${String(minute).padStart(2, '0')}:00Z` } })
+      call('/api/log/stamps', { method: 'POST', cookie: staff, body: { fieldId: field.id, locationId: MAIN, date: today, at: new Date(zonedInstant(today, 0, 'America/Chicago').getTime() + minute * 1000).toISOString() } })
     for (let minute = 0; minute < 48; minute++) expect((await stamp(minute)).status).toBe(200)
     const over = await stamp(48)
     expect(over.status).toBe(400)
