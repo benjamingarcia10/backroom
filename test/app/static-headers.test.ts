@@ -47,7 +47,7 @@ describe('the static assets', () => {
     expect(policy.get('connect-src')).toEqual(["'self'"])
     expect(policy.get('object-src')).toEqual(["'none'"])
     expect(policy.get('base-uri')).toEqual(["'none'"])
-    expect(policy.get('form-action')).toEqual(["'self'"])
+    expect(policy.has('form-action'), 'the sign-in form redirects to Google, which form-action would block').toBe(false)
     expect(policy.get('frame-ancestors')).toEqual(["'none'"])
   })
 
