@@ -16,11 +16,7 @@ export function useTeamTimeOff(enabled = true) {
   return useQuery({ queryKey: teamKey, queryFn: () => api<TeamTimeOffResponse>('/timeoff/team'), enabled })
 }
 
-/**
- * How many requests wait for an answer, or 0 for staff and while loading.
- * This is the number for a badge on the Time off entry of the navigation,
- * once `NavEntry` has a field for one.
- */
+/** How many requests wait for an answer on the Time off page, or 0 for staff and while loading. The navigation's count comes from the pulse. */
 export function usePendingTimeOffCount(manages: boolean): number {
   return useTeamTimeOff(manages).data?.pending.length ?? 0
 }

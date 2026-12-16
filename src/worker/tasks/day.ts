@@ -1,7 +1,7 @@
 import { and, asc, between, eq, isNull } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { ChecklistRunView, DayResponse, Viewer } from '../../shared/api.ts'
-import { mayWorkOn, workingDate } from '../../shared/domain.ts'
+import { mayWorkOn, roleAtLeast, workingDate } from '../../shared/domain.ts'
 import { addDays, todayIn, type IsoDate } from '../../shared/time.ts'
 import { database, type Database } from '../db/client.ts'
 import { business, checklistRun, checklistRunItem, location, person, scheduleWeek, shift, task } from '../db/schema.ts'
@@ -50,7 +50,18 @@ export async function loadToday(db: Database, viewer: Viewer, timeZone: string, 
   const date = todayIn(timeZone, now)
   const { day, viewerShiftsDayBefore } = await readDay(db, { date, viewer, timeZone, prepare: true, now })
   const working = workingDate(viewer.role, viewerShiftsDayBefore, now, timeZone)
-  return working === date ? day : loadDay(db, { date: working, viewer, timeZone, prepare: false, now })
+  return ownPart(working === date ? day : await loadDay(db, { date: working, viewer, timeZone, prepare: false, now }), viewer)
+}
+
+/**
+ * What staff see of a day when the business has several locations: only the
+ * places where they may work it. A task given to them sits on their shift, so
+ * it is always at one of those places. A manager, and anyone in a business
+ * with one location, sees the whole day.
+ */
+function ownPart(day: DayResponse, viewer: Viewer): DayResponse {
+  if (roleAtLeast(viewer.role, 'manager') || day.locations.length < 2) return day
+  return { ...day, locations: day.locations.filter((place) => place.canWork) }
 }
 
 /**

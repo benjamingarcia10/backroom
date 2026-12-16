@@ -66,6 +66,26 @@ export function weekStartOf(date: IsoDate, weekStart: number): IsoDate {
   return addDays(date, -((weekdayOf(date) - weekStart + 7) % 7))
 }
 
+/** The first day of the month that holds `date`. */
+export function monthStartOf(date: IsoDate): IsoDate {
+  return `${date.slice(0, 8)}01`
+}
+
+/** The first day of the month `months` after the one that holds `date`. Negative goes back. */
+export function addMonths(date: IsoDate, months: number): IsoDate {
+  const start = new Date(utcMs(monthStartOf(date)))
+  return fromUtcMs(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, 1))
+}
+
+/** The whole weeks a month calendar shows: from the week holding the 1st to the week holding the last day. */
+export function monthWeeks(date: IsoDate, weekStart: number): IsoDate[][] {
+  const first = weekStartOf(monthStartOf(date), weekStart)
+  const last = weekStartOf(addDays(addMonths(date, 1), -1), weekStart)
+  return Array.from({ length: daysBetween(first, last) / 7 + 1 }, (_, week) =>
+    Array.from({ length: 7 }, (_day, day) => addDays(first, week * 7 + day)),
+  )
+}
+
 export interface DateRange {
   /** First day, inclusive. */
   start: IsoDate
@@ -299,6 +319,11 @@ export function formatInstant(instant: Date | string, timeZone: string, locale?:
     minute: '2-digit',
     timeZone,
   }).format(typeof instant === 'string' ? new Date(instant) : instant)
+}
+
+/** A month for display, such as `December 2026`. */
+export function formatMonth(date: IsoDate, locale?: string): string {
+  return displayFormatter(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(utcMs(monthStartOf(date))))
 }
 
 export function weekdayName(weekday: number, width: 'long' | 'short' = 'long', locale?: string): string {

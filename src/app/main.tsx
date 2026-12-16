@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
-import { SIGNED_OUT_EVENT } from './lib/api.ts'
+import { MODULE_OFF_EVENT, SIGNED_OUT_EVENT } from './lib/api.ts'
 import { bootstrapQuery } from './lib/bootstrap.ts'
 import { applyTheme } from './lib/theme.ts'
 import { router } from './routes.tsx'
@@ -20,6 +20,8 @@ const queryClient = new QueryClient({
 void queryClient.prefetchQuery(bootstrapQuery)
 // The next bootstrap answer has no viewer, and the router then shows the sign-in page.
 window.addEventListener(SIGNED_OUT_EVENT, () => void queryClient.invalidateQueries({ queryKey: bootstrapQuery.queryKey }))
+// The next bootstrap answer leaves the section out, and the router then moves the person to Today.
+window.addEventListener(MODULE_OFF_EVENT, () => void queryClient.invalidateQueries({ queryKey: bootstrapQuery.queryKey }))
 
 const root = document.getElementById('root')
 if (!root) throw new Error('index.html has no #root element')

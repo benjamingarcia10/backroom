@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, useLocation, type RouteObject } from 'react-router'
 import { DATABASE_CLAIMED } from '../shared/fingerprint.ts'
 import { NOT_CONFIGURED } from '../shared/keys.ts'
@@ -9,7 +9,7 @@ import { DatabaseClaimedPage, NotConfiguredPage } from './pages/RefusedPage.tsx'
 import { AppShell } from './shell/AppShell.tsx'
 import { MORE_PATH, NAV, type NavEntry } from './shell/nav.ts'
 import { useShell } from './shell/useShell.ts'
-import { Button, EmptyState } from './ui/index.ts'
+import { Button, EmptyState, useToast } from './ui/index.ts'
 
 type PageModule = { default: ComponentType }
 
@@ -23,10 +23,25 @@ function page(title: string, load: () => Promise<PageModule>, guard?: NavEntry):
   }
 }
 
-/** A section the viewer cannot see, by role or by a switched-off module, reads as a missing page. */
+/**
+ * A section the viewer cannot see, by role or by a switched-off module, reads
+ * as a missing page. A section that goes away while the person is on it, such
+ * as one the owner just switched off, moves them to Today instead.
+ */
 function Guarded({ entry, Page }: { entry: NavEntry; Page: ComponentType }) {
   const shell = useShell()
-  return shell.entries.includes(entry) ? <Page /> : <NotFoundPage />
+  const visible = shell.entries.includes(entry)
+  const [wasVisible] = useState(visible)
+  if (visible) return <Page />
+  return wasVisible ? <Gone entry={entry} /> : <NotFoundPage />
+}
+
+function Gone({ entry }: { entry: NavEntry }) {
+  const toast = useToast()
+  useEffect(() => {
+    toast({ message: `${entry.label} is no longer available.` })
+  }, [toast, entry])
+  return <Navigate to="/" replace />
 }
 
 type Stage = 'signed_out' | 'setup' | 'app'

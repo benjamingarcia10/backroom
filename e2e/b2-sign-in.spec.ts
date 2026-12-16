@@ -18,7 +18,7 @@ test.describe('signed out', () => {
     await expect(page).toHaveTitle(`Sign in · ${DEMO_BUSINESS}`)
 
     expect(answers.map((answer) => new URL(answer.url()).pathname)).toEqual(['/api/bootstrap'])
-    expect(await answers[0]?.json()).toEqual({ setup: true, businessName: DEMO_BUSINESS, viewer: null, business: null, device: null })
+    expect(await answers[0]?.json()).toEqual({ setup: true, businessName: DEMO_BUSINESS, viewer: null, business: null, device: null, version: expect.any(String) })
     for (const path of ['/api/workplace', '/api/people', '/api/settings']) {
       const direct = await page.request.get(path)
       expect(direct.status(), path).toBe(401)

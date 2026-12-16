@@ -52,6 +52,14 @@ State machines live in one module each. A route asks the module for a transition
 - Only people with an active or invited `person` row can sign in.
 - Shared-device mode signs a tablet in as the location. Each person then enters a PIN before an action is recorded under their name.
 
+## The pulse
+
+- Every open page asks `GET /api/pulse` every 30 seconds while it is visible, and once when it becomes visible or the window regains focus. A hidden tab asks nothing.
+- The answer carries the viewer's navigation counts (unread posts, trades they can take or approve, time off they may answer, calendar sync that needs the owner) and a version of what bootstrap returns. The Worker works each count out for the viewer, with the rules the pages use, in one D1 batch of small indexed reads that writes nothing. A shared device gets the version only.
+- A version that differs from the one the page booted with makes the page read bootstrap again, so a module switched off, a renamed business or a changed role reaches every open page. A request refused with `module_off` does the same at once, and a person on a section that went away is moved to Today.
+- A count that changes refreshes the queries of that count's page, so an open page shows other people's changes. A manager's feed also follows a reads mark, the newest read's row id, so read counts move without a refresh.
+- One request per open page per interval, in place of one poll per badge. `npm run perf -- pulse` measures its CPU.
+
 ## Google Calendar sync
 
 - The business's Google account connects once, with the `calendar.app.created` and `calendar.acls` scopes, plus `openid email` to name the account on the settings page. The first lets the app create calendars and manage events on them, and nothing else. The second lets it share them.

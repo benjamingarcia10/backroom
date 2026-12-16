@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   MyShiftsResponse,
   ScheduleWeekResponse,
@@ -42,6 +42,19 @@ export function useWeek(locationId: string, weekStart: IsoDate) {
 /** The signed-in person's published shifts from today on. Pass false while the schedule module is off. */
 export function useMyShifts(enabled = true) {
   return useQuery({ queryKey: myShiftsKey, queryFn: () => api<MyShiftsResponse>('/schedule/mine'), enabled })
+}
+
+/**
+ * The person's published shifts from one day to another, for a month calendar.
+ * The month before stays on screen while the next one loads: a shift belongs to
+ * its date, so it is right wherever it shows.
+ */
+export function useMyShiftsBetween(from: IsoDate, to: IsoDate) {
+  return useQuery({
+    queryKey: [...myShiftsKey, from, to],
+    queryFn: () => api<MyShiftsResponse>(`/schedule/mine?from=${from}&to=${to}`),
+    placeholderData: keepPreviousData,
+  })
 }
 
 /** True while any schedule change is on its way to the server. */

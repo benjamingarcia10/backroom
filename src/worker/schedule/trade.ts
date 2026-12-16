@@ -383,22 +383,25 @@ export async function listTrades(db: Database, viewer: Viewer, timeZone: string,
 }
 
 /**
- * The number for the navigation, which polls it: offers the person can take,
- * and for a manager the trades they can answer. The same rules as the lists,
- * in one read that writes nothing.
+ * The read behind the navigation's trades count: offers the person may take,
+ * and for a manager the trades they can answer. It writes nothing, so the
+ * pulse runs it in one batch with the other counts. `countTrades` finishes it.
  */
-export async function tradeCount(db: Database, viewer: Viewer, timeZone: string, now: Date): Promise<number> {
-  const today = todayIn(timeZone, now)
+export function tradeCountQuery(db: Database, viewer: Viewer, today: IsoDate) {
   const me = viewer.personId
-  const rows = await db
+  return db
     .select({ ...standingColumns, ...conflictInputs(sql`${me}`) })
     .from(trade)
     .innerJoin(shift, eq(trade.shiftId, shift.id))
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
     .where(and(inArray(trade.state, OPEN_STATES), or(offeredTo(me, today), roleAtLeast(viewer.role, 'manager') ? awaitingAnswer(today) : undefined)))
     .limit(2 * LIST_LIMIT)
+}
+
+/** The trades count from the rows of `tradeCountQuery`, by the same rules as the lists. */
+export function countTrades(rows: Awaited<ReturnType<typeof tradeCountQuery>>, viewer: Viewer, timeZone: string, now: Date): number {
   return rows.filter((row) =>
-    row.state === 'offered' ? openTo(row, conflictsOn(row, me), timeZone, now) : actionsFor(viewer, row, timeZone, now).includes('approve'),
+    row.state === 'offered' ? openTo(row, conflictsOn(row, viewer.personId), timeZone, now) : actionsFor(viewer, row, timeZone, now).includes('approve'),
   ).length
 }
 

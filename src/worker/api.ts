@@ -12,6 +12,7 @@ import { hours } from './routes/hours.ts'
 import { importer } from './routes/import.ts'
 import { log } from './routes/log.ts'
 import { people } from './routes/people.ts'
+import { pulse } from './routes/pulse.ts'
 import { schedule } from './routes/schedule.ts'
 import { settings } from './routes/settings.ts'
 import { setup } from './routes/setup.ts'
@@ -33,6 +34,7 @@ export const api = router()
   .use('*', guard)
   .route('/health', health)
   .route('/bootstrap', bootstrap)
+  .route('/pulse', pulse)
   .route('/auth', auth)
   .route('/setup', setup)
   .route('/workplace', workplace)

@@ -46,3 +46,5 @@ export const INSPECTOR_PORT = 9229 + offset
 export const PERF_PIN_PORT = 4335 + offset
 /** The app the schedule import perf probe serves. */
 export const PERF_IMPORT_PORT = 4338 + offset
+/** The app the pulse perf probe serves. */
+export const PERF_PULSE_PORT = 4339 + offset

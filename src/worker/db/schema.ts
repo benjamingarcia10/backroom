@@ -109,7 +109,10 @@ export const announcement = sqliteTable(
     createdAt: text('created_at').notNull().default(utcNow),
     updatedAt: text('updated_at').notNull().default(utcNow),
   },
-  (table) => [index('announcement_feed_idx').on(table.pinned, table.createdAt)],
+  (table) => [
+    index('announcement_feed_idx').on(table.pinned, table.createdAt),
+    index('announcement_expires_idx').on(table.expiresOn),
+  ],
 )
 
 export const announcementAck = sqliteTable(

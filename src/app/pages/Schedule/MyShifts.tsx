@@ -5,12 +5,13 @@ import { shiftMinutes, totalMinutes } from '../../../shared/schedule.ts'
 import { addDays, formatDate, formatDateRange, formatDuration, formatTimeRange, shiftInstants, weekStartOf, type IsoDate } from '../../../shared/time.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import { useSheet } from '../../lib/useSheet.ts'
-import { Badge, Button, Card, EmptyState, List, ListRow, Skeleton } from '../../ui/index.ts'
+import { Badge, Button, Card, EmptyState, List, ListRow, SegmentedControl, Skeleton } from '../../ui/index.ts'
 import { useTrades } from '../Trades/data.ts'
 import { TradeStateBadge } from '../Trades/labels.tsx'
 import { OfferSheet } from '../Trades/OfferSheet.tsx'
 import { useMyShifts } from './data.ts'
 import { formatHours, shiftLabel } from './labels.ts'
+import { MyCalendar } from './MyCalendar.tsx'
 import styles from './Schedule.module.css'
 
 export interface MyShiftsProps {
@@ -27,8 +28,47 @@ function weekTitle(start: IsoDate, thisWeek: IsoDate): string {
   return `Week of ${formatDateRange({ start, end: addDays(start, 6) })}`
 }
 
-/** The signed-in person's own published shifts from today on, a week at a time. */
-export function MyShifts({ today, weekStart, timeZone, viewerName, locations }: MyShiftsProps) {
+type Layout = 'list' | 'calendar'
+
+const LAYOUTS = [
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+] as const
+
+/** Remembered on this browser, so the person opens the layout they chose last time. */
+const LAYOUT_KEY = 'backroom.my-shifts-layout'
+
+function storedLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'calendar' ? 'calendar' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+/** The signed-in person's own published shifts: a list from today on, or a month calendar. */
+export function MyShifts(props: MyShiftsProps) {
+  const [layout, setLayout] = useState(storedLayout)
+  const choose = (next: Layout) => {
+    setLayout(next)
+    try {
+      localStorage.setItem(LAYOUT_KEY, next)
+    } catch {
+      // Private browsing can refuse storage. The choice still holds for this visit.
+    }
+  }
+  return (
+    <div className={styles.myShifts}>
+      <div className={styles.layouts}>
+        <SegmentedControl label="Show my shifts as" options={LAYOUTS} value={layout} onChange={choose} />
+      </div>
+      {layout === 'calendar' ? <MyCalendar {...props} /> : <ShiftList {...props} />}
+    </div>
+  )
+}
+
+/** Upcoming shifts from today on, a week at a time. */
+function ShiftList({ today, weekStart, timeZone, viewerName, locations }: MyShiftsProps) {
   const { data, isPending, isError, refetch } = useMyShifts()
   const { business } = useSession()
   const trading = business.modules.includes('trades')

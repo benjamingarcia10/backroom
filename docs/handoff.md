@@ -102,12 +102,29 @@ Do this on the deployed app, with at least the owner, a manager and one staff me
 **Over a day.**
 
 19. The next morning's checklists and recurring tasks appear without anyone opening the app; a trade left unanswered past its shift lapses.
+20. *Verified locally.* As staff, open Schedule, then My shifts, and choose Calendar. The month starts on your week start, today is marked, and the arrows and This month move between months. On a laptop or tablet each day shows its times; on a phone a day shows a dot, and tapping it lists the shift with its place, note and length. Reload: Calendar is still chosen on that browser.
+21. *Verified locally.* As a manager, open a post's readers list after someone else has read it. The count beside the post matches the list. Leave the feed open in one window and mark a post read as staff in another: within 30 seconds, or at once when you switch back to the window, the count moves.
+22. *Verified locally.* With two browsers open as different people, switch a section off in Settings as the owner. Within 30 seconds, or at once when the other window comes back into view, the section leaves the other person's navigation. Someone on that page is moved to Today with a short notice.
+23. *Verified locally.* As staff in a business with two locations, open Today on a day you work at one of them. Only that location's checklists and opening hours show. On a day off, Open today shows where your next shift is, and nothing when you have none. A manager still sees every location.
+24. *Verified locally.* Badges: a manager sees how many time off requests wait for their answer; staff see none there. Trades counts offers you can take and, for a manager, trades waiting for approval. Announcements counts unread posts. The owner sees a mark on Settings when calendar sync needs them. On a phone, More shows a dot when anything under it has a count, and the More page shows each count.
 
 Section 9 lists what of this only a real device or Google account can confirm.
 
 ## 7. Decisions made on your behalf
 
 Each is *Needs your decision*: it works as built, and you may want it otherwise. Each phase names where its decisions are changed.
+
+### From task 13, operator feedback round 1
+
+Where to change these: `src/worker/pulse.ts` for what is counted, `src/app/lib/pulse.ts` for how often, `src/worker/tasks/day.ts` and `src/app/pages/TodayPage.tsx` for what staff see on Today, `src/app/pages/Schedule/MyCalendar.tsx` for the calendar.
+
+- *Needs your decision.* **Open pages check for changes every 30 seconds while visible.** A hidden tab asks nothing and asks once when it comes back. A change made by someone else can take up to 30 seconds to show in an open, visible page.
+- *Needs your decision.* **The Time off count is the requests you may answer.** A manager answers staff, never their own request or another manager's; the owner answers anyone. The Time off page itself still lists every pending request.
+- *Needs your decision.* **The Settings mark is a yes or no, shown as 1.** It appears when calendar sync must be connected again, a change stopped trying, or Google refuses someone's address. It does not count how many changes are stuck; the Settings page says.
+- *Needs your decision.* **Staff in a business with several locations no longer see other locations' checklists read-only on Today.** Before, someone not on shift could read every checklist without ticking it. Now they see only where they work that day. In a business with one location the read-only view stays.
+- *Needs your decision.* **Without the schedule module, Open today shows every location to everyone,** because a person's locations come from their published shifts.
+- *Needs your decision.* **The calendar's day list shows on every screen size,** not only on a phone, so a laptop can see a shift's note and length too.
+- *Needs your decision.* **The navigation also follows a change to your own name or role,** not only to the business's settings, because both decide what the navigation shows.
 
 ### From B12, import and setup
 
@@ -294,6 +311,10 @@ Where to change these: `src/worker/auth/device.ts` and `pin.ts` for turns, PINs 
 
 ## 8. Known limits
 
+### From task 13, operator feedback round 1
+
+- *Verified locally.* **The pulse is one request per open page every 30 seconds.** It reads in one D1 batch and writes nothing. The unread count reads only live posts, through `announcement_expires_idx` (migration 0015): the posts with no last day, and the posts whose last day is today or later, plus one read check per live post. Past posts are never read, by this count, the unread list or a staff member's feed; tests check each query plan. A manager's feed still reads every post, because it lists past posts. A business with hundreds of posts that never end still reads that many rows per check.
+
 ### From B12, import and setup
 
 - *Verified locally.* **Each import request is small.** 40 rows per request; one request writes at most 40 shifts, each a row and three index entries, plus its few weeks and one audit record: about 170 row writes against D1's 100,000 a day and the plan's rule of 500 per request. Every statement binds one JSON value, so none nears D1's 100 bound values, and each request makes two or three D1 round trips. A year of 1,500 rows is 38 preview requests and 38 import requests, about a second each way locally.
@@ -380,6 +401,11 @@ Where to change these: `src/worker/auth/device.ts` and `pin.ts` for turns, PINs 
 - *Verified locally.* **Two people with the same display name cannot be told apart on the tablet's name list.** It shows names only. Give each person a name the team can tell apart on the People page, such as a last initial.
 
 ## 9. Things only a real device or a real Google account can confirm
+
+### From task 13, operator feedback round 1
+
+- *Unverified until deployed.* **Try the calendar on a real phone.** The phone tests run in an emulated 390 by 844 Chromium and prove the day targets are at least 44 px and the page does not scroll sideways. Check that a tap on a day feels immediate and that the day list is easy to read.
+- *Unverified until deployed.* **The 30-second checks on real D1.** The local perf probe measured the pulse at 5.0 ms of runtime CPU per request against 4.6 ms for the smallest signed-in request on a busy build machine; a first run on the same machine read 11.3 ms against 10.1 ms. Real Workers bill less than the local runtime shows. Watch the Workers dashboard's CPU time and D1 rows read in the first week.
 
 ### From B12, import and setup
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addMonths,
+  formatMonth,
+  monthStartOf,
+  monthWeeks,
   addDays,
   daysBetween,
   elapsedMinutes,
@@ -231,5 +235,32 @@ describe('elapsedMinutes on steady days', () => {
         expect(elapsedMinutes(date, 22 * 60, 6 * 60, timeZone), `${timeZone} ${date}`).toBe(real)
       }
     }
+  })
+})
+
+describe('months', () => {
+  it('steps from month to month across the year end, from any day', () => {
+    expect(monthStartOf('2026-12-15')).toBe('2026-12-01')
+    expect(addMonths('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addMonths('2026-03-31', -1)).toBe('2026-02-01')
+    expect(addMonths('2027-01-01', -13)).toBe('2025-12-01')
+  })
+
+  it('lays a month out in whole weeks that start on the business week start', () => {
+    // December 2026 starts on a Tuesday and ends on a Thursday.
+    const monday = monthWeeks('2026-12-15', 1)
+    expect(monday[0]?.[0]).toBe('2026-11-30')
+    expect(monday.at(-1)?.at(-1)).toBe('2027-01-03')
+    expect(monday.every((week) => week.length === 7)).toBe(true)
+    expect(monday).toHaveLength(5)
+    const sunday = monthWeeks('2026-12-01', 0)
+    expect(sunday[0]?.[0]).toBe('2026-11-29')
+    expect(sunday.at(-1)?.at(-1)).toBe('2027-01-02')
+    // February 2026 starts on a Sunday and fits four Sunday weeks exactly.
+    expect(monthWeeks('2026-02-10', 0)).toHaveLength(4)
+  })
+
+  it('names a month for display', () => {
+    expect(formatMonth('2026-12-15', 'en-US')).toBe('December 2026')
   })
 })

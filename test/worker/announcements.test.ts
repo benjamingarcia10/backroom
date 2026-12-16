@@ -7,6 +7,7 @@ import type {
   UnreadAnnouncementsResponse,
 } from '../../src/shared/api.ts'
 import { addDays, todayIn } from '../../src/shared/time.ts'
+import { feedQuery, UNREAD } from '../../src/worker/routes/announcements.ts'
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
 
 let manager: string | undefined
@@ -199,5 +200,24 @@ describe('changes', () => {
     const id = await post({ title: 'Hands off' })
     expect((await call(`/api/announcements/${id}`, { method: 'PATCH', cookie: staff, body: { pinned: true } })).status).toBe(403)
     expect((await call(`/api/announcements/${id}`, { method: 'DELETE', cookie: staff })).status).toBe(403)
+  })
+})
+
+describe('reading live posts', () => {
+  async function plan(sql: string, ...params: unknown[]): Promise<string[]> {
+    const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .bind(...params)
+      .all<{ detail: string }>()
+    return results.map((row) => row.detail)
+  }
+
+  it.each([
+    ['the staff feed', feedQuery(true), ['viewer', today()]],
+    ['the unread list', UNREAD, [today(), 'viewer']],
+  ])('%s searches the expiry index instead of reading every post', async (_, sql, params) => {
+    const steps = await plan(sql, ...params)
+    expect(steps).toContain('SEARCH a USING INDEX announcement_expires_idx (expires_on=?)')
+    expect(steps).toContain('SEARCH a USING INDEX announcement_expires_idx (expires_on>?)')
+    expect(steps.filter((step) => step.startsWith('SCAN a'))).toEqual([])
   })
 })

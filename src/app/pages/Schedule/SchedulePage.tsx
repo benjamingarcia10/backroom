@@ -75,7 +75,7 @@ export default function SchedulePage() {
 
   return (
     <>
-      <PageHeader title="Schedule" description={view === 'team' ? 'Who is working, by day and by week.' : 'Your upcoming shifts, a week at a time.'} />
+      <PageHeader title="Schedule" description={view === 'team' ? 'Who is working, by day and by week.' : 'Your shifts once a manager publishes them.'} />
       {!device && (
         <div className={styles.views}>
           <SegmentedControl label="View" options={VIEWS} value={view} onChange={(next) => change({ view: next })} />
