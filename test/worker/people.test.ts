@@ -123,6 +123,28 @@ describe('removal', () => {
     expect(await auditActions()).toContain('person.removed')
     expect((await remove(owner, id)).status).toBe(404)
   })
+
+  it('keeps the person and their sessions when ending the sessions fails, so it never stops halfway', async () => {
+    const id = await addPerson('halfway@example.com', 'staff')
+    const phone = (await signIn('halfway@example.com')).cookie ?? ''
+    await env.DB.prepare("CREATE TRIGGER keep_sessions BEFORE DELETE ON session BEGIN SELECT RAISE(ABORT, 'sessions kept'); END").run()
+    try {
+      expect((await remove(owner, id)).status).toBe(500)
+    } finally {
+      await env.DB.prepare('DROP TRIGGER keep_sessions').run()
+    }
+    expect(await list()).toContainEqual(expect.objectContaining({ id, state: 'active' }))
+    expect((await call('/api/workplace', { cookie: phone })).status).toBe(200)
+  })
+
+  it('leaves the last owner signed in when their removal is refused', async () => {
+    const active = await env.DB.prepare("SELECT id FROM person WHERE role = 'owner' AND state = 'active'").all<{ id: string }>()
+    expect(active.results).toEqual([{ id: 'per-owner@example.com' }])
+    const refused = await remove(owner, 'per-owner@example.com')
+    expect(refused.status).toBe(409)
+    expect(await errorCode(refused)).toBe('last_owner')
+    expect((await call('/api/workplace', { cookie: owner })).status).toBe(200)
+  })
 })
 
 describe('staff', () => {
