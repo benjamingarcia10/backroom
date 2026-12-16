@@ -536,4 +536,17 @@ describe('resync and disconnect', () => {
     expect((await call('/api/calendar', { cookie: cookies.owner })).status).toBe(404)
     await seedBusiness()
   })
+
+  it('lets the owner disconnect while the module is off, so Google access can still be taken back', async () => {
+    expect((await connectThroughGoogle()).response.headers.get('location')).toBe('/settings?calendar=connected#calendar')
+    await seedBusiness(MODULES.filter((id) => id !== 'calendar_sync'))
+    try {
+      expect((await call('/api/calendar/disconnect', { method: 'POST', cookie: cookies.manager })).status).toBe(403)
+      expect((await call('/api/calendar/disconnect', { method: 'POST', cookie: cookies.owner })).status).toBe(200)
+      expect(liveGrants(ACCOUNT)).toHaveLength(0)
+      expect(await env.DB.prepare('SELECT count(*) AS n FROM calendar_account').first('n')).toBe(0)
+    } finally {
+      await seedBusiness()
+    }
+  })
 })
