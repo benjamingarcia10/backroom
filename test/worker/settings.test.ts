@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SettingsResponse, WorkplaceResponse } from '../../src/shared/api.ts'
 import { router } from '../../src/worker/app.ts'
 import { allow, guard } from '../../src/worker/auth/guard.ts'
+import { raceBeforeBatch } from './race-support.ts'
 import { auditActions, call, cookieFor, errorCode, migrate, seedBusiness, useApp } from './support.ts'
 
 let owner: string | undefined
@@ -263,5 +264,25 @@ describe('anyone below owner', () => {
       expect((await call('/api/settings/locations', { method: 'POST', cookie, body: { name: 'X', hours: [] } })).status).toBe(403)
       expect((await call('/api/workplace', { cookie })).status).toBe(200)
     }
+  })
+})
+
+describe('archiving locations', () => {
+  const addPlace = async (name: string): Promise<string> => ((await (await post('/api/settings/locations', { name, hours: [] })).json()) as { id: string }).id
+  const active = async () => (await settings()).locations.filter((location) => !location.archived).map((location) => location.id)
+
+  it('keeps one location when the others are archived at the same moment', async () => {
+    const kept = await addPlace('Harbour')
+    raceBeforeBatch(/^update "?location"?/i, () =>
+      env.DB.prepare('UPDATE location SET archived_at = ?1 WHERE archived_at IS NULL AND id <> ?2').bind(new Date().toISOString(), kept).run(),
+    )
+    try {
+      const refused = await remove(`/api/settings/locations/${kept}`)
+      expect(refused.status).toBe(409)
+      expect(await errorCode(refused)).toBe('last_location')
+    } finally {
+      useApp(null)
+    }
+    expect(await active()).toEqual([kept])
   })
 })
