@@ -4,7 +4,7 @@
  */
 import { and, asc, between, desc, eq, gte, sql } from 'drizzle-orm'
 import type { AffectedShift, TeamTimeOff, TeamTimeOffResponse, TimeOffSaved, TimeOffSummary, Viewer } from '../../shared/api.ts'
-import { canDecideTimeOff, roleAtLeast, type TimeOffState } from '../../shared/domain.ts'
+import { canCancelTimeOff, canDecideTimeOff, roleAtLeast, type TimeOffState } from '../../shared/domain.ts'
 import type { TimeOffRequestInput } from '../../shared/schemas.ts'
 import { addDays, type IsoDate } from '../../shared/time.ts'
 import { auditIfChanged } from '../audit.ts'
@@ -182,12 +182,12 @@ const ACTIONS: Record<TimeOffEvent, `time_off.${string}`> = {
 
 /**
  * Approves, declines or cancels a request. A manager answers for staff and an
- * owner for anyone. The person who asked may cancel, and so may whoever could
- * have answered.
+ * owner for anyone. Who may cancel is `canCancelTimeOff`.
  */
 export async function decideTimeOff(
   db: Database,
   viewer: Viewer,
+  today: IsoDate,
   id: string,
   event: TimeOffEvent,
   note: string | null = null,
@@ -200,9 +200,10 @@ export async function decideTimeOff(
     .get()
   if (!found) return refused(404, 'not_found', 'That request no longer exists.')
   const { request } = found
-  const mayDecide = canDecideTimeOff(viewer, { personId: request.personId, role: found.role })
-  if (!(mayDecide || (event === 'cancel' && viewer.personId === request.personId))) {
-    return refused(403, 'forbidden', 'Your role does not allow answering this request.')
+  const party = { ...request, role: found.role }
+  if (!(event === 'cancel' ? canCancelTimeOff(viewer, party, today) : canDecideTimeOff(viewer, party))) {
+    const passed = event === 'cancel' && viewer.personId === request.personId
+    return refused(403, 'forbidden', passed ? 'These days have passed. Ask a manager to cancel this time off.' : 'Your role does not allow answering this request.')
   }
   const next = nextTimeOffState(request.state, event)
   if (!next) return refused(409, 'not_allowed', ALREADY[request.state])

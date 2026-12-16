@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { AvailabilityResponse, MyTimeOffResponse, TeamTimeOffResponse, TimeOffSaved } from '../../src/shared/api.ts'
-import { canDecideTimeOff, TIME_OFF_STATES, type TimeOffState } from '../../src/shared/domain.ts'
+import { canCancelTimeOff, canDecideTimeOff, TIME_OFF_STATES, type TimeOffState } from '../../src/shared/domain.ts'
 import { addDays, todayIn, weekStartOf } from '../../src/shared/time.ts'
 import { nextTimeOffState, type TimeOffEvent } from '../../src/worker/schedule/timeoff.ts'
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
@@ -126,6 +126,16 @@ describe('who may answer a request', () => {
 
     const revoked = await seeded('approved')
     expect((await post(`/api/timeoff/${revoked}/cancel`, undefined, manager)).status).toBe(200)
+  })
+
+  it('offers Cancel on the page by the same rule the Worker applies', () => {
+    const staffer = { personId: 's', role: 'staff' as const }
+    const ask = (state: TimeOffState, lastDay: string) => ({ personId: 's', role: 'staff' as const, state, lastDay })
+    expect(canCancelTimeOff(staffer, ask('approved', day(-1)), today)).toBe(false)
+    expect(canCancelTimeOff(staffer, ask('approved', today), today)).toBe(true)
+    expect(canCancelTimeOff(staffer, ask('requested', day(-1)), today)).toBe(true)
+    expect(canCancelTimeOff({ personId: 'm', role: 'manager' }, ask('approved', day(-1)), today)).toBe(true)
+    expect(canCancelTimeOff({ personId: 'o', role: 'owner' }, { ...ask('approved', day(-1)), personId: 'o', role: 'owner' }, today)).toBe(true)
   })
 
   it('the requester may not cancel approved days that have all passed, and whoever could answer still may', async () => {

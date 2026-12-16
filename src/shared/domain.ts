@@ -66,6 +66,20 @@ export function canDecideTimeOff(actor: { personId: string; role: Role }, reques
   return actor.personId !== request.personId && canManage(actor.role, request.role)
 }
 
+/**
+ * Who may cancel a time-off request: whoever could decide it, at any time, and
+ * the person who asked, except approved days that have all passed, because
+ * cancelling those would rewrite the record of leave already taken.
+ */
+export function canCancelTimeOff(
+  actor: { personId: string; role: Role },
+  request: { personId: string; role: Role; state: TimeOffState; lastDay: IsoDate },
+  today: IsoDate,
+): boolean {
+  if (canDecideTimeOff(actor, request)) return true
+  return actor.personId === request.personId && !(request.state === 'approved' && request.lastDay < today)
+}
+
 /** A person sets their own availability, and a manager sets anyone's. */
 export function canEditAvailability(actor: { personId: string; role: Role }, personId: string): boolean {
   return actor.personId === personId || roleAtLeast(actor.role, 'manager')
