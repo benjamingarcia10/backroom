@@ -42,7 +42,7 @@ test.describe('the shift log on a shared tablet', () => {
       await page.goto(path)
       await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
     }
-    for (const path of ['/api/trades', '/api/trades/count', '/api/log/day?date=2026-01-01', '/api/log/fields']) {
+    for (const path of ['/api/trades', '/api/log/day?date=2026-01-01', '/api/log/fields']) {
       expect((await page.request.get(path)).status(), path).toBe(403)
     }
     expect(asked).toEqual([])

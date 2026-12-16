@@ -22,6 +22,8 @@ export class ApiRequestError extends Error {
 }
 
 export const SIGNED_OUT_EVENT = 'backroom:signed-out'
+/** Fired when the Worker says a section is switched off, so the page reads bootstrap again and leaves it. */
+export const MODULE_OFF_EVENT = 'backroom:module-off'
 
 function isApiError(value: unknown): value is ApiError {
   if (typeof value !== 'object' || value === null || !('error' in value)) return false
@@ -76,6 +78,7 @@ async function send<T>(path: string, init: Omit<RequestInit, 'body'> & { body?: 
     // Any 401 means the session is gone: it expired, or the person was removed.
     if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
     if (isApiError(payload)) {
+      if (payload.error.code === 'module_off') window.dispatchEvent(new Event(MODULE_OFF_EVENT))
       throw new ApiRequestError(response.status, payload.error.code, payload.error.message, payload.error.fields, payload.error.conflicts)
     }
     throw new ApiRequestError(response.status, 'unknown', 'The server did not answer as expected.')

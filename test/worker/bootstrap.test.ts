@@ -11,6 +11,7 @@ describe('GET /api/bootstrap', () => {
       viewer: null,
       business: null,
       device: null,
+      version: expect.any(String),
     })
 
     await env.DB.prepare(

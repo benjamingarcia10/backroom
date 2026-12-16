@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { useQueries } from '@tanstack/react-query'
-import type { BusinessSummary, DeviceSummary, Viewer } from '../../shared/api.ts'
+import type { BusinessSummary, DeviceSummary, PulseResponse, Viewer } from '../../shared/api.ts'
 import { useSession } from '../lib/bootstrap.ts'
+import { useLastPulse, usePulse } from '../lib/pulse.ts'
 import { phoneNav, visibleNav, type NavEntry, type PhoneNav } from './nav.ts'
 
 export interface Shell {
@@ -22,23 +22,22 @@ export function useShell(): Shell {
   }, [business, viewer, device])
 }
 
-const BADGE_REFRESH_MS = 60_000
-
-/** The count for each visible entry that has a badge, by entry id. Zero and unknown counts are left out. */
-export function useNavBadges(entries: readonly NavEntry[]): Map<string, number> {
-  const withBadge = entries.filter((entry) => entry.badge)
-  const results = useQueries({
-    queries: withBadge.map((entry) => ({
-      queryKey: entry.badge?.queryKey ?? [],
-      queryFn: () => entry.badge?.queryFn() ?? Promise.resolve({ count: 0 }),
-      staleTime: 30_000,
-      refetchInterval: BADGE_REFRESH_MS,
-    })),
-  })
+function badgesFrom(entries: readonly NavEntry[], pulse: PulseResponse | undefined): Map<string, number> {
   const counts = new Map<string, number>()
-  withBadge.forEach((entry, index) => {
-    const count = results[index]?.data?.count ?? 0
-    if (count > 0) counts.set(entry.id, count)
-  })
+  for (const entry of entries) {
+    const count = entry.badge && pulse?.counts[entry.badge.count]
+    if (count) counts.set(entry.id, count)
+  }
   return counts
+}
+
+/** Polls the pulse and gives each visible entry's count, by entry id. Zero and unknown counts are left out. Call it once, in the shell. */
+export function useShellBadges(entries: readonly NavEntry[]): Map<string, number> {
+  const areas = useMemo(() => entries.flatMap((entry) => (entry.badge ? [entry.badge] : [])), [entries])
+  return badgesFrom(entries, usePulse(areas))
+}
+
+/** Each visible entry's count from the pulse the shell last read, for a page that lists entries. */
+export function useNavBadges(entries: readonly NavEntry[]): Map<string, number> {
+  return badgesFrom(entries, useLastPulse())
 }

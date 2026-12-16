@@ -14,8 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { roleAtLeast, type ModuleId, type Role } from '../../shared/domain.ts'
-import { unreadAnnouncements } from '../lib/unread.ts'
-import { tradeBadge } from '../pages/Trades/data.ts'
+import type { PulseArea } from '../lib/pulse.ts'
 
 export interface NavEntry {
   id: string
@@ -34,14 +33,13 @@ export interface NavEntry {
 }
 
 /**
- * Where a navigation count comes from. It is a TanStack Query, fetched only
- * while the entry is visible and refreshed every minute and when the window
- * regains focus. A page that changes the count invalidates the same key, so
- * the badge updates at once. Keep the query small: every page loads it.
+ * A navigation count. `count` names it in the pulse, which the Worker works
+ * out for the viewer with the rules the page uses. `area` is the query key the
+ * page keeps its data under: a page that changes the count invalidates a key
+ * inside it, which asks the pulse again, and a count that changes refreshes
+ * the page's queries. Show only what waits on the viewer.
  */
-export interface NavBadge {
-  queryKey: readonly unknown[]
-  queryFn: () => Promise<{ count: number }>
+export interface NavBadge extends PulseArea {
   /** What a screen reader hears after the label, such as "3 unread". */
   describe: (count: number) => string
 }
@@ -72,6 +70,7 @@ export const NAV: readonly NavEntry[] = [
     minRole: 'staff',
     module: 'time_off',
     load: () => import('../pages/TimeOff/TimeOffPage.tsx'),
+    badge: { count: 'timeOff', area: ['time-off'], describe: (count) => (count === 1 ? '1 waiting' : `${count} waiting`) },
   },
   {
     id: 'trades',
@@ -81,7 +80,7 @@ export const NAV: readonly NavEntry[] = [
     minRole: 'staff',
     module: 'trades',
     load: () => import('../pages/Trades/TradesPage.tsx'),
-    badge: { ...tradeBadge, describe: (count) => (count === 1 ? '1 waiting' : `${count} waiting`) },
+    badge: { count: 'trades', area: ['trades'], describe: (count) => (count === 1 ? '1 waiting' : `${count} waiting`) },
   },
   {
     id: 'hours',
@@ -109,7 +108,7 @@ export const NAV: readonly NavEntry[] = [
     minRole: 'staff',
     module: 'announcements',
     load: () => import('../pages/Announcements/AnnouncementsPage.tsx'),
-    badge: { ...unreadAnnouncements, describe: (count) => `${count} unread` },
+    badge: { count: 'announcements', area: ['announcements'], describe: (count) => `${count} unread` },
   },
   {
     id: 'handbook',
@@ -144,6 +143,7 @@ export const NAV: readonly NavEntry[] = [
     path: '/settings',
     minRole: 'owner',
     load: () => import('../pages/Settings/SettingsPage.tsx'),
+    badge: { count: 'calendar', area: ['calendar'], describe: () => 'calendar sync needs you' },
   },
 ]
 

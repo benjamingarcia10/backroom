@@ -36,6 +36,24 @@ export interface BootstrapResponse {
   business: BusinessSummary | null
   /** Set when this browser is a shared store device. `viewer` is then null. */
   device: DeviceSummary | null
+  /** Changes whenever anything above that the navigation and the router read changes. `PulseResponse.version` is the same mark. */
+  version: string
+}
+
+/** A count in the navigation: something waiting on the viewer. */
+export type PulseCount = 'timeOff' | 'trades' | 'announcements' | 'calendar'
+
+/**
+ * What every open page asks for every 30 seconds: whether bootstrap has
+ * changed, and the viewer's navigation counts. A count is left out while its
+ * module is off or it does not apply to the viewer.
+ */
+export interface PulseResponse {
+  /** The bootstrap version as it would be now. A page reloads bootstrap when it differs from the one it has. */
+  version: string
+  counts: Partial<Record<PulseCount, number>>
+  /** Moves when anyone reads a post, so a manager's open feed refreshes its read counts. Null for anyone else. */
+  reads: number | null
 }
 
 export interface OpeningHours {

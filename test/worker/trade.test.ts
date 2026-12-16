@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { ApiError, HoursReport, TradeCoworkersResponse, TradeSaved, TradesResponse, TradeView } from '../../src/shared/api.ts'
+import type { ApiError, HoursReport, PulseResponse, TradeCoworkersResponse, TradeSaved, TradesResponse, TradeView } from '../../src/shared/api.ts'
 import { canDecideTrade, mayActOnTrade, TRADE_ACTIONS, TRADE_STATES, type TradeState } from '../../src/shared/domain.ts'
 import { addDays, todayIn, weekStartOf, zonedInstant } from '../../src/shared/time.ts'
 import { runCronJobs } from '../../src/worker/cron.ts'
@@ -69,7 +69,7 @@ const ownerOf = async (shiftId: string) =>
   (await env.DB.prepare('SELECT person_id, version FROM shift WHERE id = ?').bind(shiftId).first<{ person_id: string; version: number }>()) ?? null
 const list = async (cookie: string | undefined) => (await (await call('/api/trades', { cookie })).json()) as TradesResponse
 const ids = (views: TradeView[]) => views.map((entry) => entry.id)
-const countOf = async (cookie: string | undefined) => ((await (await call('/api/trades/count', { cookie })).json()) as { count: number }).count
+const countOf = async (cookie: string | undefined) => ((await (await call('/api/pulse', { cookie })).json()) as PulseResponse).counts.trades ?? 0
 const mineOf = async (cookie: string | undefined, id: string) => (await list(cookie)).mine.find((entry) => entry.id === id)
 
 /** A manager's edit in the schedule editor, which bumps the shift's version. */

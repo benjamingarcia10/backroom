@@ -6,12 +6,12 @@ import { cx } from '../lib/cx.ts'
 import { AccountSheet } from './AccountSheet.tsx'
 import { DeviceBar } from './DeviceBar.tsx'
 import { isCurrent, MORE_PATH, type NavEntry } from './nav.ts'
-import { useNavBadges, useShell, type Shell } from './useShell.ts'
+import { useShell, useShellBadges, type Shell } from './useShell.ts'
 import styles from './AppShell.module.css'
 
 export function AppShell() {
   const shell = useShell()
-  const badges = useNavBadges(shell.entries)
+  const badges = useShellBadges(shell.entries)
   const { pathname } = useLocation()
   const [accountOpen, setAccountOpen] = useState(false)
   usePageTitle(shell)

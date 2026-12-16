@@ -7,12 +7,6 @@ import { api } from '../../lib/api.ts'
 const TRADES = 'trades'
 const listKey = [TRADES, 'list'] as const
 
-/** The navigation count: offers the person can take, and for a manager the trades waiting for them. */
-export const tradeBadge = {
-  queryKey: [TRADES, 'count'],
-  queryFn: () => api<{ count: number }>('/trades/count'),
-} as const
-
 /** Everything the trades page shows. Pass false while the trades module is off. */
 export function useTrades(enabled = true) {
   return useQuery({ queryKey: listKey, queryFn: () => api<TradesResponse>('/trades'), enabled })

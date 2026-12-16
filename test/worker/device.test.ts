@@ -32,6 +32,7 @@ import {
  * one's own phone, so no trade route is here.
  */
 const DEVICE_ROUTES = {
+  'GET /api/pulse': 'read',
   'GET /api/workplace': 'read',
   'GET /api/schedule/week': 'read',
   'GET /api/handbook': 'read',
@@ -190,7 +191,7 @@ describe('the route table for a shared device', () => {
     await unlocked(device, boss.id, '8251')
     const managerLog = ['/api/log/day', '/api/log/trend', '/api/log/fields', '/api/log/field-order']
     const refused = routes.filter((route) => route.path.startsWith('/api/trades') || managerLog.some((path) => route.path.startsWith(path)))
-    expect(refused.length).toBeGreaterThanOrEqual(15)
+    expect(refused.length).toBeGreaterThanOrEqual(14)
     for (const route of refused) {
       const response = await request(route, device)
       expect(response.status, key(route)).toBe(403)
