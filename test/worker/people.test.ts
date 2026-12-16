@@ -171,6 +171,18 @@ describe('removal', () => {
     expect(pin).toEqual({ hash: null, salt: null })
   })
 
+  it('brings no old PIN back when inviting again someone removed while their PIN was kept', async () => {
+    const leaver = await personWithCookie('kept-pin@example.com')
+    expect((await setPin(leaver.cookie, '4826')).status).toBe(200)
+    await env.DB.prepare("UPDATE person SET state = 'removed' WHERE id = ?").bind(leaver.id).run()
+
+    expect((await invite(owner, { displayName: 'Kept Pin', email: 'kept-pin@example.com', role: 'staff' })).status).toBe(201)
+    const pin = await env.DB.prepare('SELECT pin_hash AS hash, pin_salt AS salt FROM person WHERE id = ?')
+      .bind(leaver.id)
+      .first<{ hash: string | null; salt: string | null }>()
+    expect(pin).toEqual({ hash: null, salt: null })
+  })
+
   it('leaves the last owner signed in when their removal is refused', async () => {
     const active = await env.DB.prepare("SELECT id FROM person WHERE role = 'owner' AND state = 'active'").all<{ id: string }>()
     expect(active.results).toEqual([{ id: 'per-owner@example.com' }])
