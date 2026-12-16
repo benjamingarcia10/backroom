@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { MyShift } from '../../../shared/api.ts'
 import { shiftMinutes } from '../../../shared/schedule.ts'
@@ -78,7 +79,9 @@ export function MyCalendar({ today, weekStart, timeZone, viewerName, locations }
   const days = weeks.flat()
   const first = days[0] ?? month
   const last = days.at(-1) ?? month
-  const { data, isError, isFetching, refetch } = useMyShiftsBetween(first, last)
+  const { data, isError, isFetching, isPlaceholderData, refetch } = useMyShiftsBetween(first, last)
+  // Until this month's answer arrives, `data` is the last month's, kept so the grid does not blank.
+  const loading = !isError && (!data || isPlaceholderData)
   const byDay = new Map<IsoDate, MyShift[]>()
   for (const shift of data?.shifts ?? []) byDay.set(shift.date, [...(byDay.get(shift.date) ?? []), shift])
   const places = new Map(locations.map((location) => [location.id, location.name]))
@@ -105,6 +108,7 @@ export function MyCalendar({ today, weekStart, timeZone, viewerName, locations }
     const target = keyTarget(event.key, date, weekStart)
     if (!target) return
     event.preventDefault()
+    if (target === date) return
     moved.current = true
     setFocused(target)
     if (!inMonth(target)) {
@@ -125,11 +129,18 @@ export function MyCalendar({ today, weekStart, timeZone, viewerName, locations }
       flush
       className={styles.calendar}
       title={<span id={titleId}>{formatMonth(month)}</span>}
-      description={!isError && data && shiftsInMonth === 0 ? 'No shifts this month.' : undefined}
+      description={loading ? 'Loading shifts…' : !isError && shiftsInMonth === 0 ? 'No shifts this month.' : undefined}
       actions={
         <div className={styles.monthNav}>
           {month !== thisMonth && (
-            <Button size="sm" onClick={() => showMonth(thisMonth, today)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                // The button leaves with the month it stood for, so focus goes to today rather than the page.
+                flushSync(() => showMonth(thisMonth, today))
+                grid.current?.querySelector<HTMLElement>(`[data-date="${today}"]`)?.focus()
+              }}
+            >
               This month
             </Button>
           )}

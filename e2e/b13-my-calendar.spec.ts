@@ -107,6 +107,58 @@ test.describe('my shifts as a calendar', () => {
     await expect(calendar(page).locator('button[tabindex="0"]')).toBeFocused()
   })
 
+  test('Home on the first day of the week stays put, and leaves focus alone afterwards', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'keyboard lane')
+    await page.addInitScript(() => localStorage.setItem('backroom.my-shifts-layout', 'calendar'))
+    await openMyShifts(page)
+    const weekFirst = weekStartOf(TODAY, demo.business.weekStart)
+    await day(page, TODAY).focus()
+    await page.keyboard.press('Home')
+    await expect(day(page, weekFirst)).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(day(page, weekFirst)).toBeFocused()
+
+    const next = page.getByRole('button', { name: 'Next month' })
+    await next.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: formatMonth(addMonths(TODAY, 1)) })).toBeVisible()
+    await expect(next).toBeFocused()
+  })
+
+  test('This month puts focus on today', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'keyboard lane')
+    await page.addInitScript(() => localStorage.setItem('backroom.my-shifts-layout', 'calendar'))
+    await openMyShifts(page)
+    await page.getByRole('button', { name: 'Next month' }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'This month' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: formatMonth(TODAY) })).toBeVisible()
+    await expect(day(page, TODAY)).toBeFocused()
+  })
+
+  test('a month that is still loading says so, never that it has no shifts', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('backroom.my-shifts-layout', 'calendar'))
+    await openMyShifts(page)
+    await expect(day(page, TODAY)).toHaveAccessibleName(/Teo Marsh/)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/schedule/mine?from=*', async (route) => {
+      await held
+      await route.continue()
+    })
+
+    await page.getByRole('button', { name: 'Next month' }).click()
+    await expect(page.getByRole('heading', { name: formatMonth(NEXT_MONTH_DAY) })).toBeVisible()
+    await expect(page.getByText('No shifts this month.')).toHaveCount(0)
+    await expect(page.getByText('Loading shifts…')).toBeVisible()
+
+    release()
+    await expect(day(page, NEXT_MONTH_DAY)).toHaveAccessibleName(/Teo Marsh/)
+    await expect(page.getByText('Loading shifts…')).toHaveCount(0)
+    await expect(page.getByText('No shifts this month.')).toHaveCount(0)
+  })
+
   test('a tablet shows the time ranges in the grid', async ({ page, isMobile }) => {
     test.skip(isMobile, 'tablet lane runs on the laptop project at a tablet size')
     await page.setViewportSize({ width: 820, height: 1180 })
