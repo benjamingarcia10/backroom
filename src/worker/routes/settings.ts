@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, sql } from 'drizzle-orm'
 import type { SettingsResponse } from '../../shared/api.ts'
 import { normalizeModules } from '../../shared/modules.ts'
 import { todayIn } from '../../shared/time.ts'
@@ -14,7 +14,7 @@ import { audit, auditIfChanged } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
 import { queueBusinessChange, queueLocationChange } from '../calendar/outbox.ts'
 import { database, type Database } from '../db/client.ts'
-import { business, location, shiftTemplate, specialDay } from '../db/schema.ts'
+import { business, device, location, shiftTemplate, specialDay } from '../db/schema.ts'
 import { body } from '../validate.ts'
 import { loadWorkplace, locationStatements } from '../workplace.ts'
 import { businessSummary } from './bootstrap.ts'
@@ -139,6 +139,11 @@ export const settings = router()
         .where(and(eq(location.id, id), sql`EXISTS (SELECT 1 FROM location AS other WHERE other.archived_at IS NULL AND other.id <> location.id)`))
         .returning({ id: location.id }),
       auditIfChanged(db, c.var.viewer, { action: 'location.archived', entity: 'location', entityId: id, detail: { name: row.name } }),
+      // Its tablets are signed out for good, so restoring the location later brings none of them back.
+      db
+        .update(device)
+        .set({ revokedAt: now(), tokenHash: null, actingPersonId: null, actingUntil: null, actingTurnEnds: null })
+        .where(and(eq(device.locationId, id), isNull(device.revokedAt), sql`changes() > 0`)),
     ])
     if (archived.length === 0) {
       return refuse(c, 409, 'last_location', 'A business needs at least one location. Add another before archiving this one.')
