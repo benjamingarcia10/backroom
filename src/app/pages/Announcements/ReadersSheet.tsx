@@ -1,12 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
-import type { AnnouncementSummary, ReadersResponse } from '../../../shared/api.ts'
+import type { AnnouncementsResponse, AnnouncementSummary, ReadersResponse } from '../../../shared/api.ts'
 import { formatInstant } from '../../../shared/time.ts'
 import { api } from '../../lib/api.ts'
 import { useSession } from '../../lib/bootstrap.ts'
 import type { SheetState } from '../../lib/useSheet.ts'
+import { feedKey } from './queries.ts'
 import { Button, Card, EmptyState, List, ListRow, Sheet, Skeleton } from '../../ui/index.ts'
 import styles from './AnnouncementsPage.module.css'
+
+/** The feed with one post's count taken from a readers list, so the count beside the post and the list agree. */
+function withReaders(feed: AnnouncementsResponse, id: string, list: ReadersResponse): AnnouncementsResponse {
+  const readers = { read: list.read.length, of: list.read.length + list.unread.length }
+  const update = (post: AnnouncementSummary) => (post.id === id && post.readers ? { ...post, readers } : post)
+  return { current: feed.current.map(update), past: feed.past.map(update) }
+}
 
 function avatar(name: string) {
   return (
@@ -19,10 +27,16 @@ function avatar(name: string) {
 /** Who has read a post, with the people who have not listed first, since they are the ones to follow up with. */
 export function ReadersSheet({ sheet }: { sheet: SheetState<AnnouncementSummary> }) {
   const { business } = useSession()
+  const queryClient = useQueryClient()
   const post = sheet.target
   const readers = useQuery({
     queryKey: ['announcements', 'readers', post?.id],
-    queryFn: () => api<ReadersResponse>(`/announcements/${post?.id}/readers`),
+    queryFn: async () => {
+      const id = post?.id ?? ''
+      const list = await api<ReadersResponse>(`/announcements/${id}/readers`)
+      queryClient.setQueryData<AnnouncementsResponse>(feedKey, (feed) => feed && withReaders(feed, id, list))
+      return list
+    },
     enabled: sheet.open && post !== null,
   })
 
