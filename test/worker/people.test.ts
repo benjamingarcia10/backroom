@@ -2,7 +2,8 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PeopleResponse } from '../../src/shared/api.ts'
 import { addLocations, enrol, personWithCookie, publishShift, setPin, today, unlocked } from './device-support.ts'
-import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
+import { raceBeforeBatch } from './race-support.ts'
+import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn, useApp } from './support.ts'
 
 let owner: string | undefined
 let manager: string | undefined
@@ -84,6 +85,19 @@ describe('role changes', () => {
     expect((await patch(owner, id, { role: 'manager' })).status).toBe(200)
     expect(await list()).toContainEqual(expect.objectContaining({ id, role: 'manager' }))
     expect(await auditActions()).toContain('person.role_changed')
+  })
+
+  it('are not undone by a name change that read the role before someone else changed it', async () => {
+    const id = await addPerson('promoted-meanwhile@example.com', 'staff')
+    raceBeforeBatch(/^update "?person"?/i, () => env.DB.prepare("UPDATE person SET role = 'manager' WHERE id = ?").bind(id).run())
+    try {
+      const renamed = await patch(owner, id, { displayName: 'Renamed Meanwhile' })
+      expect(renamed.status).toBe(409)
+      expect(await errorCode(renamed)).toBe('stale')
+    } finally {
+      useApp(null)
+    }
+    expect(await list()).toContainEqual(expect.objectContaining({ id, role: 'manager', displayName: 'promoted-meanwhile' }))
   })
 
   it('never leave the business without an owner', async () => {
