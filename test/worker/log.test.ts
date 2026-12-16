@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { LogDayResponse, LogEntrySaved, LogFieldSaved, LogFieldView, LogTodayResponse, LogTrendResponse } from '../../src/shared/api.ts'
+import { MAX_LOG_TIMES } from '../../src/shared/log.ts'
 import { MODULES } from '../../src/shared/modules.ts'
-import { addDays, todayIn } from '../../src/shared/time.ts'
+import { addDays, todayIn, zonedInstant } from '../../src/shared/time.ts'
 import { addPerson, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
 
 const MAIN = 'loc-main'
@@ -10,6 +11,8 @@ const SIDE = 'loc-side'
 const today = todayIn('America/Chicago')
 const staffId = 'per-staff@example.com'
 const otherId = 'per-other@example.com'
+/** A moment early today in the business time zone, so it is never in the future. */
+const earlyToday = (seconds: number) => new Date(zonedInstant(today, 0, 'America/Chicago').getTime() + seconds * 1000).toISOString()
 
 let manager: string | undefined
 let staff: string | undefined
@@ -217,6 +220,20 @@ describe('a times field', () => {
     for (const personId of [staffId, otherId]) {
       expect(day.rows.find((row) => row.personId === personId)?.entries.find((entry) => entry.fieldId === field.id)?.value).toEqual(['2026-03-08T09:00:00.000Z'])
     }
+  })
+
+  it('takes only one of two taps that arrive together for the last free place in the list', async () => {
+    const field = await addField({ label: 'Nearly full moments', kind: 'times' })
+    const stored = Array.from({ length: MAX_LOG_TIMES - 1 }, (_, index) => earlyToday(index))
+    await env.DB.prepare('INSERT INTO log_entry (id, field_id, date, person_id, location_id, value, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('entry-nearly-full', field.id, today, staffId, MAIN, JSON.stringify(stored), staffId)
+      .run()
+    const answers = await Promise.all([stamp(field.id, earlyToday(100)), stamp(field.id, earlyToday(101))])
+    expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 400])
+    const full = answers.find((answer) => answer.status === 400)
+    expect(await errorCode(full!)).toBe('invalid')
+    const value = await env.DB.prepare('SELECT value FROM log_entry WHERE id = ?').bind('entry-nearly-full').first<{ value: string }>('value')
+    expect(JSON.parse(value!)).toHaveLength(MAX_LOG_TIMES)
   })
 
   it('refuses a whole list of times on the entries route, so every change to times is one moment', async () => {
