@@ -30,9 +30,9 @@ const post = (path: string, body: unknown, cookie: string | undefined) => call(p
 const request = (firstDay: string, lastDay: string, cookie = staff, note?: string) => post('/api/timeoff', { firstDay, lastDay, note }, cookie)
 const stateOf = async (id: string) => (await env.DB.prepare('SELECT state FROM time_off WHERE id = ?').bind(id).first<{ state: string }>())?.state
 
-async function seeded(state: TimeOffState, personId = staffId): Promise<string> {
+async function seeded(state: TimeOffState, personId = staffId, firstDay = '2040-01-01', lastDay = '2040-01-02'): Promise<string> {
   const id = crypto.randomUUID()
-  await env.DB.prepare("INSERT INTO time_off (id, person_id, first_day, last_day, state) VALUES (?, ?, '2040-01-01', '2040-01-02', ?)").bind(id, personId, state).run()
+  await env.DB.prepare('INSERT INTO time_off (id, person_id, first_day, last_day, state) VALUES (?, ?, ?, ?, ?)').bind(id, personId, firstDay, lastDay, state).run()
   return id
 }
 
@@ -126,6 +126,22 @@ describe('who may answer a request', () => {
 
     const revoked = await seeded('approved')
     expect((await post(`/api/timeoff/${revoked}/cancel`, undefined, manager)).status).toBe(200)
+  })
+
+  it('the requester may not cancel approved days that have all passed, and whoever could answer still may', async () => {
+    const past = await seeded('approved', staffId, day(-3), day(-1))
+    const refusedCancel = await post(`/api/timeoff/${past}/cancel`, undefined, staff)
+    expect(refusedCancel.status).toBe(403)
+    expect(await errorCode(refusedCancel)).toBe('forbidden')
+    expect(await stateOf(past)).toBe('approved')
+    expect((await post(`/api/timeoff/${past}/cancel`, undefined, manager)).status).toBe(200)
+
+    const endsToday = await seeded('approved', staffId, day(-2), day(0))
+    expect((await post(`/api/timeoff/${endsToday}/cancel`, undefined, staff)).status, 'a day not yet passed').toBe(200)
+    const unanswered = await seeded('requested', staffId, day(-3), day(-1))
+    expect((await post(`/api/timeoff/${unanswered}/cancel`, undefined, staff)).status, 'a request never approved').toBe(200)
+    const ownersOwn = await seeded('approved', ownerId, day(-3), day(-1))
+    expect((await post(`/api/timeoff/${ownersOwn}/cancel`, undefined, owner)).status, 'an owner decides their own').toBe(200)
   })
 })
 
