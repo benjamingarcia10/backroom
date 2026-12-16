@@ -129,6 +129,24 @@ describe('npm run setup', () => {
     expect(result.output).toContain('lowercase letters, numbers and dashes')
   })
 
+  it('refuses the Google client secret on the command line, before doing anything and without repeating it', async () => {
+    for (const secret of [['--google-client-secret', 'typed-secret'], ['--google-client-secret=typed-secret']]) {
+      const result = await runNode(path.join(repoRoot, 'scripts', 'setup.ts'), ['--dry-run', '--name', 'rehearsal-copy', ...secret])
+      expect(result.code, result.output).toBe(1)
+      expect(result.output).toContain('GOOGLE_CLIENT_SECRET')
+      expect(result.output).not.toContain('typed-secret')
+      expect(result.output).not.toContain('\n1. ')
+    }
+  })
+
+  it('takes the Google client secret from GOOGLE_CLIENT_SECRET in the environment without asking for it', async () => {
+    const cloud = fakeCloudflare()
+    const { world, questions } = fakeWorld(cloud, { env: { GOOGLE_CLIENT_SECRET: 'secret-from-env' } })
+    await setup(world, run('backroom', { answers: { 'owner-email': 'owner@example.com', 'google-client-id': 'client-id' } }))
+    expect(cloud.workers.backroom?.secrets.GOOGLE_CLIENT_SECRET).toBe('secret-from-env')
+    expect(questions.join('\n')).not.toMatch(/secret/i)
+  })
+
   it('makes a new copy its own database, marks it, deploys, and the copy claims it on its first request', async () => {
     const cloud = fakeCloudflare()
     const { world, lines, questions } = fakeWorld(cloud, ['', 'not an email', 'owner@example.com', 'client-id', 'client-secret'])
