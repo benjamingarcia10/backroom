@@ -180,14 +180,10 @@ interface Place {
  */
 async function writable(db: Database, actor: Actor, clock: Clock, place: Place) {
   const personId = place.personId ?? actor.personId
-  const [[field], [where], [who], [existing]] = await db.batch([
+  const [[field], [where], [who]] = await db.batch([
     db.select().from(logField).where(eq(logField.id, place.fieldId)),
     db.select({ id: location.id }).from(location).where(eq(location.id, place.locationId)),
     db.select({ id: person.id }).from(person).where(eq(person.id, personId)),
-    db
-      .select({ value: logEntry.value })
-      .from(logEntry)
-      .where(and(eq(logEntry.fieldId, place.fieldId), eq(logEntry.date, place.date), eq(logEntry.personId, personId), eq(logEntry.locationId, place.locationId))),
   ])
   if (!field) return refused(404, 'not_found', 'That field no longer exists. Reload to see the current fields.')
   if (!where) return refused(404, 'not_found', 'That location no longer exists.')
@@ -196,7 +192,7 @@ async function writable(db: Database, actor: Actor, clock: Clock, place: Place) 
   if (field.archivedAt !== null) return ARCHIVED
   if (!(await mayWork(db, actor, place, clock))) return NOT_ON_SHIFT
   const key = and(eq(logEntry.fieldId, field.id), eq(logEntry.date, place.date), eq(logEntry.personId, personId), eq(logEntry.locationId, place.locationId))
-  return done({ field, personId, key: key as SQL, existing: existing?.value ?? null })
+  return done({ field, personId, key: key as SQL })
 }
 
 const target = [logEntry.fieldId, logEntry.date, logEntry.personId, logEntry.locationId]
@@ -239,17 +235,15 @@ export async function saveEntry(db: Database, actor: Actor, clock: Clock, input:
 /**
  * Adds one moment to a times field, merged into the stored list inside the
  * statement, so two taps that arrive together both land. A moment already
- * there writes nothing.
+ * there writes nothing, and the cap on the list is checked in the same statement.
  */
 export async function addStamp(db: Database, actor: Actor, clock: Clock, input: LogStampInput): Promise<Outcome<LogEntryView | null>> {
   const allowed = await writable(db, actor, clock, input)
   if (!allowed.ok) return allowed
-  const { field, personId, key, existing } = allowed.value
+  const { field, personId, key } = allowed.value
   if (field.kind !== 'times') return refused(400, 'invalid', 'This field does not take times.', 'at')
   const at = new Date(input.at).toISOString()
   if (Date.parse(at) > clock.now.getTime() + CLOCK_SKEW_MS) return refused(400, 'invalid', 'That time has not happened yet.', 'at')
-  const times = Array.isArray(existing) ? existing : []
-  if (times.length >= MAX_LOG_TIMES && !times.includes(at)) return refused(400, 'invalid', `Keep this under ${MAX_LOG_TIMES} times.`, 'at')
 
   await db.batch([
     db
@@ -262,11 +256,13 @@ export async function addStamp(db: Database, actor: Actor, clock: Clock, input: 
           updatedBy: sql`excluded.updated_by`,
           updatedAt: sql`excluded.updated_at`,
         },
-        setWhere: sql`NOT EXISTS (SELECT 1 FROM json_each(log_entry.value) AS stored WHERE stored.value = ${at})`,
+        setWhere: sql`NOT EXISTS (SELECT 1 FROM json_each(log_entry.value) AS stored WHERE stored.value = ${at}) AND json_array_length(log_entry.value) < ${MAX_LOG_TIMES}`,
       }),
     auditIfChanged(db, actor, { action: 'log_entry.stamped', entity: 'log_entry', entityId: field.id, detail: { field: field.label, date: input.date, personId, at } }),
   ])
-  return done(await readBack(db, key))
+  const entry = await readBack(db, key)
+  if (!(Array.isArray(entry?.value) && entry.value.includes(at))) return refused(400, 'invalid', `Keep this under ${MAX_LOG_TIMES} times.`, 'at')
+  return done(entry)
 }
 
 /**

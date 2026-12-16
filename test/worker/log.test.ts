@@ -232,7 +232,7 @@ describe('a times field', () => {
     expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 400])
     const full = answers.find((answer) => answer.status === 400)
     expect(await errorCode(full!)).toBe('invalid')
-    const value = await env.DB.prepare('SELECT value FROM log_entry WHERE id = ?').bind('entry-nearly-full').first<{ value: string }>('value')
+    const value = await env.DB.prepare('SELECT value FROM log_entry WHERE id = ?').bind('entry-nearly-full').first<string>('value')
     expect(JSON.parse(value!)).toHaveLength(MAX_LOG_TIMES)
   })
 
