@@ -38,7 +38,9 @@ function Guarded({ entry, Page }: { entry: NavEntry; Page: ComponentType }) {
 
 function Gone({ entry }: { entry: NavEntry }) {
   const toast = useToast()
-  useEffect(() => toast({ message: `${entry.label} is no longer available.` }), [toast, entry])
+  useEffect(() => {
+    toast({ message: `${entry.label} is no longer available.` })
+  }, [toast, entry])
   return <Navigate to="/" replace />
 }
 
