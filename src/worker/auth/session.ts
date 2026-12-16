@@ -11,7 +11,9 @@ import { hmacSha256, randomToken } from './encoding.ts'
 
 const DAY_MS = 86_400_000
 export const SESSION_DAYS = 30
-/** A session used in its second half gets a fresh 30 days, so people who open the app stay signed in. */
+/** However often it is used, a session ends this long after sign-in, so a copied cookie cannot be kept alive for good. */
+const SESSION_MAX_DAYS = 90
+/** A session used in its second half gets a fresh 30 days, up to SESSION_MAX_DAYS, so people who open the app stay signed in. */
 const RENEW_BELOW_DAYS = 15
 
 /** Any route's context, whatever its guard granted. Only the request, the cookies and the bindings are read. */
@@ -34,8 +36,8 @@ function writeCookie<E extends WithEnv>(c: Context<E>, token: string) {
   setCookie(c, cookie.name, token, { ...cookie.options, maxAge: SESSION_DAYS * 86_400 })
 }
 
-function expiry(now: Date): string {
-  return new Date(now.getTime() + SESSION_DAYS * DAY_MS).toISOString()
+function expiry(now: Date, signedIn: string = now.toISOString()): string {
+  return new Date(Math.min(now.getTime() + SESSION_DAYS * DAY_MS, new Date(signedIn).getTime() + SESSION_MAX_DAYS * DAY_MS)).toISOString()
 }
 
 export async function createSession<E extends WithEnv>(c: Context<E>, personId: string): Promise<void> {
@@ -88,6 +90,7 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
         email: person.email,
         displayName: person.displayName,
         role: person.role,
+        createdAt: session.createdAt,
         expiresAt: session.expiresAt,
       })
       .from(session)
@@ -98,9 +101,11 @@ export async function readSession<E extends WithEnv>(c: Context<E>): Promise<Ses
   const found = sessions[0]
   if (!found) return { principal: null, business: businesses[0] ?? null }
 
-  const { expiresAt, ...viewer } = found
-  if (new Date(expiresAt).getTime() - now.getTime() < RENEW_BELOW_DAYS * DAY_MS) {
-    await db.update(session).set({ expiresAt: expiry(now) }).where(eq(session.id, id))
+  const { createdAt, expiresAt, ...viewer } = found
+  const renewed = expiry(now, createdAt)
+  // Near the cap the renewal stops moving, so it is written once rather than on every request.
+  if (new Date(expiresAt).getTime() - now.getTime() < RENEW_BELOW_DAYS * DAY_MS && renewed !== expiresAt) {
+    await db.update(session).set({ expiresAt: renewed }).where(eq(session.id, id))
     writeCookie(c, token)
   }
   return { principal: { kind: 'person', viewer }, business: businesses[0] ?? null }

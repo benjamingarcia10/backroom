@@ -47,7 +47,7 @@ State machines live in one module each. A route asks the module for a transition
 ## Sign-in
 
 - Google sign-in with the `openid` and `email` scopes. The Worker exchanges the code at Google's token endpoint and reads the email from the returned ID token.
-- A session is a random id in an HTTP-only cookie and a row in `session`.
+- A session is a random id in an HTTP-only cookie and a row in `session`. It lasts 30 days and a session used in its second half gets 30 more, but never past 90 days after sign-in.
 - Every cookie the Worker sets is Secure and named with the `__Host-` prefix, so no other subdomain can set it, over plain http too. Only a loopback host, where local development and the tests run, gets plain names. `appCookie` in `src/worker/auth/cookies.ts` decides for every cookie.
 - The `OWNER_EMAIL` secret names the one account that may run the setup wizard. This stops a stranger from claiming a fresh deployment.
 - Only people with an active or invited `person` row can sign in.
