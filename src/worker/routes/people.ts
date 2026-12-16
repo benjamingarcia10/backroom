@@ -1,14 +1,13 @@
-import { asc, eq, ne } from 'drizzle-orm'
+import { and, asc, eq, ne, sql } from 'drizzle-orm'
 import type { PeopleResponse, PersonSummary } from '../../shared/api.ts'
 import { canManage } from '../../shared/domain.ts'
 import { inviteSchema, personUpdateSchema } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
-import { audit } from '../audit.ts'
+import { audit, auditIfChanged } from '../audit.ts'
 import { allow } from '../auth/guard.ts'
-import { endSessionsOf } from '../auth/session.ts'
 import { queuePersonIfChanged, queuePersonIfChangedRaw } from '../calendar/outbox.ts'
 import { database } from '../db/client.ts'
-import { person } from '../db/schema.ts'
+import { person, session } from '../db/schema.ts'
 import { nextPersonState } from '../people/state.ts'
 import { body } from '../validate.ts'
 
@@ -119,25 +118,23 @@ export const people = router()
     if (!target || !next) return refuse(c, 404, 'not_found', 'That person is no longer on the team.')
     if (!canManage(viewer.role, target.role)) return refuse(c, 403, 'forbidden', outranked)
 
-    const [changed] = await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE person SET state = ?1, updated_at = ?2 WHERE id = ?3 AND ${NOT_THE_LAST_OWNER}`).bind(
-        next,
-        new Date().toISOString(),
-        id,
-      ),
-      // Someone who leaves loses their calendar.
-      queuePersonIfChangedRaw(c.env.DB, id),
-    ])
-    if (!changed || changed.meta.changes === 0) return refuse(c, 409, 'last_owner', lastOwner)
-
-    await db.batch([
-      endSessionsOf(db, id),
-      audit(db, viewer, {
+    const removed = sql`EXISTS (SELECT 1 FROM person WHERE id = ${id} AND state = 'removed')`
+    const [changed] = await db.batch([
+      db
+        .update(person)
+        .set({ state: next, updatedAt: new Date().toISOString() })
+        .where(and(eq(person.id, id), sql.raw(NOT_THE_LAST_OWNER)))
+        .returning({ id: person.id }),
+      auditIfChanged(db, viewer, {
         action: 'person.removed',
         entity: 'person',
         entityId: id,
         detail: { email: target.email, role: target.role },
       }),
+      // Someone who leaves loses their calendar. The audit record just before exists exactly when they left.
+      queuePersonIfChanged(db, id),
+      db.delete(session).where(and(eq(session.personId, id), removed)),
     ])
+    if (changed.length === 0) return refuse(c, 409, 'last_owner', lastOwner)
     return c.json({ ok: true })
   })
