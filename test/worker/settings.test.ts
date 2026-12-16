@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { SettingsResponse, WorkplaceResponse } from '../../src/shared/api.ts'
 import { router } from '../../src/worker/app.ts'
 import { allow, guard } from '../../src/worker/auth/guard.ts'
+import { enrol } from './device-support.ts'
 import { raceBeforeBatch } from './race-support.ts'
-import { auditActions, call, cookieFor, errorCode, migrate, seedBusiness, useApp } from './support.ts'
+import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, useApp } from './support.ts'
 
 let owner: string | undefined
 let staff: string | undefined
@@ -270,6 +271,26 @@ describe('anyone below owner', () => {
 describe('archiving locations', () => {
   const addPlace = async (name: string): Promise<string> => ((await (await post('/api/settings/locations', { name, hours: [] })).json()) as { id: string }).id
   const active = async () => (await settings()).locations.filter((location) => !location.archived).map((location) => location.id)
+
+  it('signs out its shared devices for good, so restoring it brings none back', async () => {
+    await addPerson('manager@example.com', 'manager')
+    const popUp = await addPlace('Pop-up')
+    const tablet = (await enrol('manager@example.com', popUp)).cookie
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(200)
+
+    expect((await remove(`/api/settings/locations/${popUp}`)).status).toBe(200)
+    expect((await put(`/api/settings/locations/${popUp}`, { name: 'Pop-up', hours: [] })).status).toBe(200)
+
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(401)
+  })
+
+  it('keeps the shared devices of a location whose archive is refused', async () => {
+    const only = await addPlace('Only Place')
+    await env.DB.prepare('UPDATE location SET archived_at = ?1 WHERE archived_at IS NULL AND id <> ?2').bind(new Date().toISOString(), only).run()
+    const tablet = (await enrol('manager@example.com', only)).cookie
+    expect((await remove(`/api/settings/locations/${only}`)).status).toBe(409)
+    expect((await call('/api/workplace', { cookie: tablet })).status).toBe(200)
+  })
 
   it('keeps one location when the others are archived at the same moment', async () => {
     const kept = await addPlace('Harbour')
