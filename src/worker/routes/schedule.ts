@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import type { MyShiftsResponse, ShiftSaved } from '../../shared/api.ts'
 import { roleAtLeast } from '../../shared/domain.ts'
-import { shiftSchema, shiftUpdateSchema, shiftVersionSchema, weekRefSchema } from '../../shared/schemas.ts'
+import { myShiftsQuerySchema, shiftSchema, shiftUpdateSchema, shiftVersionSchema, weekRefSchema } from '../../shared/schemas.ts'
 import { isIsoDate, todayIn, weekStartOf } from '../../shared/time.ts'
 import { refuse, router } from '../app.ts'
 import { allow } from '../auth/guard.ts'
@@ -37,12 +37,12 @@ export const schedule = router()
     return c.json(week)
   })
 
-  .get('/mine', staff, async (c) => {
-    const asked = c.req.query('from')
-    const from = isIsoDate(asked) ? asked : todayIn(c.var.business.timeZone)
+  .get('/mine', staff, query(myShiftsQuerySchema), async (c) => {
+    const asked = c.req.valid('query')
+    const from = asked.from ?? todayIn(c.var.business.timeZone)
     const response: MyShiftsResponse = {
       from,
-      shifts: await publishedShifts(database(c.env), { from, personId: c.var.viewer.personId, limit: MY_SHIFTS_LIMIT }),
+      shifts: await publishedShifts(database(c.env), { from, to: asked.to, personId: c.var.viewer.personId, limit: MY_SHIFTS_LIMIT }),
     }
     return c.json(response)
   })

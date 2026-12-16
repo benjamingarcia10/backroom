@@ -104,6 +104,17 @@ describe('publishing', () => {
     expect(mine.shifts).toMatchObject([{ date: '2031-03-04', locationId: MAIN }])
   })
 
+  it('answers my shifts for a month I name, past or future, and only that month', async () => {
+    const mine = async (query: string) => call(`/api/schedule/mine?${query}`, { cookie: staff })
+    const march: MyShiftsResponse = await (await mine('from=2031-03-01&to=2031-03-31')).json()
+    expect(march.shifts.map((shift) => shift.date)).toEqual(['2031-03-04'])
+    const april: MyShiftsResponse = await (await mine('from=2031-04-01&to=2031-04-30')).json()
+    expect(april.shifts).toEqual([])
+    expect((await mine('from=2031-03-31&to=2031-03-01')).status).toBe(400)
+    expect((await mine('from=soon')).status).toBe(400)
+    expect((await mine('from=2031-01-01&to=2031-12-31')).status).toBe(400)
+  })
+
   it('a second time changes nothing', async () => {
     const before = await week(WEEK)
     const audits = (await auditActions()).filter((action) => action === 'schedule_week.published').length

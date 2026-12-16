@@ -403,6 +403,18 @@ export const logEntrySchema = z.object({ ...logPlace, value: z.unknown() })
 /** Adds one moment to a times field. Sending the same moment twice adds it once. */
 export const logStampSchema = z.object({ ...logPlace, at: z.iso.datetime({ error: 'Send the moment as an ISO timestamp.' }) })
 
+/** The most days one read of "my shifts" may span when it names its last day: six weeks of a month calendar, with room to spare. */
+export const MY_SHIFTS_MAX_DAYS = 62
+
+/** "My shifts" from a day on, today when it names none, and up to a last day when it names one. */
+export const myShiftsQuerySchema = z
+  .object({ from: isoDate('Name the first day as YYYY-MM-DD.').optional(), to: isoDate('Name the last day as YYYY-MM-DD.').optional() })
+  .refine((range) => !range.to || (range.from !== undefined && range.from <= range.to), { message: 'Name a first day on or before the last.', path: ['to'] })
+  .refine((range) => !range.to || !range.from || daysBetween(range.from, range.to) < MY_SHIFTS_MAX_DAYS, {
+    message: `Choose ${MY_SHIFTS_MAX_DAYS} days or fewer.`,
+    path: ['to'],
+  })
+
 export const logDayQuerySchema = z.object({ date: isoDate('Name a day as YYYY-MM-DD.') })
 
 export const logTrendQuerySchema = z
