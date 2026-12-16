@@ -59,14 +59,16 @@ const idTokenClaims = z.object({
   aud: z.string(),
   exp: z.number(),
   nonce: z.string(),
+  sub: z.string().min(1),
   email: z.string().min(3),
   email_verified: z.union([z.boolean(), z.enum(['true', 'false'])]),
 })
 
-export type SignInResult = { ok: true; email: string } | { ok: false; reason: string }
+/** `sub` is the Google account's own id. Unlike the email, Google never gives it to another account. */
+export type SignInResult = { ok: true; email: string; sub: string } | { ok: false; reason: string }
 
 /**
- * Exchanges the code for an ID token and reads the email from it.
+ * Exchanges the code for an ID token and reads the email and account id from it.
  *
  * The token's signature is not checked. It arrives straight from Google's
  * token endpoint over TLS, in answer to a request that carried the client
@@ -97,7 +99,7 @@ export async function completeSignIn(
   return emailFromIdToken(env, tokens.data.id_token, input.pending.nonce)
 }
 
-/** The verified email in an ID token that arrived straight from Google's token endpoint. See `completeSignIn` for why the signature is not checked. */
+/** The verified email and account id in an ID token that arrived straight from Google's token endpoint. See `completeSignIn` for why the signature is not checked. */
 export function emailFromIdToken(env: Env, idToken: string, nonce: string): SignInResult {
   let payload: unknown
   try {
@@ -112,5 +114,5 @@ export function emailFromIdToken(env: Env, idToken: string, nonce: string): Sign
   if (claims.data.exp * 1000 < Date.now()) return { ok: false, reason: 'id_token has expired' }
   if (String(claims.data.email_verified) !== 'true') return { ok: false, reason: 'email is not verified' }
 
-  return { ok: true, email: claims.data.email.toLowerCase() }
+  return { ok: true, email: claims.data.email.toLowerCase(), sub: claims.data.sub }
 }

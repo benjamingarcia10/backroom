@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { CircleAlert } from 'lucide-react'
 import { useSearchParams } from 'react-router'
+import type { SignInError } from '../../../shared/api.ts'
 import { useBootstrap } from '../../lib/bootstrap.ts'
 import { PRODUCT_NAME } from '../../shell/product.ts'
 import { Button } from '../../ui/index.ts'
@@ -13,9 +14,11 @@ const PROBLEMS: Record<string, string> = {
   google: 'Google could not confirm your account. Try again in a moment.',
   not_owner: 'This app has not been set up yet. Only the owner named when it was deployed can set it up.',
   not_invited: 'That Google account is not on the team. Ask a manager to invite that email address, then sign in again.',
+  other_account:
+    'That email address joined the team with a different Google account. Sign in with that account, or ask a manager to remove the address and invite it again.',
   shared_device:
     'This browser is the shop’s shared device, so nobody signs in on it. To sign in here, a manager first removes it under Devices on their own phone or computer.',
-}
+} satisfies Record<SignInError, string>
 
 export default function SignInPage() {
   const { data } = useBootstrap()

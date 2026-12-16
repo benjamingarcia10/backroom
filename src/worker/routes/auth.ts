@@ -1,7 +1,8 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
+import type { SignInError } from '../../shared/api.ts'
 import { router, type AppEnv } from '../app.ts'
 import { audit } from '../audit.ts'
 import { appCookie } from '../auth/cookies.ts'
@@ -10,7 +11,7 @@ import { deviceToken } from '../auth/device.ts'
 import { beginSignIn, completeSignIn } from '../auth/google.ts'
 import { allow } from '../auth/guard.ts'
 import { createSession, endSession } from '../auth/session.ts'
-import { database } from '../db/client.ts'
+import { database, type Database } from '../db/client.ts'
 import { business, person } from '../db/schema.ts'
 import { nextPersonState } from '../people/state.ts'
 
@@ -23,9 +24,6 @@ const pendingSchema = z.object({
   nonce: z.string(),
   returnTo: z.string(),
 })
-
-/** Why a sign-in ended on the sign-in page. The page turns each into a sentence. */
-export type SignInError = 'cancelled' | 'expired' | 'google' | 'not_owner' | 'not_invited' | 'shared_device'
 
 function callbackUrl(c: Context): string {
   return `${new URL(c.req.url).origin}/api/auth/google/callback`
@@ -55,7 +53,21 @@ function nameFromEmail(email: string): string {
   return local.charAt(0).toUpperCase() + local.slice(1)
 }
 
-async function personFor(c: Context<AppEnv>, email: string): Promise<{ personId: string } | { error: SignInError }> {
+/**
+ * Whether `sub` is the Google account this person signs in with. Their first sign-in records it.
+ * coalesce, so of two accounts signing in at once only the first is recorded and the other is refused.
+ */
+async function isTheirAccount(db: Database, row: { id: string; googleSub: string | null }, sub: string): Promise<boolean> {
+  if (row.googleSub) return row.googleSub === sub
+  const [bound] = await db
+    .update(person)
+    .set({ googleSub: sql`coalesce(${person.googleSub}, ${sub})` })
+    .where(eq(person.id, row.id))
+    .returning({ googleSub: person.googleSub })
+  return bound?.googleSub === sub
+}
+
+async function personFor(c: Context<AppEnv>, { email, sub }: { email: string; sub: string }): Promise<{ personId: string } | { error: SignInError }> {
   const db = database(c.env)
   const [businesses, people] = await db.batch([
     db.select({ id: business.id }).from(business),
@@ -66,14 +78,15 @@ async function personFor(c: Context<AppEnv>, email: string): Promise<{ personId:
   if (businesses.length === 0) {
     // Before setup the deployment belongs to nobody, and only the named owner may claim it.
     if (email !== c.env.OWNER_EMAIL.trim().toLowerCase()) return { error: 'not_owner' }
-    if (existing) return { personId: existing.id }
+    if (existing) return (await isTheirAccount(db, existing, sub)) ? { personId: existing.id } : { error: 'other_account' }
     const id = crypto.randomUUID()
-    await db.insert(person).values({ id, email, displayName: nameFromEmail(email), role: 'owner', state: 'active' })
+    await db.insert(person).values({ id, email, displayName: nameFromEmail(email), role: 'owner', state: 'active', googleSub: sub })
     return { personId: id }
   }
 
   const next = existing && nextPersonState(existing.state, 'sign_in')
   if (!existing || !next) return { error: 'not_invited' }
+  if (!(await isTheirAccount(db, existing, sub))) return { error: 'other_account' }
   if (next !== existing.state) {
     await db.batch([
       db.update(person).set({ state: next, updatedAt: new Date().toISOString() }).where(eq(person.id, existing.id)),
@@ -116,7 +129,7 @@ export const auth = router()
       return backToSignIn(c, 'google')
     }
 
-    const found = await personFor(c, result.email)
+    const found = await personFor(c, result)
     if ('error' in found) return backToSignIn(c, found.error)
     await createSession(c, found.personId)
     return c.redirect(safeReturnUrl(c, pending.returnTo), 302)

@@ -51,6 +51,7 @@ State machines live in one module each. A route asks the module for a transition
 - Every cookie the Worker sets is Secure and named with the `__Host-` prefix, so no other subdomain can set it, over plain http too. Only a loopback host, where local development and the tests run, gets plain names. `appCookie` in `src/worker/auth/cookies.ts` decides for every cookie.
 - The `OWNER_EMAIL` secret names the one account that may run the setup wizard. This stops a stranger from claiming a fresh deployment.
 - Only people with an active or invited `person` row can sign in.
+- A person's first sign-in records their Google account's `sub` in `person.google_sub`. Another account that later holds the same address is refused with `other_account`. Inviting a removed person again clears it, so a reassigned address can be bound afresh.
 - Shared-device mode signs a tablet in as the location. Each person then enters a PIN before an action is recorded under their name.
 
 ## The pulse
