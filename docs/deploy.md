@@ -239,7 +239,7 @@ A `workers.dev` address cannot have this rule, because rules belong to a domain 
 
 ### Serve your own domain over HTTPS only
 
-If you put the copy on your own domain, turn on **Always Use HTTPS**: your domain in the Cloudflare dashboard, then **SSL/TLS**, **Edge Certificates**, **Always Use HTTPS**. Backroom marks its sign-in and device cookies Secure only when the request came over HTTPS. A visit over plain HTTP would get cookies the browser also sends unencrypted.
+If you put the copy on your own domain, turn on **Always Use HTTPS**: your domain in the Cloudflare dashboard, then **SSL/TLS**, **Edge Certificates**, **Always Use HTTPS**. Backroom marks its sign-in and device cookies Secure on every address but your own computer's, so a browser keeps them only over HTTPS. Over plain HTTP nobody can sign in.
 
 ## Check the deployment
 
