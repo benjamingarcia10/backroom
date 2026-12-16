@@ -40,8 +40,13 @@ function cookieFrom(response: Response, name: string): string {
   return ''
 }
 
-/** Walks the connection the way a browser does: the app's start, the fake's consent page, then the app's callback. */
-async function connectThroughGoogle(options: { email?: string; cookie?: string; finishAs?: string; tamperState?: boolean; cancel?: boolean } = {}) {
+/**
+ * Walks the connection the way a browser does: the app's start, the fake's consent page, then the app's callback.
+ * `pendingName` sends the pending connection back under that cookie name, as a cookie planted by another subdomain would arrive.
+ */
+async function connectThroughGoogle(
+  options: { email?: string; cookie?: string; finishAs?: string; tamperState?: boolean; cancel?: boolean; pendingName?: string } = {},
+) {
   const cookie = options.cookie ?? cookies.owner
   const start = await call('/api/calendar/connect', { method: 'POST', cookie })
   expect(start.status).toBe(200)
@@ -52,9 +57,9 @@ async function connectThroughGoogle(options: { email?: string; cookie?: string; 
   const approved = await fetch(`http://fake/_approve?request=${requestId}&${approval}`, { redirect: 'manual' })
   const back = new URL(approved.headers.get('location') ?? '')
   if (options.tamperState) back.searchParams.set('state', 'not-the-state')
-  const response = await call(`/api/calendar/callback${back.search}`, {
-    cookie: `${options.finishAs ?? cookie}; ${cookieFrom(start, 'backroom_calendar')}`,
-  })
+  const pending = cookieFrom(start, '__Host-backroom_calendar') || cookieFrom(start, 'backroom_calendar')
+  const planted = options.pendingName ? `${options.pendingName}=${pending.split('=')[1]}` : pending
+  const response = await call(`/api/calendar/callback${back.search}`, { cookie: `${options.finishAs ?? cookie}; ${planted}` })
   return { authorize, response }
 }
 
@@ -136,6 +141,24 @@ describe('connecting the business account', () => {
   it('ends at settings when the owner cancels at Google, and when the state does not match', async () => {
     expect((await connectThroughGoogle({ cancel: true })).response.headers.get('location')).toBe('/settings?calendar=cancelled#calendar')
     expect((await connectThroughGoogle({ tamperState: true })).response.headers.get('location')).toBe('/settings?calendar=expired#calendar')
+    expect((await status()).connection).toBeNull()
+  })
+
+  it('keeps the pending connection in a cookie bound to this host, read and cleared under that name', async () => {
+    const start = await call('/api/calendar/connect', { method: 'POST', cookie: cookies.owner })
+    const header = start.headers.getSetCookie().find((value) => value.startsWith('__Host-backroom_calendar='))
+    expect(header).toMatch(/; Path=\/(;|$)/i)
+    expect(header).toMatch(/; Secure(;|$)/i)
+    expect(header).not.toMatch(/Domain=/i)
+
+    const { response } = await connectThroughGoogle({ cancel: true })
+    const cleared = response.headers.getSetCookie().find((value) => value.startsWith('__Host-backroom_calendar='))
+    expect(cleared).toMatch(/Max-Age=0/i)
+    expect(cleared).toMatch(/; Path=\/(;|$)/i)
+  })
+
+  it('ignores a pending connection without the prefix, as one planted by another subdomain arrives', async () => {
+    expect((await connectThroughGoogle({ pendingName: 'backroom_calendar' })).response.headers.get('location')).toBe('/settings?calendar=expired#calendar')
     expect((await status()).connection).toBeNull()
   })
 

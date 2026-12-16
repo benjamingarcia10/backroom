@@ -274,6 +274,32 @@ describe('a sign-in that does not add up', () => {
   )
 })
 
+describe('the pending sign-in cookie', () => {
+  const setCookies = (response: Response, name: string) => response.headers.getSetCookie().filter((value) => value.startsWith(`${name}=`))
+
+  it('is bound to this host, so no other subdomain can set one', async () => {
+    const [header] = setCookies(await call('/api/auth/google/start'), '__Host-backroom_signin')
+    expect(header).toMatch(/; Path=\/(;|$)/i)
+    expect(header).toMatch(/; Secure(;|$)/i)
+    expect(header).not.toMatch(/Domain=/i)
+  })
+
+  it('is read and cleared under the name it was set with', async () => {
+    const attempt = await signIn(OWNER)
+    expect(attempt.cookie).not.toBeNull()
+    const [cleared] = setCookies(attempt.response, '__Host-backroom_signin')
+    expect(cleared).toMatch(/^__Host-backroom_signin=;/)
+    expect(cleared).toMatch(/Max-Age=0/i)
+    expect(cleared).toMatch(/; Path=\/(;|$)/i)
+  })
+
+  it('is ignored without the prefix, as one planted by another subdomain arrives', async () => {
+    const attempt = await signIn(OWNER, { pendingName: 'backroom_signin' })
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=expired')
+    expect(attempt.cookie).toBeNull()
+  })
+})
+
 describe('requests from another site', () => {
   it('cannot change anything, even with a valid session cookie', async () => {
     const { cookie } = await signIn(OWNER)

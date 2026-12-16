@@ -106,18 +106,21 @@ export async function signIn(
     pendingReturnTo?: string
     /** Cookies the browser already holds, as `name=value`, sent with the callback. */
     callbackCookie?: string
+    /** Sends the pending sign-in back under this cookie name, as a cookie planted by another subdomain would arrive. */
+    pendingName?: string
   } = {},
 ): Promise<SignInAttempt> {
   const query = options.query ?? (options.returnTo ? `?return=${encodeURIComponent(options.returnTo)}` : '')
   const start = await call(`/api/auth/google/start${query}`)
   const authorize = new URL(start.headers.get('location') ?? '')
   const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
-  let pending = cookieFrom(start, 'backroom_signin')
+  let pending = cookieFrom(start, '__Host-backroom_signin') ?? cookieFrom(start, 'backroom_signin')
   if (pending && options.pendingReturnTo !== undefined) {
     const [name, value = ''] = pending.split('=')
     const decoded = JSON.parse(atob(value.replaceAll('-', '+').replaceAll('_', '/')))
     pending = `${name}=${encode({ ...decoded, returnTo: options.pendingReturnTo })}`
   }
+  if (pending && options.pendingName) pending = `${options.pendingName}=${pending.split('=')[1]}`
 
   let tokenUrl: string | null = null
   const claims = {

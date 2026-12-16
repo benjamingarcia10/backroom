@@ -456,7 +456,7 @@ describe('a browser is a shared device or someoneâ€™s own, never both', () 
     const start = await call('/api/auth/google/start', { cookie: device })
     expect(start.status).toBe(302)
     expect(start.headers.get('location')).toBe('/sign-in?error=shared_device')
-    expect(setCookieHeader(start, 'backroom_signin')).toBeUndefined()
+    expect(start.headers.getSetCookie().filter((header) => header.includes('backroom_signin='))).toEqual([])
   })
 
   it('creates no personal session at the sign-in callback while a device cookie is present, live or dead', async () => {
