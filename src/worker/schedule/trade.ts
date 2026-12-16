@@ -20,7 +20,7 @@ import { addDays, shiftInstants, todayIn, type IsoDate } from '../../shared/time
 import { auditIfChanged } from '../audit.ts'
 import { database, type Database } from '../db/client.ts'
 import { availabilityRule, business, location, person, scheduleWeek, shift, timeOff, trade } from '../db/schema.ts'
-import { approvedTimeOffBetween, availabilityOf } from './read.ts'
+import { approvedTimeOffBetween, availabilityOf, onPublishedWeek } from './read.ts'
 import { conflictsIfWorkedBy, updateShiftAsRead, type Refusal, type ShiftInWeek } from './shifts.ts'
 
 type Statement = BatchItem<'sqlite'>
@@ -155,13 +155,15 @@ const near = alias(shift, 'near')
  * What `findConflicts` needs to check one person on the row's shift, read
  * in the row's own statement so the read stays as small as the list: their
  * shifts around that day, their availability and their approved time off.
+ * A check whose answer staff see counts only shifts on published weeks.
  */
-function conflictInputs(personId: SQL) {
+function conflictInputs(personId: SQL, { publishedOnly }: { publishedOnly: boolean }) {
   const from = sql`date(${shift.date}, '-1 day')`
   const to = sql`date(${shift.date}, '+1 day')`
+  const published = publishedOnly ? sql`AND ${onPublishedWeek(near.weekId)}` : sql``
   return {
     nearbyShifts: sql<string>`(SELECT json_group_array(json_object('id', ${near.id}, 'personId', ${near.personId}, 'date', ${near.date}, 'starts', ${near.starts}, 'ends', ${near.ends}))
-      FROM ${shift} ${near} WHERE ${near.personId} = ${personId} AND ${near.date} BETWEEN ${from} AND ${to})`.as('nearby_shifts'),
+      FROM ${shift} ${near} WHERE ${near.personId} = ${personId} AND ${near.date} BETWEEN ${from} AND ${to} ${published})`.as('nearby_shifts'),
     availability: sql<string>`(SELECT json_group_array(json_object('personId', ${availabilityRule.personId}, 'weekday', ${availabilityRule.weekday}, 'kind', ${availabilityRule.kind}, 'starts', ${availabilityRule.starts}, 'ends', ${availabilityRule.ends}))
       FROM ${availabilityRule} WHERE ${availabilityRule.personId} = ${personId})`.as('availability'),
     timeOff: sql<string>`(SELECT json_group_array(json_object('id', ${timeOff.id}, 'personId', ${timeOff.personId}, 'firstDay', ${timeOff.firstDay}, 'lastDay', ${timeOff.lastDay}))
@@ -186,9 +188,9 @@ function tradesWhere(db: Database, condition: SQL | undefined) {
 }
 
 /** The same rows, with what it takes to check `personId` on each shift. */
-function tradesWithConflictsWhere(db: Database, condition: SQL | undefined, personId: SQL) {
+function tradesWithConflictsWhere(db: Database, condition: SQL | undefined, personId: SQL, scope: { publishedOnly: boolean }) {
   return db
-    .select({ ...tradeColumns, ...conflictInputs(personId) })
+    .select({ ...tradeColumns, ...conflictInputs(personId, scope) })
     .from(trade)
     .innerJoin(shift, eq(trade.shiftId, shift.id))
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
@@ -357,11 +359,11 @@ export async function listTrades(db: Database, viewer: Viewer, timeZone: string,
   const managerRows = roleAtLeast(viewer.role, 'manager') ? LIST_LIMIT : 0
 
   const [available, mine, waiting] = await db.batch([
-    tradesWithConflictsWhere(db, offeredTo(me, today), sql`${me}`).limit(LIST_LIMIT),
+    tradesWithConflictsWhere(db, offeredTo(me, today), sql`${me}`, { publishedOnly: true }).limit(LIST_LIMIT),
     tradesWhere(db, and(or(eq(trade.fromPersonId, me), eq(trade.takerId, me)), or(inArray(trade.state, OPEN_STATES), gte(trade.updatedAt, recent)))).limit(
       LIST_LIMIT,
     ),
-    tradesWithConflictsWhere(db, awaitingAnswer(today), sql`${trade.takerId}`).limit(managerRows),
+    tradesWithConflictsWhere(db, awaitingAnswer(today), sql`${trade.takerId}`, { publishedOnly: false }).limit(managerRows),
   ])
 
   return {
@@ -390,7 +392,7 @@ export async function listTrades(db: Database, viewer: Viewer, timeZone: string,
 export function tradeCountQuery(db: Database, viewer: Viewer, today: IsoDate) {
   const me = viewer.personId
   return db
-    .select({ ...standingColumns, ...conflictInputs(sql`${me}`) })
+    .select({ ...standingColumns, ...conflictInputs(sql`${me}`, { publishedOnly: true }) })
     .from(trade)
     .innerJoin(shift, eq(trade.shiftId, shift.id))
     .innerJoin(scheduleWeek, eq(shift.weekId, scheduleWeek.id))
@@ -452,7 +454,7 @@ export async function freeCoworkers(
     db
       .select({ id: shift.id, personId: shift.personId, date: shift.date, starts: shift.starts, ends: shift.ends })
       .from(shift)
-      .where(and(gte(shift.date, addDays(subject.date, -1)), lte(shift.date, addDays(subject.date, 1)))),
+      .where(and(gte(shift.date, addDays(subject.date, -1)), lte(shift.date, addDays(subject.date, 1)), onPublishedWeek(shift.weekId))),
     availabilityOf(db),
     approvedTimeOffBetween(db, addDays(subject.date, -1), addDays(subject.date, 1)),
   ])

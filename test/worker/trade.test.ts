@@ -281,6 +281,44 @@ describe('conflicts', () => {
     const { results } = await env.DB.prepare("SELECT detail FROM audit_event WHERE action = 'shift.updated' AND entity_id = ?").bind(shiftId).all<{ detail: string }>()
     expect(JSON.parse(results[0]?.detail ?? '{}').overrode).toEqual(['double_booking'])
   })
+
+  it('keeps a draft week out of every check staff can reach, and still holds the approval for it', async () => {
+    const date = freshDay()
+    const weekStart = weekStartOf(date, 1)
+    const draftWeek = weekIdOf('loc-side', weekStart)
+    const draftShiftId = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO location (id, name, position) VALUES ('loc-side', 'Side Street', 1)"),
+      env.DB.prepare("INSERT OR IGNORE INTO schedule_week (id, location_id, week_start, state) VALUES (?, 'loc-side', ?, 'draft')").bind(draftWeek, weekStart),
+      env.DB.prepare('INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES (?, ?, ?, ?, ?, ?)').bind(
+        draftShiftId,
+        draftWeek,
+        otherId,
+        date,
+        12 * 60,
+        20 * 60,
+      ),
+    ])
+    const shiftId = await publishedShift(staffId, date)
+
+    const coworkers = (await (await call(`/api/trades/shifts/${shiftId}/coworkers`, { cookie: cookies.staff })).json()) as TradeCoworkersResponse
+    expect(coworkers.coworkers.map((person) => person.id)).toContain(otherId)
+
+    const named = await offered(shiftId, cookies.staff, otherId)
+    expect((await list(cookies.other)).available.find((entry) => entry.id === named)?.conflicts).toEqual([])
+    expect((await act(named, 'cancel', cookies.staff)).status).toBe(200)
+
+    const open = await offered(shiftId)
+    expect(ids((await list(cookies.other)).available)).toContain(open)
+    const accepted = await act(open, 'accept', cookies.other)
+    const body = await accepted.text()
+    expect(accepted.status, body).toBe(200)
+    expect(body).not.toContain(draftShiftId)
+
+    const held = await act(open, 'approve', cookies.manager)
+    expect(held.status).toBe(409)
+    expect(await errorCode(held)).toBe('conflicts')
+  })
 })
 
 describe('declining and cancelling', () => {

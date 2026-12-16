@@ -4,8 +4,8 @@ import { toTimeInput, type DateRange } from '../../shared/time.ts'
 
 const HEADER = ['Person', 'Date', 'Start', 'End', 'Hours', 'Location']
 
-/** A spreadsheet runs a cell that starts with one of these as a formula. */
-const FORMULA_START = /^[=+\-@\t\r]/
+/** A spreadsheet runs a cell that starts with one of these as a formula. Some read the full-width forms as the plain ones. */
+const FORMULA_START = /^[=+\-@\t\r＝＋－＠]/
 
 /**
  * One value, safe to open in a spreadsheet. A name such as `=HYPERLINK(...)`
@@ -13,7 +13,8 @@ const FORMULA_START = /^[=+\-@\t\r]/
  */
 export function csvCell(value: string): string {
   const text = FORMULA_START.test(value) ? `'${value}` : value
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+  // A spreadsheet set to a semicolon separator, as many European ones are, splits on `;`.
+  return /[",;\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
 /**

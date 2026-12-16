@@ -17,7 +17,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { PIN_LOCK_MINUTES, PIN_SETS_PER_HOUR } from '../../shared/domain.ts'
 import { audit, auditIfChanged } from '../audit.ts'
 import type { Database } from '../db/client.ts'
-import { auditEvent, person } from '../db/schema.ts'
+import { auditEvent, device, person } from '../db/schema.ts'
 import { done, refused, type Outcome } from '../tasks/outcome.ts'
 import { base64Url } from './encoding.ts'
 
@@ -49,6 +49,9 @@ export async function pinMatches(key: PinKey, stored: { hash: string; salt: stri
   return sameHash(await hashPin(key, stored.salt, pin), stored.hash)
 }
 
+/** A new PIN, or none, ends the turn the old one started, in case someone else learned it. */
+const endTurn = { actingPersonId: null, actingUntil: null, actingTurnEnds: null }
+
 const TOO_MANY_SETS = refused(429, 'pin_changes', `You have changed your PIN ${PIN_SETS_PER_HOUR} times in the last hour. Try again later.`, 'pin')
 
 /**
@@ -69,6 +72,7 @@ export async function setPin(db: Database, env: Env, personId: string, pin: stri
       .where(and(eq(person.id, personId), sql`${setsThisHour} < ${PIN_SETS_PER_HOUR}`))
       .returning({ id: person.id }),
     auditIfChanged(db, { personId }, { action: 'person.pin_set', entity: 'person', entityId: personId }),
+    db.update(device).set(endTurn).where(and(eq(device.actingPersonId, personId), sql`changes() > 0`)),
   ])
   return updated.length > 0 ? done(null) : TOO_MANY_SETS
 }
@@ -77,6 +81,7 @@ export async function clearPin(db: Database, personId: string): Promise<void> {
   await db.batch([
     db.update(person).set({ pinHash: null, pinSalt: null, pinFailures: 0, pinLockedUntil: null }).where(eq(person.id, personId)),
     audit(db, { personId }, { action: 'person.pin_cleared', entity: 'person', entityId: personId }),
+    db.update(device).set(endTurn).where(eq(device.actingPersonId, personId)),
   ])
 }
 

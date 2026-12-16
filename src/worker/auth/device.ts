@@ -29,6 +29,7 @@ import { audit, auditIfChanged, auditWhen } from '../audit.ts'
 import type { Database } from '../db/client.ts'
 import { device, location, person, scheduleWeek, shift } from '../db/schema.ts'
 import { done, refused, type Outcome } from '../tasks/outcome.ts'
+import { appCookie } from './cookies.ts'
 import { hmacSha256, randomToken } from './encoding.ts'
 import { lockEnds, notLocked, pinKey, pinMatches } from './pin.ts'
 
@@ -58,31 +59,23 @@ export interface DeviceSession {
  */
 export const DEVICE_ROLE: Role = 'staff'
 
-function isHttps<E extends WithEnv>(c: Context<E>): boolean {
-  return new URL(c.req.url).protocol === 'https:'
-}
-
-function cookieName<E extends WithEnv>(c: Context<E>): string {
-  return isHttps(c) ? '__Host-backroom_device' : 'backroom_device'
+function deviceCookie<E extends WithEnv>(c: Context<E>) {
+  // Strict: the device never follows a link from another site into the app with its cookie.
+  return appCookie(c, 'backroom_device', 'Strict')
 }
 
 function writeCookie<E extends WithEnv>(c: Context<E>, token: string) {
-  setCookie(c, cookieName(c), token, {
-    path: '/',
-    httpOnly: true,
-    secure: isHttps(c),
-    // Strict: the device never follows a link from another site into the app with its cookie.
-    sameSite: 'Strict',
-    maxAge: DEVICE_DAYS * 86_400,
-  })
+  const cookie = deviceCookie(c)
+  setCookie(c, cookie.name, token, { ...cookie.options, maxAge: DEVICE_DAYS * 86_400 })
 }
 
 export function deviceToken<E extends WithEnv>(c: Context<E>): string | undefined {
-  return getCookie(c, cookieName(c))
+  return getCookie(c, deviceCookie(c).name)
 }
 
 export function forgetDevice<E extends WithEnv>(c: Context<E>) {
-  deleteCookie(c, cookieName(c), { path: '/', secure: isHttps(c) })
+  const cookie = deviceCookie(c)
+  deleteCookie(c, cookie.name, cookie.options)
 }
 
 /** The keyed hash stored for a token. The prefix keeps it apart from session ids made with the same key. */

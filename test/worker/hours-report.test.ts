@@ -259,9 +259,17 @@ describe('a CSV cell', () => {
     expect(csvCell('Teo Marsh')).toBe('Teo Marsh')
   })
 
+  it('quotes semicolons, which a spreadsheet set to a semicolon separator splits on', () => {
+    expect(csvCell('Lark; Priya')).toBe('"Lark; Priya"')
+  })
+
   it('never starts with a formula', () => {
     for (const start of ['=', '+', '-', '@', '\t']) expect(csvCell(`${start}1+1`)).toBe(`'${start}1+1`)
     expect(csvCell('=HYPERLINK("http://example.com","x")')).toBe('"\'=HYPERLINK(""http://example.com"",""x"")"')
+  })
+
+  it('never starts with a full-width formula character, which some spreadsheets read as its plain form', () => {
+    for (const start of ['\uFF1D', '\uFF0B', '\uFF0D', '\uFF20']) expect(csvCell(`${start}1+1`)).toBe(`'${start}1+1`)
   })
 
   it('writes hours as a decimal with two places', () => {

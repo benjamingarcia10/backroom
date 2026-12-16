@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit'
 import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
 import { ownership } from './deployment.ts'
@@ -25,11 +26,39 @@ import { pin } from './routes/pin.ts'
 import { manifest } from './routes/manifest.ts'
 
 /**
- * Every API route is mounted here, one line each. The database's owner check
- * runs first, then the guard, which holds each route to the access it declared with `allow(...)`.
+ * The longest body a route takes is a handbook page of 100,000 characters.
+ * JSON spends at most six bytes on one character, so the page, its title and
+ * its keys fit under this with room to spare. Import keeps its own tighter cap.
+ */
+const MAX_BODY_BYTES = 640 * 1024
+
+/** An API answer is data, never a page: nothing in it may run, load or be framed. */
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+}
+
+/**
+ * Every API route is mounted here, one line each. Every answer gets the
+ * security headers and every body the size cap. Then the database's owner check
+ * runs, then the guard, which holds each route to the access it declared with `allow(...)`.
  */
 export const api = router()
   .basePath('/api')
+  .use('*', async (c, next) => {
+    await next()
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value)
+  })
+  .use(
+    '*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => refuse(c, 413, 'too_large', 'That is too much to send at once. Make it shorter and try again.'),
+    }),
+  )
   .use('*', ownership)
   .use('*', guard)
   .route('/health', health)

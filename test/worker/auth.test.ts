@@ -49,6 +49,12 @@ describe('before setup', () => {
     expect(bootstrap).toMatchObject({ setup: false, viewer: { email: OWNER, role: 'owner' }, business: null })
   })
 
+  it('refuses another Google account that holds the owner’s address', async () => {
+    const attempt = await signIn(OWNER, { claims: { sub: 'not-the-owner' } })
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=other_account')
+    expect(attempt.cookie).toBeNull()
+  })
+
   it('keeps every other route shut until the wizard has run', async () => {
     const { cookie } = await signIn(OWNER)
     for (const path of ['/api/people', '/api/settings', '/api/workplace']) {
@@ -179,11 +185,53 @@ describe('after setup', () => {
     expect(new Date(row?.latest ?? 0).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000)
   })
 
+  it('ends a session ninety days after sign-in, however often it is used', async () => {
+    const day = 86_400_000
+    const at = (days: number) => new Date(Date.now() + days * day).toISOString()
+    await env.DB.prepare('DELETE FROM session').run()
+    const cookie = (await signIn(OWNER)).cookie ?? ''
+
+    const signedIn = at(-80)
+    await env.DB.prepare('UPDATE session SET created_at = ?, expires_at = ?').bind(signedIn, at(3)).run()
+    expect((await call('/api/people', { cookie })).status).toBe(200)
+    const row = await env.DB.prepare('SELECT expires_at FROM session').first<{ expires_at: string }>()
+    expect(new Date(row?.expires_at ?? 0).getTime()).toBe(new Date(signedIn).getTime() + 90 * day)
+    expect((await call('/api/people', { cookie })).headers.getSetCookie().some((value) => value.startsWith(SESSION_COOKIE))).toBe(false)
+
+    await env.DB.prepare('UPDATE session SET created_at = ?, expires_at = ?').bind(at(-91), at(3)).run()
+    await call('/api/people', { cookie })
+    expect((await call('/api/people', { cookie })).status).toBe(401)
+  })
+
   it('signs out by deleting the session, so the old cookie stops working', async () => {
     const { cookie } = await signIn(OWNER)
     const out = await call('/api/auth/sign-out', { method: 'POST', cookie: cookie ?? '' })
     expect(out.status).toBe(200)
     expect((await call('/api/people', { cookie: cookie ?? '' })).status).toBe(401)
+  })
+})
+
+describe('the Google account a person signs in with', () => {
+  const BOUND = 'bound@example.com'
+  const location = async (sub: string) => (await signIn(BOUND, { claims: { sub } })).response.headers.get('location')
+
+  it('is the first one to sign in, and another account that later holds the address is refused', async () => {
+    await addPerson(BOUND, 'staff', 'invited')
+    expect(await location('first-account')).toBe(`${ORIGIN}/`)
+    const other = await signIn(BOUND, { claims: { sub: 'second-account' } })
+    expect(other.response.headers.get('location')).toBe('/sign-in?error=other_account')
+    expect(other.cookie).toBeNull()
+    expect(await location('first-account')).toBe(`${ORIGIN}/`)
+  })
+
+  it('changes only when a manager removes the address and invites it again', async () => {
+    const owner = (await signIn(OWNER)).cookie ?? ''
+    expect((await call(`/api/people/per-${BOUND}`, { method: 'DELETE', cookie: owner })).status).toBe(200)
+    const invited = await call('/api/people', { method: 'POST', cookie: owner, body: { email: BOUND, displayName: 'Bound', role: 'staff' } })
+    expect(invited.status).toBe(201)
+
+    expect(await location('second-account')).toBe(`${ORIGIN}/`)
+    expect(await location('first-account')).toBe('/sign-in?error=other_account')
   })
 })
 
@@ -272,6 +320,49 @@ describe('a sign-in that does not add up', () => {
       expect(new URL(location ?? '', ORIGIN).origin).toBe(ORIGIN)
     },
   )
+})
+
+describe('the pending sign-in cookie', () => {
+  const setCookies = (response: Response, name: string) => response.headers.getSetCookie().filter((value) => value.startsWith(`${name}=`))
+
+  it('is bound to this host, so no other subdomain can set one', async () => {
+    const [header] = setCookies(await call('/api/auth/google/start'), '__Host-backroom_signin')
+    expect(header).toMatch(/; Path=\/(;|$)/i)
+    expect(header).toMatch(/; Secure(;|$)/i)
+    expect(header).not.toMatch(/Domain=/i)
+  })
+
+  it('is read and cleared under the name it was set with', async () => {
+    const attempt = await signIn(OWNER)
+    expect(attempt.cookie).not.toBeNull()
+    const [cleared] = setCookies(attempt.response, '__Host-backroom_signin')
+    expect(cleared).toMatch(/^__Host-backroom_signin=;/)
+    expect(cleared).toMatch(/Max-Age=0/i)
+    expect(cleared).toMatch(/; Path=\/(;|$)/i)
+  })
+
+  it('is ignored without the prefix, as one planted by another subdomain arrives', async () => {
+    const attempt = await signIn(OWNER, { pendingName: 'backroom_signin' })
+    expect(attempt.response.headers.get('location')).toBe('/sign-in?error=expired')
+    expect(attempt.cookie).toBeNull()
+  })
+})
+
+describe('the cookies on each kind of host', () => {
+  const header = (response: Response, name: string) => response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`))
+
+  it('are Secure and bound to the host on a custom domain served over plain http', async () => {
+    const base = 'http://shop.example'
+    expect(header(await call('/api/auth/google/start', { base }), '__Host-backroom_signin')).toMatch(/; Secure(;|$)/i)
+    expect(header((await signIn(OWNER, { base })).response, '__Host-backroom_session')).toMatch(/; Secure(;|$)/i)
+  })
+
+  it.each(['http://127.0.0.1:4317', 'http://localhost:5173'])('keep the plain name, without Secure, on %s where local development runs', async (base) => {
+    expect(header(await call('/api/auth/google/start', { base }), 'backroom_signin')).not.toMatch(/Secure/i)
+    const attempt = await signIn(OWNER, { base })
+    expect(header(attempt.response, 'backroom_session')).not.toMatch(/Secure/i)
+    expect((await call('/api/people', { base, cookie: attempt.cookie ?? '' })).status).toBe(200)
+  })
 })
 
 describe('requests from another site', () => {

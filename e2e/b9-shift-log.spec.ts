@@ -58,8 +58,12 @@ test.describe('the shift log for staff on shift', () => {
   test('five taps on a times field list five times in order on the business clock', async ({ page, isMobile }, testInfo) => {
     test.skip(!isMobile, 'phone lane')
     await scheduleToday('teo', 0, 1439)
+    // A tap must fall on its entry's day, so just after the business's midnight the taps are seconds apart.
+    const minutesToday = zonedParts(new Date(), ZONE).minutes
+    if (minutesToday === 0) await new Promise((done) => setTimeout(done, 61_000))
+    const unit = minutesToday > 50 ? 60_000 : 1_000
     const now = Date.now()
-    const taps = [50, 41, 33, 20, 7].map((minutesAgo) => new Date(now - minutesAgo * 60_000))
+    const taps = [50, 41, 33, 20, 7].map((ago) => new Date(now - ago * unit))
     await page.clock.install({ time: taps[0] })
     await page.goto('/')
     await shellReady(page)
@@ -115,6 +119,7 @@ test.describe('the shift log for staff on shift', () => {
     expect(response.status()).toBe(403)
     const body = (await response.json()) as { error: { code: string; message: string } }
     expect(body.error.code).toBe('not_yours')
+    await page.goto('about:blank')
     await page.setContent(`<pre style="font: 16px monospace; padding: 16px">PUT /api/log/entries as ${PEOPLE.teo.name}\n${response.status()} ${JSON.stringify(body, null, 2)}</pre>`)
     await page.screenshot({ path: testInfo.outputPath('log-forbidden.png') })
     expect(await sql(`SELECT value FROM log_entry WHERE field_id = '${CUSTOMERS}' AND person_id = '${PEOPLE.priya.id}' AND date = '${TODAY}'`)).toEqual([['55']])

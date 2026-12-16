@@ -230,3 +230,24 @@ describe('checking a PIN on a device', () => {
     expect(await errorCode(response)).toBe('pin_wrong')
   })
 })
+
+describe('changing your own PIN', () => {
+  const actingOn = async (personId: string) =>
+    (await env.DB.prepare('SELECT count(*) AS total FROM device WHERE acting_person_id = ?').bind(personId).first<{ total: number }>())?.total
+
+  it('ends your turn on a shared device when you set, change or clear it', async () => {
+    await endLockouts()
+    const fern = await personWithCookie('fern@example.com')
+    await publishShift(fern.id, today())
+    expect((await setPin(fern.cookie, '5170')).status).toBe(200)
+
+    await unlocked(device, fern.id, '5170')
+    expect(await actingOn(fern.id)).toBe(1)
+    expect((await setPin(fern.cookie, '6281')).status).toBe(200)
+    expect(await actingOn(fern.id)).toBe(0)
+
+    await unlocked(device, fern.id, '6281')
+    expect((await call('/api/pin', { method: 'DELETE', cookie: fern.cookie })).status).toBe(200)
+    expect(await actingOn(fern.id)).toBe(0)
+  })
+})

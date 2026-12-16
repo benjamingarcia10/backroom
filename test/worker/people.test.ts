@@ -1,7 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PeopleResponse } from '../../src/shared/api.ts'
-import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
+import { addLocations, enrol, personWithCookie, publishShift, setPin, today, unlocked } from './device-support.ts'
+import { raceBeforeBatch } from './race-support.ts'
+import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn, useApp } from './support.ts'
 
 let owner: string | undefined
 let manager: string | undefined
@@ -85,6 +87,19 @@ describe('role changes', () => {
     expect(await auditActions()).toContain('person.role_changed')
   })
 
+  it('are not undone by a name change that read the role before someone else changed it', async () => {
+    const id = await addPerson('promoted-meanwhile@example.com', 'staff')
+    raceBeforeBatch(/^update "?person"?/i, () => env.DB.prepare("UPDATE person SET role = 'manager' WHERE id = ?").bind(id).run())
+    try {
+      const renamed = await patch(owner, id, { displayName: 'Renamed Meanwhile' })
+      expect(renamed.status).toBe(409)
+      expect(await errorCode(renamed)).toBe('stale')
+    } finally {
+      useApp(null)
+    }
+    expect(await list()).toContainEqual(expect.objectContaining({ id, role: 'manager', displayName: 'promoted-meanwhile' }))
+  })
+
   it('never leave the business without an owner', async () => {
     const ownerId = await addPerson('owner@example.com', 'owner')
     // An owner who has only been invited has not proved they can sign in, so they do not count.
@@ -122,6 +137,59 @@ describe('removal', () => {
     expect((await signIn('leaving@example.com')).cookie).toBeNull()
     expect(await auditActions()).toContain('person.removed')
     expect((await remove(owner, id)).status).toBe(404)
+  })
+
+  it('keeps the person and their sessions when ending the sessions fails, so it never stops halfway', async () => {
+    const id = await addPerson('halfway@example.com', 'staff')
+    const phone = (await signIn('halfway@example.com')).cookie ?? ''
+    await env.DB.prepare("CREATE TRIGGER keep_sessions BEFORE DELETE ON session BEGIN SELECT RAISE(ABORT, 'sessions kept'); END").run()
+    try {
+      expect((await remove(owner, id)).status).toBe(500)
+    } finally {
+      await env.DB.prepare('DROP TRIGGER keep_sessions').run()
+    }
+    expect(await list()).toContainEqual(expect.objectContaining({ id, state: 'active' }))
+    expect((await call('/api/workplace', { cookie: phone })).status).toBe(200)
+  })
+
+  it('forgets their PIN and ends their turn on a shared device, so inviting them again brings no old PIN back', async () => {
+    await addLocations()
+    const leaver = await personWithCookie('pin-leaver@example.com')
+    expect((await setPin(leaver.cookie, '4826')).status).toBe(200)
+    await publishShift(leaver.id, today())
+    const tablet = (await enrol('manager@example.com')).cookie
+    await unlocked(tablet, leaver.id, '4826')
+
+    expect((await remove(owner, leaver.id)).status).toBe(200)
+
+    const acting = await env.DB.prepare('SELECT count(*) AS total FROM device WHERE acting_person_id = ?').bind(leaver.id).first<{ total: number }>()
+    expect(acting?.total).toBe(0)
+    expect((await invite(owner, { displayName: 'Pin Leaver', email: 'pin-leaver@example.com', role: 'staff' })).status).toBe(201)
+    const pin = await env.DB.prepare('SELECT pin_hash AS hash, pin_salt AS salt FROM person WHERE id = ?')
+      .bind(leaver.id)
+      .first<{ hash: string | null; salt: string | null }>()
+    expect(pin).toEqual({ hash: null, salt: null })
+  })
+
+  it('brings no old PIN back when inviting again someone removed while their PIN was kept', async () => {
+    const leaver = await personWithCookie('kept-pin@example.com')
+    expect((await setPin(leaver.cookie, '4826')).status).toBe(200)
+    await env.DB.prepare("UPDATE person SET state = 'removed' WHERE id = ?").bind(leaver.id).run()
+
+    expect((await invite(owner, { displayName: 'Kept Pin', email: 'kept-pin@example.com', role: 'staff' })).status).toBe(201)
+    const pin = await env.DB.prepare('SELECT pin_hash AS hash, pin_salt AS salt FROM person WHERE id = ?')
+      .bind(leaver.id)
+      .first<{ hash: string | null; salt: string | null }>()
+    expect(pin).toEqual({ hash: null, salt: null })
+  })
+
+  it('leaves the last owner signed in when their removal is refused', async () => {
+    const active = await env.DB.prepare("SELECT id FROM person WHERE role = 'owner' AND state = 'active'").all<{ id: string }>()
+    expect(active.results).toEqual([{ id: 'per-owner@example.com' }])
+    const refused = await remove(owner, 'per-owner@example.com')
+    expect(refused.status).toBe(409)
+    expect(await errorCode(refused)).toBe('last_owner')
+    expect((await call('/api/workplace', { cookie: owner })).status).toBe(200)
   })
 })
 

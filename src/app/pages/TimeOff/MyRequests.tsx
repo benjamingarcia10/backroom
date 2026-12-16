@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarOff, Plus } from 'lucide-react'
-import type { TimeOffSummary } from '../../../shared/api.ts'
+import type { TimeOffSummary, Viewer } from '../../../shared/api.ts'
+import { canCancelTimeOff } from '../../../shared/domain.ts'
 import { timeOffRequestSchema } from '../../../shared/schemas.ts'
 import { isIsoDate, type IsoDate } from '../../../shared/time.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
@@ -11,7 +12,7 @@ import { dayCount, describeDays, describeShift, formatDays, StateBadge } from '.
 import styles from './TimeOff.module.css'
 
 /** The signed-in person's own requests, with the form to ask for more. */
-export function MyRequests({ today }: { today: IsoDate }) {
+export function MyRequests({ viewer, today }: { viewer: Viewer; today: IsoDate }) {
   const query = useMyTimeOff()
   const { decide } = useTimeOffMutations()
   const form = useSheet<null>()
@@ -73,7 +74,7 @@ export function MyRequests({ today }: { today: IsoDate }) {
                     {request.decisionNote ? `: ${request.decisionNote}` : '.'}
                   </p>
                 )}
-                {(request.state === 'requested' || request.state === 'approved') && (
+                {(request.state === 'requested' || request.state === 'approved') && canCancelTimeOff(viewer, { ...request, role: viewer.role }, today) && (
                   <div className={styles.rowActions}>
                     <Button size="sm" loading={decide.isPending && decide.variables?.id === request.id} onClick={() => setCancelling(request)}>
                       {request.state === 'approved' ? 'Cancel time off' : 'Cancel request'}

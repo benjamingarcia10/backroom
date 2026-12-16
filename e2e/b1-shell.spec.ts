@@ -1,5 +1,6 @@
 import { contrastFailures } from './support/contrast.ts'
 import {
+  addStyles,
   DEMO_BUSINESS,
   SECTIONS,
   expect,
@@ -202,7 +203,7 @@ test('contrast check itself catches text that is too faint', async ({ page }) =>
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
   await shellReady(page)
-  await page.addStyleTag({ content: 'main p { color: #9a9a9a !important; }' })
+  await addStyles(page, 'main p { color: #9a9a9a !important; }')
   const failures = await contrastFailures(page)
   expect(failures.length).toBeGreaterThan(0)
   expect(failures.every((failure) => failure.ratio < 4.5)).toBe(true)

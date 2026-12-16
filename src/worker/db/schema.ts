@@ -49,6 +49,7 @@ export const person = sqliteTable('person', {
   pinSalt: text('pin_salt'),
   pinFailures: integer('pin_failures').notNull().default(0),
   pinLockedUntil: text('pin_locked_until'),
+  googleSub: text('google_sub'),
   createdAt: text('created_at').notNull().default(utcNow),
   updatedAt: text('updated_at').notNull().default(utcNow),
 })

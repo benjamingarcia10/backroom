@@ -43,7 +43,7 @@ export default function TimeOffPage() {
       {view === 'approvals' ? (
         <Approvals />
       ) : view === 'mine' ? (
-        <MyRequests today={todayIn(business.timeZone, now)} />
+        <MyRequests viewer={viewer} today={todayIn(business.timeZone, now)} />
       ) : (
         <AvailabilityEditor />
       )}

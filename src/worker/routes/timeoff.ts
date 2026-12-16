@@ -28,14 +28,14 @@ export const timeoff = router()
     return outcome.ok ? c.json(outcome.value, 201) : refusal(c, outcome.refusal)
   })
   .post('/:id/approve', manager, body(timeOffDecisionSchema), async (c) => {
-    const outcome = await decideTimeOff(database(c.env), c.var.viewer, c.req.param('id'), 'approve', c.req.valid('json').note)
+    const outcome = await decideTimeOff(database(c.env), c.var.viewer, todayIn(c.var.business.timeZone), c.req.param('id'), 'approve', c.req.valid('json').note)
     return outcome.ok ? c.json(outcome.value) : refusal(c, outcome.refusal)
   })
   .post('/:id/decline', manager, body(timeOffDecisionSchema), async (c) => {
-    const outcome = await decideTimeOff(database(c.env), c.var.viewer, c.req.param('id'), 'decline', c.req.valid('json').note)
+    const outcome = await decideTimeOff(database(c.env), c.var.viewer, todayIn(c.var.business.timeZone), c.req.param('id'), 'decline', c.req.valid('json').note)
     return outcome.ok ? c.json(outcome.value) : refusal(c, outcome.refusal)
   })
   .post('/:id/cancel', staff, async (c) => {
-    const outcome = await decideTimeOff(database(c.env), c.var.viewer, c.req.param('id'), 'cancel')
+    const outcome = await decideTimeOff(database(c.env), c.var.viewer, todayIn(c.var.business.timeZone), c.req.param('id'), 'cancel')
     return outcome.ok ? c.json(outcome.value) : refusal(c, outcome.refusal)
   })

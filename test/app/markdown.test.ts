@@ -52,6 +52,13 @@ describe('renderMarkdown', () => {
     expect(blocked).toContain('x')
   })
 
+  it('drops plain http images, which would load over a connection anyone on the network can read and change', () => {
+    const out = html('![logo](http://example.com/logo.png)')
+    expect(out).not.toMatch(/<img/)
+    expect(out).toContain('logo')
+    expect(html('[site](http://example.com)'), 'links keep http').toContain('href="http://example.com"')
+  })
+
   it('decodes entities once, so text reads as typed', () => {
     expect(html('Fish &amp; chips &lt;3 &#169;')).toContain('Fish &amp; chips &lt;3 ©')
   })

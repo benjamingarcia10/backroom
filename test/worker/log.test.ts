@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { LogDayResponse, LogEntrySaved, LogFieldSaved, LogFieldView, LogTodayResponse, LogTrendResponse } from '../../src/shared/api.ts'
+import { MAX_LOG_TIMES } from '../../src/shared/log.ts'
 import { MODULES } from '../../src/shared/modules.ts'
-import { addDays, todayIn } from '../../src/shared/time.ts'
+import { addDays, todayIn, zonedInstant } from '../../src/shared/time.ts'
 import { addPerson, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
 
 const MAIN = 'loc-main'
@@ -10,6 +11,8 @@ const SIDE = 'loc-side'
 const today = todayIn('America/Chicago')
 const staffId = 'per-staff@example.com'
 const otherId = 'per-other@example.com'
+/** A moment early today in the business time zone, so it is never in the future. */
+const earlyToday = (seconds: number) => new Date(zonedInstant(today, 0, 'America/Chicago').getTime() + seconds * 1000).toISOString()
 
 let manager: string | undefined
 let staff: string | undefined
@@ -139,64 +142,64 @@ describe('whose entry it is', () => {
 describe('a times field', () => {
   it('adds one moment per tap, kept in order, and a repeated tap only once', async () => {
     const field = await addField({ label: 'Arrivals', kind: 'times' })
-    for (const at of ['2026-03-08T15:00:00Z', '2026-03-08T09:30:00Z', '2026-03-08T12:00:00Z', '2026-03-08T12:00:00Z']) {
+    for (const at of [earlyToday(15), earlyToday(9.5), earlyToday(12), earlyToday(12)]) {
       expect((await stamp(field.id, at)).status).toBe(200)
     }
-    const response = await stamp(field.id, '2026-03-08T10:00:00Z')
+    const response = await stamp(field.id, earlyToday(10))
     expect(((await response.json()) as LogEntrySaved).entry?.value).toEqual([
-      '2026-03-08T09:30:00.000Z',
-      '2026-03-08T10:00:00.000Z',
-      '2026-03-08T12:00:00.000Z',
-      '2026-03-08T15:00:00.000Z',
+      earlyToday(9.5),
+      earlyToday(10),
+      earlyToday(12),
+      earlyToday(15),
     ])
   })
 
   it('refuses a tap on a field of another kind', async () => {
     const field = await addField({ label: 'Not times', kind: 'number' })
-    expect((await stamp(field.id, '2026-03-08T15:00:00Z')).status).toBe(400)
+    expect((await stamp(field.id, earlyToday(15))).status).toBe(400)
   })
 
   it('refuses a tap from staff not on shift', async () => {
     const field = await addField({ label: 'Off taps', kind: 'times' })
-    expect((await stamp(field.id, '2026-03-08T15:00:00Z', off)).status).toBe(403)
+    expect((await stamp(field.id, earlyToday(15), off)).status).toBe(403)
   })
 
   it('takes one moment off and leaves the others; taking it off again changes and records nothing', async () => {
     const field = await addField({ label: 'Departures', kind: 'times' })
-    for (const at of ['2026-03-08T09:00:00Z', '2026-03-08T10:00:00Z', '2026-03-08T11:00:00Z']) await stamp(field.id, at)
-    const removed = await unstamp(field.id, '2026-03-08T10:00:00Z')
+    for (const at of [earlyToday(9), earlyToday(10), earlyToday(11)]) await stamp(field.id, at)
+    const removed = await unstamp(field.id, earlyToday(10))
     expect(removed.status).toBe(200)
-    expect(((await removed.json()) as LogEntrySaved).entry?.value).toEqual(['2026-03-08T09:00:00.000Z', '2026-03-08T11:00:00.000Z'])
+    expect(((await removed.json()) as LogEntrySaved).entry?.value).toEqual([earlyToday(9), earlyToday(11)])
 
     const before = await rowCounts()
-    const again = await unstamp(field.id, '2026-03-08T10:00:00Z')
+    const again = await unstamp(field.id, earlyToday(10))
     expect(again.status).toBe(200)
-    expect(((await again.json()) as LogEntrySaved).entry?.value).toEqual(['2026-03-08T09:00:00.000Z', '2026-03-08T11:00:00.000Z'])
+    expect(((await again.json()) as LogEntrySaved).entry?.value).toEqual([earlyToday(9), earlyToday(11)])
     expect(await rowCounts(), 'a second removal writes and audits nothing').toEqual(before)
-    expect((await unstamp(field.id, '2026-03-08T23:59:00Z')).status, 'a moment never there is also fine').toBe(200)
+    expect((await unstamp(field.id, earlyToday(24))).status, 'a moment never there is also fine').toBe(200)
     expect(await rowCounts()).toEqual(before)
   })
 
   it('clears the entry when its last moment is taken off, unless the field is required', async () => {
     const optional = await addField({ label: 'Optional moments', kind: 'times' })
-    await stamp(optional.id, '2026-03-08T09:00:00Z')
-    const cleared = await unstamp(optional.id, '2026-03-08T09:00:00Z')
+    await stamp(optional.id, earlyToday(9))
+    const cleared = await unstamp(optional.id, earlyToday(9))
     expect(((await cleared.json()) as LogEntrySaved).entry).toBeNull()
     expect(await env.DB.prepare('SELECT count(*) AS n FROM log_entry WHERE field_id = ?').bind(optional.id).first('n')).toBe(0)
 
     const required = await addField({ label: 'Required moments', kind: 'times', required: true })
-    await stamp(required.id, '2026-03-08T09:00:00Z')
-    const refusedLast = await unstamp(required.id, '2026-03-08T09:00:00Z')
+    await stamp(required.id, earlyToday(9))
+    const refusedLast = await unstamp(required.id, earlyToday(9))
     expect(refusedLast.status).toBe(400)
     const log = await read<LogTodayResponse>('/api/log/today', staff)
-    expect(log.entries.find((entry) => entry.fieldId === required.id)?.value).toEqual(['2026-03-08T09:00:00.000Z'])
+    expect(log.entries.find((entry) => entry.fieldId === required.id)?.value).toEqual([earlyToday(9)])
   })
 
   it('refuses a removal from another person’s entry, an archived field, and a day the person may not work', async () => {
     const field = await addField({ label: 'Guarded moments', kind: 'times' })
-    const at = '2026-03-08T09:00:00Z'
+    const at = earlyToday(9)
     await env.DB.prepare('INSERT INTO log_entry (id, field_id, date, person_id, location_id, value, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind('entry-other-moments', field.id, today, otherId, MAIN, JSON.stringify(['2026-03-08T09:00:00.000Z']), otherId)
+      .bind('entry-other-moments', field.id, today, otherId, MAIN, JSON.stringify([earlyToday(9)]), otherId)
       .run()
     const theirs = await unstamp(field.id, at, staff, { personId: otherId })
     expect(theirs.status).toBe(403)
@@ -215,13 +218,40 @@ describe('a times field', () => {
     expect(await errorCode(archived)).toBe('archived')
     const day = await read<LogDayResponse>(`/api/log/day?date=${today}`, manager)
     for (const personId of [staffId, otherId]) {
-      expect(day.rows.find((row) => row.personId === personId)?.entries.find((entry) => entry.fieldId === field.id)?.value).toEqual(['2026-03-08T09:00:00.000Z'])
+      expect(day.rows.find((row) => row.personId === personId)?.entries.find((entry) => entry.fieldId === field.id)?.value).toEqual([earlyToday(9)])
     }
+  })
+
+  it('refuses a moment from a day before the entry’s, and takes one after midnight for the day before', async () => {
+    const field = await addField({ label: 'Same day moments', kind: 'times' })
+    const lastNight = new Date(zonedInstant(today, 0, 'America/Chicago').getTime() - 60_000).toISOString()
+    const earlier = await stamp(field.id, lastNight)
+    expect(earlier.status).toBe(400)
+    expect(await errorCode(earlier)).toBe('invalid')
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM log_entry WHERE field_id = ?').bind(field.id).first('n')).toBe(0)
+
+    const stampOn = (date: string, at: string) => call('/api/log/stamps', { method: 'POST', cookie: manager, body: { fieldId: field.id, locationId: MAIN, date, at } })
+    expect((await stampOn(addDays(today, -1), earlyToday(1))).status, 'a closing shift past midnight').toBe(200)
+    expect((await stampOn(addDays(today, -2), earlyToday(1))).status, 'two days after the entry').toBe(400)
+  })
+
+  it('takes only one of two taps that arrive together for the last free place in the list', async () => {
+    const field = await addField({ label: 'Nearly full moments', kind: 'times' })
+    const stored = Array.from({ length: MAX_LOG_TIMES - 1 }, (_, index) => earlyToday(index))
+    await env.DB.prepare('INSERT INTO log_entry (id, field_id, date, person_id, location_id, value, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('entry-nearly-full', field.id, today, staffId, MAIN, JSON.stringify(stored), staffId)
+      .run()
+    const answers = await Promise.all([stamp(field.id, earlyToday(100)), stamp(field.id, earlyToday(101))])
+    expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 400])
+    const full = answers.find((answer) => answer.status === 400)
+    expect(await errorCode(full!)).toBe('invalid')
+    const value = await env.DB.prepare('SELECT value FROM log_entry WHERE id = ?').bind('entry-nearly-full').first<string>('value')
+    expect(JSON.parse(value!)).toHaveLength(MAX_LOG_TIMES)
   })
 
   it('refuses a whole list of times on the entries route, so every change to times is one moment', async () => {
     const field = await addField({ label: 'Listed moments', kind: 'times' })
-    for (const value of [['2026-03-08T09:00:00Z'], null]) {
+    for (const value of [[earlyToday(9)], null]) {
       const response = await put({ fieldId: field.id, value }, staff)
       expect(response.status).toBe(400)
       expect(await errorCode(response)).toBe('invalid')
