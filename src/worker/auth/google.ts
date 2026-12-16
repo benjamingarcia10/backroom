@@ -4,7 +4,7 @@ import { fromBase64Url, randomToken, sha256 } from './encoding.ts'
 const GOOGLE_ACCOUNTS = 'https://accounts.google.com'
 const GOOGLE_OAUTH = 'https://oauth2.googleapis.com'
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
+export const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
 
 /**
  * The fake Google server for local development and tests, or '' for the real Google.

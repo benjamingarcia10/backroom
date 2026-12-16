@@ -48,6 +48,7 @@ State machines live in one module each. A route asks the module for a transition
 
 - Google sign-in with the `openid` and `email` scopes. The Worker exchanges the code at Google's token endpoint and reads the email from the returned ID token.
 - A session is a random id in an HTTP-only cookie and a row in `session`.
+- Every cookie the Worker sets is Secure and named with the `__Host-` prefix, so no other subdomain can set it, over plain http too. Only a loopback host, where local development and the tests run, gets plain names. `appCookie` in `src/worker/auth/cookies.ts` decides for every cookie.
 - The `OWNER_EMAIL` secret names the one account that may run the setup wizard. This stops a stranger from claiming a fresh deployment.
 - Only people with an active or invited `person` row can sign in.
 - Shared-device mode signs a tablet in as the location. Each person then enters a PIN before an action is recorded under their name.
