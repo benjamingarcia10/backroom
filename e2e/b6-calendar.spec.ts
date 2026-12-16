@@ -344,4 +344,25 @@ test.describe('Google Calendar sync', () => {
     await expect(page.locator('#calendar').getByRole('listitem').filter({ hasText: 'Noor Avery' }).getByText('Linked')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('sync-new-person.png') })
   })
+
+  // Lane 11. With sync switched off, the owner can still disconnect the Google account it left connected.
+  test('an owner who switched sync off can still disconnect Google from Settings', async ({ page, isMobile }, testInfo) => {
+    test.skip(isMobile, 'laptop lane')
+    await connect(page)
+    await openCalendarSettings(page)
+    await page.getByRole('switch', { name: 'Google Calendar sync' }).uncheck()
+    await expect(page.getByRole('switch', { name: 'Google Calendar sync' })).not.toBeChecked()
+
+    await openCalendarSettings(page)
+    const card = page.locator('#calendar')
+    await expect(card.getByText(`Calendar sync is off, but ${ACCOUNT} is still connected.`)).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Resync every calendar' })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('sync-off-still-connected.png') })
+
+    await card.getByRole('button', { name: 'Disconnect' }).click()
+    await page.getByRole('dialog', { name: 'Disconnect Google Calendar?' }).getByRole('button', { name: 'Disconnect' }).click()
+    await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Google Calendar is disconnected.')).toBeVisible()
+    await expect(card).toHaveCount(0)
+    expect(Object.values((await fakeState()).grants).every((grant) => grant.revoked)).toBe(true)
+  })
 })

@@ -531,10 +531,19 @@ describe('resync and disconnect', () => {
     expect(await auditActions()).toContain('calendar.disconnected')
   })
 
-  it('answers 404 while the module is off', async () => {
+  it('still shows the owner the connected account while the module is off, and nothing else works', async () => {
+    expect((await connectThroughGoogle()).response.headers.get('location')).toBe('/settings?calendar=connected#calendar')
     await seedBusiness(MODULES.filter((id) => id !== 'calendar_sync'))
-    expect((await call('/api/calendar', { cookie: cookies.owner })).status).toBe(404)
-    await seedBusiness()
+    try {
+      const response = await call('/api/calendar', { cookie: cookies.owner })
+      expect(response.status).toBe(200)
+      expect(((await response.json()) as CalendarStatusResponse).connection).toMatchObject({ email: ACCOUNT, state: 'connected' })
+      expect((await call('/api/calendar', { cookie: cookies.manager })).status).toBe(403)
+      expect((await call('/api/calendar/resync', { method: 'POST', cookie: cookies.owner })).status).toBe(404)
+      expect((await call('/api/calendar/connect', { method: 'POST', cookie: cookies.owner })).status).toBe(404)
+    } finally {
+      await seedBusiness()
+    }
   })
 
   it('lets the owner disconnect while the module is off, so Google access can still be taken back', async () => {

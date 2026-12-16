@@ -68,8 +68,11 @@ function StateBadge({ person }: { person: CalendarPersonStatus }) {
   )
 }
 
-/** The Google Calendar part of Settings: connect the business's account, then see each person's calendar. */
-export function CalendarCard() {
+/**
+ * The Google Calendar part of Settings: connect the business's account, then see each person's calendar.
+ * With sync switched off it shows only a connected account, so the owner can still disconnect it.
+ */
+export function CalendarCard({ sync }: { sync: boolean }) {
   const toast = useToast()
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
@@ -123,6 +126,46 @@ export function CalendarCard() {
   })
 
   const connection = data?.connection ?? null
+
+  const confirmDisconnect = (
+    <Dialog
+      open={confirming}
+      onClose={() => setConfirming(false)}
+      title="Disconnect Google Calendar?"
+      description="Calendars stop updating, and the app gives its access back to Google."
+      footer={
+        <>
+          <Button data-autofocus onClick={() => setConfirming(false)}>
+            Keep connected
+          </Button>
+          <Button variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate()}>
+            Disconnect
+          </Button>
+        </>
+      }
+    >
+      <p>The calendars stay in the Google account and stay shared. Delete them in Google Calendar if nobody should see them.</p>
+    </Dialog>
+  )
+
+  if (!sync) {
+    if (!connection) return null
+    return (
+      <Card
+        id="calendar"
+        title="Google Calendar"
+        description={`Calendar sync is off, but ${connection.email} is still connected.`}
+        actions={
+          <Button variant="ghost" onClick={() => setConfirming(true)}>
+            Disconnect
+          </Button>
+        }
+      >
+        {confirmDisconnect}
+      </Card>
+    )
+  }
+
   const description = connection
     ? `Each person gets a read-only Google calendar with their published shifts. Managed by ${connection.email}.`
     : 'Give each person a read-only Google calendar with their published shifts, kept up to date by the schedule.'
@@ -209,24 +252,7 @@ export function CalendarCard() {
         </>
       )}
 
-      <Dialog
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        title="Disconnect Google Calendar?"
-        description="Calendars stop updating, and the app gives its access back to Google."
-        footer={
-          <>
-            <Button data-autofocus onClick={() => setConfirming(false)}>
-              Keep connected
-            </Button>
-            <Button variant="danger" loading={disconnect.isPending} onClick={() => disconnect.mutate()}>
-              Disconnect
-            </Button>
-          </>
-        }
-      >
-        <p>The calendars stay in the Google account and stay shared. Delete them in Google Calendar if nobody should see them.</p>
-      </Dialog>
+      {confirmDisconnect}
     </Card>
   )
 }

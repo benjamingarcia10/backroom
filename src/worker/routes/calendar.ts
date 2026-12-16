@@ -17,7 +17,7 @@ import { database } from '../db/client.ts'
 import { calendarAccount, calendarLink, person, syncOutbox } from '../db/schema.ts'
 import { query } from '../validate.ts'
 
-/** Only an owner connects the business's Google account, and only while the module is on. Disconnecting works with it off. */
+/** Only an owner connects the business's Google account, and only while the module is on. Reading the status and disconnecting work with it off. */
 const owner = allow({ role: 'owner', module: 'calendar_sync' })
 
 const PENDING_COOKIE = 'backroom_calendar'
@@ -63,7 +63,8 @@ const rowsOf = (personId: SQL) => sql`((kind = 'person' AND subject_id = ${perso
   OR (kind = 'shift' AND subject_id IN (SELECT id FROM shift WHERE person_id = ${personId})))`
 
 export const calendar = router()
-  .get('/', owner, async (c) => {
+  // With no module, so Settings can offer to disconnect an account still connected after sync was switched off.
+  .get('/', allow({ role: 'owner' }), async (c) => {
     const db = database(c.env)
     const [accounts, people, pending] = await db.batch([
       db
