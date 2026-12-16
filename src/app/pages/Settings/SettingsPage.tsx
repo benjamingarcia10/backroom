@@ -271,7 +271,7 @@ function SettingsHome() {
         {data.business.modules.includes('tasks') && <ChecklistsCard locations={active} weekStart={data.business.weekStart} />}
         {data.business.modules.includes('shift_log') && <LogFieldsCard />}
 
-        {data.business.modules.includes('calendar_sync') && <CalendarCard />}
+        <CalendarCard sync={data.business.modules.includes('calendar_sync')} />
 
         {data.business.modules.includes('schedule') && (
           <Card
