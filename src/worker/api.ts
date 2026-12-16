@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit'
 import { refuse, router } from './app.ts'
 import { guard } from './auth/guard.ts'
 import { ownership } from './deployment.ts'
@@ -25,11 +26,25 @@ import { pin } from './routes/pin.ts'
 import { manifest } from './routes/manifest.ts'
 
 /**
+ * The longest body a route takes is a handbook page of 100,000 characters.
+ * JSON spends at most six bytes on one character, so the page, its title and
+ * its keys fit under this with room to spare. Import keeps its own tighter cap.
+ */
+const MAX_BODY_BYTES = 640 * 1024
+
+/**
  * Every API route is mounted here, one line each. The database's owner check
  * runs first, then the guard, which holds each route to the access it declared with `allow(...)`.
  */
 export const api = router()
   .basePath('/api')
+  .use(
+    '*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => refuse(c, 413, 'too_large', 'That is too much to send at once. Make it shorter and try again.'),
+    }),
+  )
   .use('*', ownership)
   .use('*', guard)
   .route('/health', health)
