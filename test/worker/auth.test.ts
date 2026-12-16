@@ -32,7 +32,7 @@ describe('before setup', () => {
   })
 
   it('tells a signed-out visitor nothing but that setup has not run', async () => {
-    expect(await (await call('/api/bootstrap')).json()).toEqual({ setup: false, businessName: null, viewer: null, business: null, device: null })
+    expect(await (await call('/api/bootstrap')).json()).toEqual({ setup: false, businessName: null, viewer: null, business: null, device: null, version: expect.any(String) })
   })
 
   it('signs the owner in, with a cookie a script cannot read and another site cannot send', async () => {
@@ -120,6 +120,7 @@ describe('after setup', () => {
       viewer: null,
       business: null,
       device: null,
+      version: expect.any(String),
     })
     for (const path of ['/api/people', '/api/settings', '/api/workplace']) {
       const response = await call(path)
