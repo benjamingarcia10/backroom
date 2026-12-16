@@ -17,7 +17,7 @@ import { database } from '../db/client.ts'
 import { calendarAccount, calendarLink, person, syncOutbox } from '../db/schema.ts'
 import { query } from '../validate.ts'
 
-/** Only an owner connects the business's Google account, and only while the module is on. */
+/** Only an owner connects the business's Google account, and only while the module is on. Disconnecting works with it off. */
 const owner = allow({ role: 'owner', module: 'calendar_sync' })
 
 const PENDING_COOKIE = 'backroom_calendar'
@@ -224,7 +224,8 @@ export const calendar = router()
     return c.json({ ok: true })
   })
 
-  .post('/disconnect', owner, async (c) => {
+  // With no module, so an owner who switched calendar sync off can still take back the app's Google access.
+  .post('/disconnect', allow({ role: 'owner' }), async (c) => {
     const db = database(c.env)
     const account = await db.select().from(calendarAccount).get()
     if (!account) return c.json({ ok: true })
