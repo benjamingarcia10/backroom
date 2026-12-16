@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PeopleResponse } from '../../src/shared/api.ts'
+import { addLocations, enrol, personWithCookie, publishShift, setPin, today, unlocked } from './device-support.ts'
 import { addPerson, auditActions, call, cookieFor, errorCode, migrate, seedBusiness, signIn } from './support.ts'
 
 let owner: string | undefined
@@ -135,6 +136,25 @@ describe('removal', () => {
     }
     expect(await list()).toContainEqual(expect.objectContaining({ id, state: 'active' }))
     expect((await call('/api/workplace', { cookie: phone })).status).toBe(200)
+  })
+
+  it('forgets their PIN and ends their turn on a shared device, so inviting them again brings no old PIN back', async () => {
+    await addLocations()
+    const leaver = await personWithCookie('pin-leaver@example.com')
+    expect((await setPin(leaver.cookie, '4826')).status).toBe(200)
+    await publishShift(leaver.id, today())
+    const tablet = (await enrol('manager@example.com')).cookie
+    await unlocked(tablet, leaver.id, '4826')
+
+    expect((await remove(owner, leaver.id)).status).toBe(200)
+
+    const acting = await env.DB.prepare('SELECT count(*) AS total FROM device WHERE acting_person_id = ?').bind(leaver.id).first<{ total: number }>()
+    expect(acting?.total).toBe(0)
+    expect((await invite(owner, { displayName: 'Pin Leaver', email: 'pin-leaver@example.com', role: 'staff' })).status).toBe(201)
+    const pin = await env.DB.prepare('SELECT pin_hash AS hash, pin_salt AS salt FROM person WHERE id = ?')
+      .bind(leaver.id)
+      .first<{ hash: string | null; salt: string | null }>()
+    expect(pin).toEqual({ hash: null, salt: null })
   })
 
   it('leaves the last owner signed in when their removal is refused', async () => {
