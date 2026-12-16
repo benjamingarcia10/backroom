@@ -210,6 +210,36 @@ When setup stops, it says why and what to run next, with what Wrangler printed u
 3. **Invite your team** on the People page, and send them the address. They sign in with Google.
 4. **Bring in past schedules**, if you want them: [import.md](import.md).
 5. **Connect Google Calendar** in Settings, if you want shifts on each person's calendar: [google-setup.md](google-setup.md), step 6.
+6. **Check the three settings below.** They live in your Cloudflare account, so the code cannot make them.
+
+## Three settings the code cannot make
+
+### Build only the production branch
+
+This is for a copy made with the button. Cloudflare builds your GitHub copy every time someone pushes to it. A push to the production branch runs `npm run deploy`, which checks the database before it changes anything. A push to any other branch runs a preview build instead. A preview build runs that branch's code with the same build token, and that token may edit every Worker on the account. On a Worker connected before Cloudflare's Worker Previews, a preview build also uploads a version that uses the live copy's database and secrets, at an address of its own, with none of the checks in `npm run deploy`.
+
+To check it, open the Cloudflare dashboard, then **Workers & Pages**, your Worker, **Settings**, **Build**, **Branch control**:
+
+1. **Production branch** is `main`, or the branch you deploy from.
+2. **Enable Preview Builds** is cleared. Backroom does not use previews.
+
+Let only people you trust push to your GitHub copy, on any branch.
+
+### Limit how fast anyone can try to sign in
+
+Backroom counts wrong PINs on a shared device and locks it after too many. It has no other limit on how many requests one visitor sends. If your copy is on your own domain, add a Cloudflare rate limiting rule for the routes that start a sign-in or check a PIN:
+
+1. In the Cloudflare dashboard, open your domain, then **Security rules**, **Create rule**, **Rate limiting rules**.
+2. Match requests whose **URI Path** contains `/api/auth/`, or equals `/api/device/unlock`.
+3. Count by IP address. 20 requests in 10 seconds, then block for 10 seconds, is a safe start: a shop whose phones share one Wi-Fi address stays well under it.
+
+The free plan allows one rate limiting rule, with a 10 second period and a 10 second block, so put both paths in the same rule.
+
+A `workers.dev` address cannot have this rule, because rules belong to a domain on your account. There, the free Workers plan's daily request limit (100,000 requests) is the only cap, and a flood of requests can use it up for the day. Put the copy on your own domain if that matters to you.
+
+### Serve your own domain over HTTPS only
+
+If you put the copy on your own domain, turn on **Always Use HTTPS**: your domain in the Cloudflare dashboard, then **SSL/TLS**, **Edge Certificates**, **Always Use HTTPS**. Backroom marks its sign-in and device cookies Secure only when the request came over HTTPS. A visit over plain HTTP would get cookies the browser also sends unencrypted.
 
 ## Check the deployment
 
