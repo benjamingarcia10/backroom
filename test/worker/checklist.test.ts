@@ -176,7 +176,7 @@ describe('the day’s checklist runs', () => {
     expect(response.status).toBe(200)
     const read: DayResponse = await response.json()
     expect(read.date).toBe(today)
-    expect(runsAt(read).some((run) => run.id === `${opening}_${today}`)).toBe(true)
+    expect(await count(`SELECT count(*) AS n FROM checklist_run WHERE date = '${today}' AND template_id = '${opening}'`)).toBe(1)
     await call('/api/tasks/today', { cookie: staff })
     expect(await count(`SELECT count(*) AS n FROM checklist_run WHERE date = '${today}' AND template_id = '${opening}'`)).toBe(1)
   })
@@ -204,10 +204,10 @@ describe('ticking an item', () => {
     expect(itemId).not.toBe('')
   })
 
-  it('is refused to staff who have no shift there today, who see the day read-only', async () => {
+  it('is refused to staff who have no shift there today, who do not see the place at all', async () => {
     const read: DayResponse = await (await call('/api/tasks/today', { cookie: staff })).json()
     expect(read.onShift).toBe(false)
-    expect(read.locations.find((place) => place.id === MAIN)?.canWork).toBe(false)
+    expect(read.locations.find((place) => place.id === MAIN)).toBeUndefined()
     const response = await tick(itemId, true, staff)
     expect(response.status).toBe(403)
     expect(await errorCode(response)).toBe('not_on_shift')
@@ -218,7 +218,7 @@ describe('ticking an item', () => {
     const read: DayResponse = await (await call('/api/tasks/today', { cookie: staff })).json()
     expect(read.onShift).toBe(true)
     expect(read.locations.find((place) => place.id === MAIN)?.canWork).toBe(true)
-    expect(read.locations.find((place) => place.id === SIDE)?.canWork).toBe(false)
+    expect(read.locations.find((place) => place.id === SIDE)).toBeUndefined()
 
     const before = Date.now()
     const first = await tick(itemId, true, staff)

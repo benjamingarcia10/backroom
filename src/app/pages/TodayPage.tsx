@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarDays } from 'lucide-react'
 import type { LocationSummary, MyShift, SpecialDaySummary } from '../../shared/api.ts'
+import { roleAtLeast } from '../../shared/domain.ts'
 import { shiftMinutes, specialDayFor } from '../../shared/schedule.ts'
 import {
   formatDate,
@@ -28,8 +29,21 @@ function hoursToday(location: LocationSummary, today: IsoDate, specialDays: Spec
   return { label: null, opens: usual?.opens ?? null, closes: usual?.closes ?? null }
 }
 
+/**
+ * The locations the Open today card lists. Staff in a business with several
+ * locations see where they work today, or else where their next shift is, and
+ * nothing when they have none. Everyone else sees every location.
+ */
+function placesShown(locations: LocationSummary[], mine: MyShift[] | undefined, today: IsoDate): LocationSummary[] | undefined {
+  if (locations.length < 2) return locations
+  if (!mine) return undefined
+  const todays = mine.filter((shift) => shift.date === today)
+  const ids = new Set((todays.length > 0 ? todays : mine.filter((shift) => shift.date > today).slice(0, 1)).map((shift) => shift.locationId))
+  return locations.filter((location) => ids.has(location.id))
+}
+
 export default function TodayPage() {
-  const { business, device } = useSession()
+  const { business, viewer, device } = useSession()
   const [now] = useState(() => new Date())
   const today = todayIn(business.timeZone, now)
   const week = weekOf(today, business.weekStart)
@@ -40,6 +54,10 @@ export default function TodayPage() {
   const shifts = mine.data?.shifts ?? []
   const todays = shifts.filter((shift) => shift.date === today)
   const next = shifts.find((shift) => shift.date > today)
+  // A person's locations come from their published shifts, so without the schedule module everyone sees every location.
+  const ownPlaces = scheduled && !device && !roleAtLeast(viewer.role, 'manager')
+  const all = workplace.data?.locations
+  const shown = all && ownPlaces && !mine.isError ? placesShown(all, mine.data?.shifts, today) : all
   const place = (shift: MyShift) =>
     (workplace.data?.locations.length ?? 0) > 1 ? workplace.data?.locations.find((location) => location.id === shift.locationId)?.name : undefined
 
@@ -81,35 +99,44 @@ export default function TodayPage() {
         )}
         <ShiftLog />
         <TodayWork />
-        <Card title="Open today" flush className={styles.locations}>
-          {workplace.data ? (
-            <List label="Locations">
-              {workplace.data.locations.map((location) => {
-                const hours = hoursToday(location, today, workplace.data.specialDays)
-                return (
-                  <ListRow
-                    key={location.id}
-                    title={location.name}
-                    detail={hours.label ?? location.address ?? undefined}
-                    trailing={
-                      hours.opens === null || hours.closes === null ? (
-                        <Badge>Closed</Badge>
-                      ) : (
-                        formatTimeRange(hours.opens, hours.closes)
-                      )
-                    }
-                  />
-                )
-              })}
-            </List>
-          ) : (
-            <div className={styles.loading} aria-busy={workplace.isPending}>
-              {workplace.isPending ? <Skeleton height="2.5rem" /> : 'Opening hours could not load.'}
-            </div>
-          )}
-        </Card>
+        <OpenToday locations={shown} specialDays={workplace.data?.specialDays ?? []} today={today} failed={workplace.isError} />
         {business.modules.includes('announcements') && <UnreadCard />}
       </div>
     </>
+  )
+}
+
+interface OpenTodayProps {
+  /** Undefined while loading. An empty list hides the card. */
+  locations: LocationSummary[] | undefined
+  specialDays: SpecialDaySummary[]
+  today: IsoDate
+  failed: boolean
+}
+
+function OpenToday({ locations, specialDays, today, failed }: OpenTodayProps) {
+  if (locations?.length === 0) return null
+  return (
+    <Card title="Open today" aria-label="Open today" flush className={styles.locations}>
+      {locations ? (
+        <List label="Locations">
+          {locations.map((location) => {
+            const hours = hoursToday(location, today, specialDays)
+            return (
+              <ListRow
+                key={location.id}
+                title={location.name}
+                detail={hours.label ?? location.address ?? undefined}
+                trailing={hours.opens === null || hours.closes === null ? <Badge>Closed</Badge> : formatTimeRange(hours.opens, hours.closes)}
+              />
+            )
+          })}
+        </List>
+      ) : (
+        <div className={styles.loading} aria-busy={!failed}>
+          {failed ? 'Opening hours could not load.' : <Skeleton height="2.5rem" />}
+        </div>
+      )}
+    </Card>
   )
 }

@@ -27,17 +27,22 @@ export const morningOf = (date: string) => zonedInstant(date, 9 * 60, ZONE)
 
 /** Puts the person on today's published schedule at Main Street, unless they already are. Returns the shift's id. */
 export async function scheduleToday(person: PersonKey, starts = 8 * 60, ends = 12 * 60): Promise<string> {
+  return scheduleOn(person, TODAY, MAIN_STREET, starts, ends)
+}
+
+/** Puts the person on a published shift at a location on a date, once. */
+export async function scheduleOn(person: PersonKey, date: string, locationId: string, starts = 8 * 60, ends = 12 * 60): Promise<string> {
   const personId = PEOPLE[person].id
-  const weekStart = weekStartOf(TODAY, demo.business.weekStart)
-  const weekId = weekIdOf(MAIN_STREET, weekStart)
-  const existing = await sql(`SELECT id FROM shift WHERE person_id = '${personId}' AND date = '${TODAY}' AND week_id = '${weekId}'`)
+  const weekStart = weekStartOf(date, demo.business.weekStart)
+  const weekId = weekIdOf(locationId, weekStart)
+  const existing = await sql(`SELECT id FROM shift WHERE person_id = '${personId}' AND date = '${date}' AND week_id = '${weekId}'`)
   if (existing[0]) return String(existing[0][0])
   await sql(
-    `INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('${weekId}', '${MAIN_STREET}', '${weekStart}', 'published', '2026-01-01T00:00:00.000Z')
+    `INSERT INTO schedule_week (id, location_id, week_start, state, published_at) VALUES ('${weekId}', '${locationId}', '${weekStart}', 'published', '2026-01-01T00:00:00.000Z')
      ON CONFLICT (id) DO UPDATE SET state = 'published'`,
   )
-  const id = `shift-e2e-${person}-${TODAY}`
-  await sql(`INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES ('${id}', '${weekId}', '${personId}', '${TODAY}', ${starts}, ${ends})`)
+  const id = `shift-e2e-${person}-${locationId}-${date}`
+  await sql(`INSERT INTO shift (id, week_id, person_id, date, starts, ends) VALUES ('${id}', '${weekId}', '${personId}', '${date}', ${starts}, ${ends})`)
   return id
 }
 

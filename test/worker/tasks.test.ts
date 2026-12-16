@@ -187,3 +187,40 @@ describe('the day', () => {
     ])
   })
 })
+
+describe('today for staff when the business has several locations', () => {
+  beforeAll(async () => {
+    await env.DB.prepare(
+      `INSERT INTO checklist_run (id, location_id, date, name) VALUES ('run-main', 'loc-main', ?1, 'Open Main Street'), ('run-side', 'loc-side', ?1, 'Open Riverside')`,
+    )
+      .bind(today)
+      .run()
+  })
+
+  const runsOf = (day: DayResponse) => day.locations.flatMap((place) => place.runs.map((run) => run.name))
+
+  it('shows staff only the checklists and tasks where they work today', async () => {
+    await create({ title: 'Sweep the side yard', locationId: SIDE })
+    const mine = await todayFor(staff)
+    expect(mine.locations.map((place) => place.id)).toEqual([MAIN])
+    expect(runsOf(mine)).toEqual(['Open Main Street'])
+    expect(mine.locations.flatMap((place) => place.tasks).map((task) => task.title)).not.toContain('Sweep the side yard')
+
+    const theirs = await todayFor(other)
+    expect(theirs.locations.map((place) => place.id)).toEqual([SIDE])
+    expect(runsOf(theirs)).toEqual(['Open Riverside'])
+  })
+
+  it('shows staff with no shift today no location at all', async () => {
+    await addPerson('idle@example.com', 'staff')
+    const idle = (await signIn('idle@example.com')).cookie ?? undefined
+    const day = await todayFor(idle)
+    expect(day.locations).toEqual([])
+  })
+
+  it('still shows a manager every location', async () => {
+    const day = await todayFor(manager)
+    expect(day.locations.map((place) => place.id)).toEqual([MAIN, SIDE])
+    expect(runsOf(day)).toEqual(['Open Main Street', 'Open Riverside'])
+  })
+})

@@ -1,8 +1,11 @@
 import { MAIN_STREET, PEOPLE } from './support/schedule.ts'
-import { clearToday, scheduleToday, tickedBy, TODAY } from './support/tasks.ts'
-import { expect, resetDatabase, shellReady, sql, test } from './support/test.ts'
+import { addDays } from '../src/shared/time.ts'
+import { clearToday, scheduleOn, scheduleToday, tickedBy, TODAY } from './support/tasks.ts'
+import type { Page } from '@playwright/test'
+import { expect, resetDatabase, shellReady, signInAs, sql, test } from './support/test.ts'
 
 const OPENING_STEPS = 6
+const RIVERSIDE = 'loc-demo-riverside'
 
 test.describe('Today for staff', () => {
   test.use({ startFrom: 'demo', viewer: 'staff' })
@@ -50,7 +53,8 @@ test.describe('Today for staff', () => {
   })
 
   // Lane 9.
-  test('on a day with no shift, Today says so and shows the checklists read-only', async ({ page }, testInfo) => {
+  test('on a day with no shift in a business with one location, Today says so and shows the checklists read-only', async ({ page }, testInfo) => {
+    await sql(`UPDATE location SET archived_at = '2026-01-01T00:00:00.000Z' WHERE id = '${RIVERSIDE}'`)
     await clearToday('teo')
     await page.goto('/')
     await shellReady(page)
@@ -68,6 +72,49 @@ test.describe('Today for staff', () => {
     await expect(opening.getByText('Imani Brook at')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'No tasks today' })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('today-empty.png'), fullPage: true })
+  })
+
+  test.describe('with several locations', () => {
+    const openToday = (page: Page) => page.getByRole('region', { name: 'Open today' })
+
+    test.beforeEach(async () => {
+      await sql(`UPDATE checklist_template SET weekdays = 127`)
+      await sql(`DELETE FROM shift WHERE person_id = '${PEOPLE.teo.id}' AND date >= '${TODAY}'`)
+    })
+
+    test('staff see only the checklists and opening hours of where they work today', async ({ page }) => {
+      await scheduleToday('teo')
+      await page.goto('/')
+      await shellReady(page)
+      await expect(page.getByRole('region', { name: 'Closing checklist' })).toBeVisible()
+      await expect(page.getByRole('region', { name: /Opening checklist/ })).toHaveCount(1)
+      await expect(openToday(page).getByText('Main Street')).toBeVisible()
+      await expect(openToday(page).getByText('Riverside')).toHaveCount(0)
+    })
+
+    test('with no shift today, the card shows where the next shift is, and nothing when there is none', async ({ page }) => {
+      await scheduleOn('teo', addDays(TODAY, 3), RIVERSIDE)
+      await page.goto('/')
+      await shellReady(page)
+      await expect(page.getByRole('heading', { name: 'No shift today' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'No checklists today' })).toBeVisible()
+      await expect(page.getByTestId('read-only-notice')).toHaveCount(0)
+      await expect(openToday(page).getByText('Riverside')).toBeVisible()
+      await expect(openToday(page).getByText('Main Street')).toHaveCount(0)
+
+      await sql(`DELETE FROM shift WHERE person_id = '${PEOPLE.teo.id}' AND date >= '${TODAY}'`)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'No shift today' })).toBeVisible()
+      await expect(openToday(page)).toHaveCount(0)
+    })
+
+    test('a manager still sees every location', async ({ page }) => {
+      await signInAs(page, 'manager')
+      await page.goto('/')
+      await shellReady(page)
+      await expect(openToday(page).getByText('Main Street')).toBeVisible()
+      await expect(openToday(page).getByText('Riverside')).toBeVisible()
+    })
   })
 
   // Lane 10.
