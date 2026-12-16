@@ -185,6 +185,24 @@ describe('after setup', () => {
     expect(new Date(row?.latest ?? 0).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000)
   })
 
+  it('ends a session ninety days after sign-in, however often it is used', async () => {
+    const day = 86_400_000
+    const at = (days: number) => new Date(Date.now() + days * day).toISOString()
+    await env.DB.prepare('DELETE FROM session').run()
+    const cookie = (await signIn(OWNER)).cookie ?? ''
+
+    const signedIn = at(-80)
+    await env.DB.prepare('UPDATE session SET created_at = ?, expires_at = ?').bind(signedIn, at(3)).run()
+    expect((await call('/api/people', { cookie })).status).toBe(200)
+    const row = await env.DB.prepare('SELECT expires_at FROM session').first<{ expires_at: string }>()
+    expect(new Date(row?.expires_at ?? 0).getTime()).toBe(new Date(signedIn).getTime() + 90 * day)
+    expect((await call('/api/people', { cookie })).headers.getSetCookie().some((value) => value.startsWith(SESSION_COOKIE))).toBe(false)
+
+    await env.DB.prepare('UPDATE session SET created_at = ?, expires_at = ?').bind(at(-91), at(3)).run()
+    await call('/api/people', { cookie })
+    expect((await call('/api/people', { cookie })).status).toBe(401)
+  })
+
   it('signs out by deleting the session, so the old cookie stops working', async () => {
     const { cookie } = await signIn(OWNER)
     const out = await call('/api/auth/sign-out', { method: 'POST', cookie: cookie ?? '' })
