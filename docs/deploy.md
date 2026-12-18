@@ -205,7 +205,7 @@ When setup stops, it says why and what to run next, with what Wrangler printed u
    https://backroom.your-name.workers.dev/api/calendar/callback
    ```
 
-   [google-setup.md](google-setup.md), step 5, shows where. Also set the consent screen to **In production** (step 4), or Google drops the calendar permission after seven days.
+   [google-setup.md](google-setup.md), step 5, shows where. Also fill in the consent screen's **Branding** (step 3, part 8), with your address as the home page and `https://backroom.your-name.workers.dev/privacy` as the privacy policy. Then set it to **In production** (step 4), or Google drops the calendar permission after seven days.
 2. **Open your address** and press **Continue with Google** with the owner's account. The setup wizard asks for the business name, time zone, pay period, locations, opening hours and the shifts you schedule most.
 3. **Invite your team** on the People page, and send them the address. They sign in with Google.
 4. **Bring in past schedules**, if you want them: [import.md](import.md).
