@@ -32,6 +32,8 @@ export interface DialogProps {
 
 const supportsClosedBy = typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype
 
+const touchFirst = () => window.matchMedia('(pointer: coarse)').matches
+
 export function Dialog({
   open,
   onClose,
@@ -52,7 +54,9 @@ export function Dialog({
     if (!dialog) return
     if (open && !dialog.open) {
       dialog.showModal()
-      dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+      const first = dialog.querySelector<HTMLElement>('[data-autofocus]')
+      // On a phone a select that script focused ignores the first tap: its picker opens only once focus has left and come back.
+      if (first && !(first instanceof HTMLSelectElement && touchFirst())) first.focus()
     }
     else if (!open && dialog.open) void closeDialog(dialog)
   }, [open])
