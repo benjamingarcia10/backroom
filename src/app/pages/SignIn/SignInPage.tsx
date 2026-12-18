@@ -62,7 +62,11 @@ export default function SignInPage() {
         </form>
         <p className={styles.note}>Use the Google account your manager invited. No password is kept here.</p>
       </div>
-      {data?.businessName && <p className={styles.product}>Runs on {PRODUCT_NAME}</p>}
+      <footer className={styles.footer}>
+        {data?.businessName && <p>Runs on {PRODUCT_NAME}</p>}
+        {/* A plain link, not the router's: the privacy page is a static file outside the app. */}
+        <a href="/privacy">Privacy</a>
+      </footer>
     </main>
   )
 }
