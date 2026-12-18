@@ -117,9 +117,11 @@ export async function overflowingElements(page: Page): Promise<string[]> {
     const width = document.documentElement.clientWidth
     const found: string[] = []
     // A row that scrolls sideways on its own, like the phone's day strip at a large text size, keeps the page in place.
+    // It is told apart by overflow-y: hidden, because any vertical scroller, such as a sheet's body, also computes overflow-x as auto.
     const insideSidewaysScroller = (element: Element) => {
       for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-        if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowX)) return true
+        const style = getComputedStyle(parent)
+        if (['auto', 'scroll'].includes(style.overflowX) && style.overflowY === 'hidden') return true
       }
       return false
     }

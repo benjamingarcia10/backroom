@@ -133,7 +133,7 @@
 
 .values {
   display: grid;
-  grid-template-columns: minmax(8rem, max-content) 1fr;
+  grid-template-columns: minmax(min(8rem, 100%), max-content) 1fr;
   gap: var(--space-1) var(--space-4);
   margin: 0;
   font-size: var(--text-md);
@@ -275,6 +275,7 @@
 /* At a large text size the three columns no longer fit across a phone, so the table scrolls sideways on its own and its numbers stay whole. */
 .tableScroll {
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .table {
