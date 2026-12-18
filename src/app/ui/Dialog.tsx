@@ -85,7 +85,7 @@ export function Dialog({
       {...{ closedby: lightDismiss ? 'any' : 'closerequest' }}
     >
       <div className={styles.panel}>
-        <header className={styles.header} {...drag}>
+        <header className={styles.header} {...drag.handle}>
           {variant === 'sheet' && <span className={styles.grabber} aria-hidden="true" />}
           <div className={styles.heading}>
             <h1 id={titleId} className={styles.title}>
