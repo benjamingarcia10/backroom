@@ -5,6 +5,7 @@
 
 .team {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
 }
@@ -40,7 +41,7 @@
 }
 
 .location {
-  min-width: 10rem;
+  min-width: min(10rem, 100%);
 }
 
 .state {
@@ -80,6 +81,23 @@
 
   .location {
     flex: 1;
+  }
+}
+
+/* Too narrow for the arrows, the dates and Today on one line, as at a large text size: the dates take the first line, the arrows the next. */
+@container page (max-width: 18rem) {
+  .weekNav {
+    flex-wrap: wrap;
+  }
+
+  .range {
+    order: -1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+
+  .today {
+    flex-basis: 100%;
   }
 }
 
@@ -455,6 +473,15 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--space-1);
+}
+
+/* When the seven days no longer fit across, the strip scrolls sideways on its own. */
+@container page (max-width: 18rem) {
+  .strip {
+    grid-template-columns: repeat(7, minmax(max-content, 1fr));
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
 }
 
 .stripDay {
