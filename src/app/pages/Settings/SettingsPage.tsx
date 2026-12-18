@@ -24,6 +24,7 @@ import {
   todayIn,
   weekdayName,
   weekdaysFrom,
+  weekdaysSummary,
   type IsoDate,
 } from '../../../shared/time.ts'
 import { api } from '../../lib/api.ts'
@@ -229,7 +230,9 @@ function SettingsHome() {
                 <ListRow
                   key={entry.id}
                   title={entry.name}
-                  detail={active.length > 1 ? locationName(entry.locationId) : undefined}
+                  detail={[active.length > 1 ? locationName(entry.locationId) : undefined, weekdaysSummary(entry.weekdays, data.business.weekStart)]
+                    .filter(Boolean)
+                    .join(' · ')}
                   trailing={formatTimeRange(entry.starts, entry.ends)}
                   onClick={() => shift.show(entry)}
                 />
@@ -297,7 +300,7 @@ function SettingsHome() {
         weekStart={data.business.weekStart}
         canArchive={active.length > 1}
       />
-      <ShiftSheet key={`shift-${shift.key}`} sheet={shift} locations={active} />
+      <ShiftSheet key={`shift-${shift.key}`} sheet={shift} locations={active} weekStart={data.business.weekStart} />
       <SpecialDaySheet key={`day-${day.key}`} sheet={day} locations={active} today={today} />
     </>
   )
@@ -452,7 +455,15 @@ function LocationSheet({
   )
 }
 
-function ShiftSheet({ sheet, locations }: { sheet: SheetState<ShiftTemplateSummary | 'new'>; locations: LocationSummary[] }) {
+function ShiftSheet({
+  sheet,
+  locations,
+  weekStart,
+}: {
+  sheet: SheetState<ShiftTemplateSummary | 'new'>
+  locations: LocationSummary[]
+  weekStart: number
+}) {
   const existing = sheet.target === 'new' ? null : sheet.target
   const [form, setForm] = useState(() => (existing ? shiftTemplateForm(existing) : newShiftTemplateForm()))
   const errors = useFormErrors()
@@ -486,7 +497,14 @@ function ShiftSheet({ sheet, locations }: { sheet: SheetState<ShiftTemplateSumma
         }
       >
         <div ref={errors.ref}>
-          <ShiftTemplateFields form={form} onChange={setForm} errors={errors} locations={locations} focusFirst={!existing} />
+          <ShiftTemplateFields
+            form={form}
+            onChange={setForm}
+            errors={errors}
+            weekStart={weekStart}
+            locations={locations}
+            focusFirst={!existing}
+          />
         </div>
       </FormSheet>
       <Dialog

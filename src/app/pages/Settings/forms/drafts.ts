@@ -40,6 +40,8 @@ export interface ShiftTemplateForm {
   locationId: string
   starts: string
   ends: string
+  /** 0 is Sunday. All seven means every day. */
+  weekdays: number[]
 }
 
 export interface SpecialDayForm {
@@ -116,7 +118,7 @@ export function toLocationInput(form: LocationForm): LocationDraft {
 }
 
 export function newShiftTemplateForm(name = '', starts = '09:00', ends = '17:00'): ShiftTemplateForm {
-  return { key: newKey(), name, locationId: '', starts, ends }
+  return { key: newKey(), name, locationId: '', starts, ends, weekdays: [0, 1, 2, 3, 4, 5, 6] }
 }
 
 export function shiftTemplateForm(template: ShiftTemplateSummary): ShiftTemplateForm {
@@ -126,11 +128,18 @@ export function shiftTemplateForm(template: ShiftTemplateSummary): ShiftTemplate
     locationId: template.locationId ?? '',
     starts: toTimeInput(template.starts),
     ends: toTimeInput(template.ends),
+    weekdays: template.weekdays,
   }
 }
 
 export function toShiftTemplateInput(form: ShiftTemplateForm): ShiftTemplateDraft {
-  return { name: form.name, locationId: form.locationId || null, starts: minutes(form.starts), ends: minutes(form.ends) }
+  return {
+    name: form.name,
+    locationId: form.locationId || null,
+    starts: minutes(form.starts),
+    ends: minutes(form.ends),
+    weekdays: form.weekdays,
+  }
 }
 
 /**

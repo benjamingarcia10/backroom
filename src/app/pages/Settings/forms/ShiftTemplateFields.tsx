@@ -3,11 +3,14 @@ import type { FormErrors } from '../../../lib/form.ts'
 import { Field, Input, Select } from '../../../ui/index.ts'
 import type { ShiftTemplateForm } from './drafts.ts'
 import styles from './forms.module.css'
+import { WeekdayPicker } from './WeekdayPicker.tsx'
 
 export interface ShiftTemplateFieldsProps {
   form: ShiftTemplateForm
   onChange: (form: ShiftTemplateForm) => void
   errors: FormErrors
+  /** The business's first day of the week, which leads the days to choose from. */
+  weekStart: number
   prefix?: string
   /** Offers a choice of location when the business has more than one. */
   locations?: LocationSummary[]
@@ -16,8 +19,16 @@ export interface ShiftTemplateFieldsProps {
 
 const NO_LOCATIONS: LocationSummary[] = []
 
-/** A named shift with a start and an end, such as Opening from 8:00 to 13:00. */
-export function ShiftTemplateFields({ form, onChange, errors, prefix = '', locations = NO_LOCATIONS, focusFirst = false }: ShiftTemplateFieldsProps) {
+/** A named shift with a start, an end and the days it is offered, such as Opening from 8:00 to 13:00 every day. */
+export function ShiftTemplateFields({
+  form,
+  onChange,
+  errors,
+  weekStart,
+  prefix = '',
+  locations = NO_LOCATIONS,
+  focusFirst = false,
+}: ShiftTemplateFieldsProps) {
   const set = <Key extends keyof ShiftTemplateForm>(key: Key, value: ShiftTemplateForm[Key]) => {
     errors.clear(`${prefix}${key}`)
     onChange({ ...form, [key]: value })
@@ -50,6 +61,14 @@ export function ShiftTemplateFields({ form, onChange, errors, prefix = '', locat
           <Input type="time" name={`${prefix}ends`} value={form.ends} onChange={(event) => set('ends', event.target.value)} required />
         </Field>
       </div>
+      <WeekdayPicker
+        legend="Offered on"
+        value={form.weekdays}
+        onChange={(weekdays) => set('weekdays', weekdays)}
+        weekStart={weekStart}
+        error={errors.error(`${prefix}weekdays`)}
+        name={`${prefix}weekdays`}
+      />
       {locations.length > 1 && (
         <Field label="Location" error={errors.error(`${prefix}locationId`)}>
           <Select name={`${prefix}locationId`} value={form.locationId} onChange={(event) => set('locationId', event.target.value)}>

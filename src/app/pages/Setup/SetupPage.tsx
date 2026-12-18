@@ -302,6 +302,7 @@ export default function SetupPage() {
                     form={shift}
                     onChange={(changed) => setShift(index, changed)}
                     errors={errors}
+                    weekStart={answers.business.weekStart}
                     prefix={`shiftTemplates.${index}.`}
                   />
                   <div className={styles.panelFoot}>
