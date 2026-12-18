@@ -117,6 +117,8 @@
   --duration-fast: 160ms;
   --duration-base: 240ms;
   --duration-slow: 360ms;
+  /* A cross-fade, which reduced motion keeps because nothing moves. */
+  --duration-fade: 160ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
