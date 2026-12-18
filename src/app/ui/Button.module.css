@@ -10,7 +10,8 @@
   font-size: var(--text-md);
   font-weight: var(--weight-medium);
   line-height: 1;
-  white-space: nowrap;
+  text-align: center;
+  white-space: var(--nowrap, nowrap);
   cursor: pointer;
   transition:
     background-color var(--duration-instant) var(--ease-out),

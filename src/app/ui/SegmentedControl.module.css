@@ -25,7 +25,8 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   color: var(--color-text-muted);
-  white-space: nowrap;
+  text-align: center;
+  white-space: var(--nowrap, nowrap);
   user-select: none;
   transition:
     background-color var(--duration-fast) var(--ease-out),

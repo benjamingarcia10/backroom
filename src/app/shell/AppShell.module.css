@@ -6,6 +6,19 @@
   /* The top bar keeps its own height and the page takes the rest, however short its content. */
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 100dvh;
+  container: shell / inline-size;
+}
+
+/*
+ * At a large text size only a few words fit across a phone. Labels kept to one
+ * line through --nowrap may then wrap, and a word too long for its line breaks,
+ * so the page stays as wide as the screen.
+ */
+@container shell (max-width: 22rem) {
+  .shell > * {
+    --nowrap: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .skip {

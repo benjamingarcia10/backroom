@@ -8,7 +8,7 @@
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-label);
   line-height: var(--leading-snug);
-  white-space: nowrap;
+  white-space: var(--nowrap, nowrap);
 }
 
 .badge svg {
