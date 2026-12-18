@@ -43,7 +43,7 @@ This is the screen people see when Backroom asks for permission.
 8. Open **Branding** (or **Edit app** on the **OAuth consent screen** summary). Google will not publish the app in step 4 until these are filled in:
    - **Application home page:** `YOUR-ADDRESS`
    - **Application privacy policy link:** `YOUR-ADDRESS/privacy`. Every Backroom has this page. It says what Backroom keeps and that your business is the one to ask about it.
-   - **Authorized domains:** click **Add domain** and type the domain of `YOUR-ADDRESS`, without `https://`, such as `backroom.your-name.workers.dev`.
+   - **Authorized domains:** click **Add domain** and type the last part of `YOUR-ADDRESS`, without `https://` or the first name. For `https://backroom.your-name.workers.dev` that is `your-name.workers.dev`. For your own domain, such as `https://backroom.example.com`, it is `example.com`.
 
    Click **Save**.
 
