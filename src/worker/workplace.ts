@@ -2,6 +2,7 @@ import { asc, eq, gte, isNull } from 'drizzle-orm'
 import type { LocationSummary, WorkplaceResponse } from '../shared/api.ts'
 import type { LocationInput } from '../shared/schemas.ts'
 import type { IsoDate } from '../shared/time.ts'
+import { weekdaysOf } from '../shared/tasks.ts'
 import type { Database } from './db/client.ts'
 import { location, locationHours, shiftTemplate, specialDay } from './db/schema.ts'
 
@@ -47,7 +48,14 @@ export async function loadWorkplace(db: Database, query: WorkplaceQuery = {}): P
     locations: summaries,
     shiftTemplates: templates
       .filter((row) => offered(row.locationId))
-      .map((row) => ({ id: row.id, name: row.name, locationId: row.locationId, starts: row.starts, ends: row.ends })),
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        locationId: row.locationId,
+        starts: row.starts,
+        ends: row.ends,
+        weekdays: weekdaysOf(row.weekdays),
+      })),
     specialDays: days
       .filter((row) => offered(row.locationId))
       .map((row) => ({

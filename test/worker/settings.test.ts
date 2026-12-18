@@ -161,6 +161,27 @@ describe('shift templates', () => {
     expect((await settings()).shiftTemplates).toEqual([])
   })
 
+  it('are offered every day unless days are chosen', async () => {
+    const everyDay = await post('/api/settings/shift-templates', { name: 'Opening', starts: 480, ends: 780 })
+    const { id }: { id: string } = await everyDay.json()
+    expect((await settings()).shiftTemplates).toMatchObject([{ id, weekdays: [0, 1, 2, 3, 4, 5, 6] }])
+
+    expect((await put(`/api/settings/shift-templates/${id}`, { name: 'Opening', starts: 480, ends: 780, weekdays: [6] })).status).toBe(200)
+    expect((await settings()).shiftTemplates).toMatchObject([{ id, weekdays: [6] }])
+
+    const weekends = await post('/api/settings/shift-templates', { name: 'Brunch', starts: 600, ends: 900, weekdays: [6, 0] })
+    const brunch: { id: string } = await weekends.json()
+    expect((await settings()).shiftTemplates).toContainEqual(expect.objectContaining({ id: brunch.id, weekdays: [0, 6] }))
+  })
+
+  it('refuse a set of days that is empty, repeats a day or names no weekday', async () => {
+    for (const days of [[], [1, 1], [7]]) {
+      const response = await post('/api/settings/shift-templates', { name: 'Odd', starts: 480, ends: 600, weekdays: days })
+      expect(response.status, JSON.stringify(days)).toBe(400)
+    }
+    expect((await settings()).shiftTemplates.map((template) => template.name)).not.toContain('Odd')
+  })
+
   it('must have a length and a real location', async () => {
     expect((await post('/api/settings/shift-templates', { name: 'Zero', starts: 480, ends: 480 })).status).toBe(400)
     const nowhere = await post('/api/settings/shift-templates', { name: 'Lost', locationId: 'none', starts: 480, ends: 600 })

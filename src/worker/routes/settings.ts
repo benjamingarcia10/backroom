@@ -1,6 +1,7 @@
 import { and, count, eq, isNull, sql } from 'drizzle-orm'
 import type { SettingsResponse } from '../../shared/api.ts'
 import { normalizeModules } from '../../shared/modules.ts'
+import { weekdayMask } from '../../shared/tasks.ts'
 import { todayIn } from '../../shared/time.ts'
 import {
   businessSchema,
@@ -158,7 +159,7 @@ export const settings = router()
     const id = crypto.randomUUID()
     const existing = await db.select({ total: count() }).from(shiftTemplate).get()
     await db.batch([
-      db.insert(shiftTemplate).values({ id, ...input, position: existing?.total ?? 0 }),
+      db.insert(shiftTemplate).values({ id, ...input, weekdays: weekdayMask(input.weekdays), position: existing?.total ?? 0 }),
       audit(db, c.var.viewer, {
         action: 'shift_template.added',
         entity: 'shift_template',
@@ -174,7 +175,7 @@ export const settings = router()
     const db = database(c.env)
     if (!(await knownLocation(db, input.locationId))) return refuse(c, 400, 'invalid', noSuchLocation.locationId, noSuchLocation)
     const [updated] = await db.batch([
-      db.update(shiftTemplate).set(input).where(eq(shiftTemplate.id, id)).returning({ id: shiftTemplate.id }),
+      db.update(shiftTemplate).set({ ...input, weekdays: weekdayMask(input.weekdays) }).where(eq(shiftTemplate.id, id)).returning({ id: shiftTemplate.id }),
       audit(db, c.var.viewer, {
         action: 'shift_template.updated',
         entity: 'shift_template',

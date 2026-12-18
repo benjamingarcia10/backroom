@@ -9,7 +9,10 @@ const setupBody = {
   ownerName: 'Rowan Vale',
   business: { name: 'Test Shop', timeZone: 'America/Chicago', weekStart: 1, payPeriod: 'monthly', payPeriodAnchor: null },
   locations: [{ name: 'Main Street', address: '', pastMidnight: false, hours: [{ weekday: 1, opens: 540, closes: 1020 }] }],
-  shiftTemplates: [{ name: 'Morning', locationId: null, starts: 540, ends: 780 }],
+  shiftTemplates: [
+    { name: 'Morning', locationId: null, starts: 540, ends: 780 },
+    { name: 'Brunch', locationId: null, starts: 600, ends: 900, weekdays: [6, 0] },
+  ],
   modules: DEFAULT_MODULES,
   checklists: ['Opening', 'Closing'],
 }
@@ -102,7 +105,10 @@ describe('before setup', () => {
     const workplace = await (await call('/api/workplace', { cookie: cookie ?? '' })).json()
     expect(workplace).toMatchObject({
       locations: [{ name: 'Main Street', address: null, hours: [{ weekday: 1, opens: 540, closes: 1020 }] }],
-      shiftTemplates: [{ name: 'Morning', starts: 540, ends: 780 }],
+      shiftTemplates: [
+        { name: 'Morning', starts: 540, ends: 780, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+        { name: 'Brunch', starts: 600, ends: 900, weekdays: [0, 6] },
+      ],
     })
     expect(await auditActions()).toContain('business.set_up')
     const checklists = await env.DB.prepare('SELECT name, weekdays FROM checklist_template ORDER BY position').all()
