@@ -49,6 +49,13 @@ test.describe('a fresh deployment', () => {
     await completeWizard(page, { ownerName: 'Rowan Vale', businessName: 'Juniper Supply', locations: ['Harbor Road', 'Mill Lane'] }, async (step) => {
       expect(await hasNoHorizontalScroll(page), `step ${step} has no sideways scroll`).toBe(true)
       expect(await overflowingElements(page), `step ${step} keeps everything on screen`).toEqual([])
+      if (step === 4) {
+        const afternoon = page.getByRole('region', { name: 'Afternoon' })
+        for (const day of ['Saturday', 'Sunday']) {
+          await afternoon.locator('label', { has: page.getByRole('checkbox', { name: day, exact: true }) }).click()
+          await expect(afternoon.getByRole('checkbox', { name: day, exact: true })).not.toBeChecked()
+        }
+      }
       if (!isMobile) return
 
       // iOS zooms the page when a focused control has text under 16px, and never zooms back.
@@ -75,7 +82,10 @@ test.describe('a fresh deployment', () => {
     await page.goto('/setup')
     await expect(page, 'the wizard is gone once setup is done').toHaveURL(/\/$/)
     expect(await sql("SELECT action FROM audit_event WHERE action = 'business.set_up'")).toEqual([['business.set_up']])
-    expect(await sql('SELECT name FROM shift_template ORDER BY position')).toEqual([['Morning'], ['Afternoon']])
+    expect(await sql('SELECT name, weekdays FROM shift_template ORDER BY position'), 'the afternoon shift is for weekdays only').toEqual([
+      ['Morning', 127],
+      ['Afternoon', 62],
+    ])
   })
 
   test('starts with the browser time zone, a Monday week and two-weekly pay, and keeps answers across a reload', async ({
