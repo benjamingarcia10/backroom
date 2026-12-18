@@ -31,8 +31,8 @@ export interface Fixture {
     role: Role
     state: PersonState
   }>
-  /** Named shifts offered when a manager adds a shift. Times are minutes from midnight. */
-  shiftTemplates?: Array<{ id: string; name: string; starts: number; ends: number }>
+  /** Named shifts offered when a manager adds a shift. Times are minutes from midnight. Left out, `weekdays` is every day. */
+  shiftTemplates?: Array<{ id: string; name: string; starts: number; ends: number; weekdays?: number[] }>
   /**
    * Weeks of shifts, placed relative to the day the fixture is seeded, so the
    * demo always has a current week. `week` 0 is the week that holds today and
