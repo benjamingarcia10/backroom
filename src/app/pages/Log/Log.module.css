@@ -34,6 +34,7 @@
 
 .timesHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -178,6 +179,7 @@
 
 .chartWrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -270,8 +272,14 @@
   position: relative;
 }
 
+/* At a large text size the three columns no longer fit across a phone, so the table scrolls sideways on its own and its numbers stay whole. */
+.tableScroll {
+  overflow-x: auto;
+}
+
 .table {
   width: 100%;
+  overflow-wrap: normal;
   border-collapse: collapse;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;

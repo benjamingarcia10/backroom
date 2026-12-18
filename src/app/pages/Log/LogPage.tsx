@@ -124,27 +124,29 @@ function Trend({ today }: { today: string }) {
             <TrendChart points={trend.data.points} from={trend.data.from} to={trend.data.to} valueLabel={field.label} />
             <details className={styles.details}>
               <summary>Show each day’s numbers</summary>
-              <table className={styles.table}>
-                <caption className="visually-hidden">{field.label}, daily totals</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Day</th>
-                    <th scope="col">Total</th>
-                    <th scope="col">Entries</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trend.data.points.map((point) => (
-                    <tr key={point.date} data-testid="trend-row">
-                      <th scope="row">
-                        <Link to={`/day/${point.date}`}>{formatDate(point.date, 'medium')}</Link>
-                      </th>
-                      <td>{formatNumber(point.total)}</td>
-                      <td>{point.entries}</td>
+              <div className={styles.tableScroll}>
+                <table className={styles.table}>
+                  <caption className="visually-hidden">{field.label}, daily totals</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Day</th>
+                      <th scope="col">Total</th>
+                      <th scope="col">Entries</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {trend.data.points.map((point) => (
+                      <tr key={point.date} data-testid="trend-row">
+                        <th scope="row">
+                          <Link to={`/day/${point.date}`}>{formatDate(point.date, 'medium')}</Link>
+                        </th>
+                        <td>{formatNumber(point.total)}</td>
+                        <td>{point.entries}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </details>
           </>
         )}
