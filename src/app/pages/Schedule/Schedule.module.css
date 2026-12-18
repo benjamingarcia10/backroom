@@ -391,6 +391,14 @@
   }
 }
 
+/* A finger gets a full-size target, and the row grows to make room. An enlarged hit area would cover the shifts above. */
+@media (pointer: coarse) {
+  .addCell,
+  .addCellMore {
+    min-height: var(--touch-target);
+  }
+}
+
 .totalHead {
   display: table-cell;
   font-size: var(--text-sm);

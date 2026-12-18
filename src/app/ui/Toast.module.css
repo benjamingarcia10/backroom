@@ -106,6 +106,7 @@
 }
 
 .action {
+  position: relative;
   min-height: var(--control-height-sm);
   padding: 0 var(--space-2);
   border: 0;
@@ -115,6 +116,16 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
+}
+
+/* The visible button can be small. The tappable area never is. */
+.action::after {
+  content: '';
+  position: absolute;
+  inset: 50%;
+  width: max(100%, var(--touch-target));
+  height: max(100%, var(--touch-target));
+  translate: -50% -50%;
 }
 
 .action:active {

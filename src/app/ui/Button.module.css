@@ -39,6 +39,22 @@
   font-size: var(--text-sm);
 }
 
+/* On a touch screen the small size keeps its look but not its smaller target. */
+@media (pointer: coarse) {
+  .sm {
+    position: relative;
+  }
+
+  .sm::after {
+    content: '';
+    position: absolute;
+    inset: 50%;
+    width: max(100%, var(--touch-target));
+    height: max(100%, var(--touch-target));
+    translate: -50% -50%;
+  }
+}
+
 .fullWidth {
   width: 100%;
 }

@@ -370,6 +370,13 @@
   }
 }
 
+/* A tablet held landscape gets the sidebar, and a finger needs the larger target. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .sideLink {
+    min-height: var(--touch-target);
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .account:hover:not(:active) {
     background: var(--color-surface-hover);
