@@ -49,7 +49,7 @@ The phase each item came from is given as B1 to B12. Nothing was deployed during
 [google-setup.md](google-setup.md) is the owner's click-by-click guide. Make the client before deploying; add its two redirect addresses after, once you know the Worker's address (`npm run setup` prints them).
 
 - *Unverified until deployed.* (B2, B6) **Make the Google Cloud project and OAuth client before the first real deployment.** [google-setup.md](google-setup.md) is the owner's guide, click by click: a client of type "Web application" with the Google Calendar API switched on, and two authorized redirect addresses, `https://<your-address>/api/auth/google/callback` for sign-in and `https://<your-address>/api/calendar/callback` for the calendar connection. The client ID and secret are two of the five answers setup asks for. Everything was built and tested against the fake Google server on this machine; no request has gone to the real Google yet.
-- *Unverified until deployed.* (B6) **Set the consent screen to "In production".** In "Testing", Google cancels the calendar permission after seven days and the card then asks to reconnect every week. Nothing in the app can do this for you.
+- *Unverified until deployed.* (B6) **Set the consent screen to "In production".** In "Testing", Google cancels the calendar permission after seven days and the card then asks to reconnect every week. Google refuses to publish until **Branding** names a home page and a privacy policy; every copy serves one at `/privacy` ([google-setup.md](google-setup.md), step 3, part 8). Whether Google accepts a `workers.dev` address as an authorized domain is not yet confirmed. Nothing in the app can do this for you.
 
 ## 4. First run
 

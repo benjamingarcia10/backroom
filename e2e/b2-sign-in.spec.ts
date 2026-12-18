@@ -57,6 +57,33 @@ test.describe('signed out', () => {
     await expect(page.getByRole('alert')).toContainText('Sign-in was cancelled.')
     expect(await page.context().cookies()).toEqual([])
   })
+
+  test('the sign-in page links a privacy policy that loads with no script and no sign-in', async ({ page }) => {
+    const signIn = await page.goto('/sign-in')
+    const policy = signIn?.headers()['content-security-policy']
+    expect(policy, 'the sign-in page carries the page policy').toContain("script-src 'self'")
+
+    const privacy = page.waitForResponse((response) => new URL(response.url()).pathname === '/privacy')
+    await page.getByRole('link', { name: 'Privacy' }).click()
+    const answer = await privacy
+    await expect(page).toHaveURL(/\/privacy$/)
+    await expect(page).toHaveTitle('Privacy · Backroom')
+    await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+    await expect(page.getByText('including the Limited Use requirements')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Google API Services User Data Policy' })).toHaveAttribute(
+      'href',
+      'https://developers.google.com/terms/api-services-user-data-policy',
+    )
+    expect(answer.headers()['content-type']).toMatch(/^text\/html/)
+    expect(answer.headers()['content-security-policy'], 'the same page policy as the app').toBe(policy)
+    expect(await page.locator('main').evaluate((main) => getComputedStyle(main).maxWidth), 'its stylesheet loaded under the page policy').not.toBe('none')
+
+    const direct = await page.request.get('/privacy')
+    expect(direct.status()).toBe(200)
+    const html = await direct.text()
+    expect(html).toContain('<h1>Privacy</h1>')
+    expect(html).toContain("Backroom's use and transfer of information received from Google APIs adheres to the")
+  })
 })
 
 test.describe('signed in', () => {

@@ -40,13 +40,21 @@ This is the screen people see when Backroom asks for permission.
 
    The last two are for Calendar sync only. The first lets Backroom make calendars and change only the calendars it made. The second lets it share those calendars with your team. Backroom never asks to see or change any other calendar in your account.
 7. Click **Update**, then **Save**.
+8. Open **Branding** (or **Edit app** on the **OAuth consent screen** summary). Google will not publish the app in step 4 until these are filled in:
+   - **Application home page:** `YOUR-ADDRESS`
+   - **Application privacy policy link:** `YOUR-ADDRESS/privacy`. Every Backroom has this page. It says what Backroom keeps and that your business is the one to ask about it.
+   - **Authorized domains:** click **Add domain** and type the last part of `YOUR-ADDRESS`, without `https://` or the first name. For `https://backroom.your-name.workers.dev` that is `your-name.workers.dev`. For your own domain, such as `https://backroom.example.com`, it is `example.com`.
+
+   Click **Save**.
+
+   If Google refuses a `workers.dev` address as an authorized domain, put the copy on your own domain and use that address here and in step 5. Cloudflare calls this a **Custom Domain** for your Worker, and [deploy.md](deploy.md#serve-your-own-domain-over-https-only) says what to switch on. We have not yet confirmed whether Google accepts `workers.dev` here.
 
 ## 4. Set the app to "In production"
 
 **Do not skip this step if you use Calendar sync.**
 
 1. Open **Audience** (or the **OAuth consent screen** summary).
-2. Under **Publishing status** it says **Testing**. Click **Publish app**, then **Confirm**. It now says **In production**.
+2. Under **Publishing status** it says **Testing**. Click **Publish app**, then **Confirm**. It now says **In production**. If Google says a home page or privacy policy is required, go back to step 3, part 8.
 
 Why: while the app is in **Testing**, Google cancels Backroom's permission to your calendars after **7 days**. The calendars would then stop updating every week until you connect again. **In production** keeps the permission until you take it back.
 
