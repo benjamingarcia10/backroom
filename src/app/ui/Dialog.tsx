@@ -101,7 +101,9 @@ export function Dialog({
             <X aria-hidden="true" />
           </IconButton>
         </header>
-        <div className={styles.body}>{children}</div>
+        <div ref={drag.bodyRef} className={styles.body}>
+          {children}
+        </div>
         {footer && <footer className={styles.footer}>{footer}</footer>}
       </div>
     </dialog>

@@ -87,6 +87,12 @@ function finger(page: Page) {
 
 const FRAME = 1 / 60
 
+async function center(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('No box to touch')
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
 const top = (sheet: Locator) => sheet.evaluate((element) => element.getBoundingClientRect().top)
 
 test.describe('sheet gestures on a phone', () => {
@@ -158,5 +164,60 @@ test.describe('sheet gestures on a phone', () => {
 
     await expect.poll(() => restingGap(page, sheet), 'the caught sheet settles back').toBeLessThan(1)
     await expect(sheet).toBeVisible()
+  })
+
+  test('is pulled down by its body when the body is at the top', async ({ page }) => {
+    const sheet = await openSheet(page)
+    const start = await top(sheet)
+    const touch = finger(page)
+
+    await touch.press(await center(sheet.getByText('Everyone on the shift can read it.')))
+    await touch.slide(120, 8)
+    expect(await top(sheet), 'the sheet follows the finger').toBeGreaterThan(start + 80)
+    await touch.slide(240, 8)
+    await touch.lift()
+    await expect(sheet).toBeHidden()
+  })
+
+  test('keeps a pull on a text field for the field', async ({ page }) => {
+    const sheet = await openSheet(page)
+    const start = await top(sheet)
+    const touch = finger(page)
+
+    await touch.press(await center(sheet.getByRole('textbox', { name: 'Note' })))
+    await touch.slide(120, 8)
+    expect(await top(sheet), 'the sheet stays where it is').toBeCloseTo(start, 0)
+    await touch.lift()
+    await expect(sheet).toBeVisible()
+  })
+
+  test('scrolls a long body instead of dragging the sheet', async ({ page }) => {
+    const sheet = await openSheet(page)
+    await sheet.evaluate((dialog) => {
+      const body = [...dialog.querySelectorAll('div')].find((element) => getComputedStyle(element).overflowY === 'auto')
+      const filler = document.createElement('p')
+      filler.textContent = 'More notes.'
+      filler.style.height = '2000px'
+      body?.append(filler)
+      body?.setAttribute('data-testid', 'sheet-body')
+    })
+    const body = sheet.getByTestId('sheet-body')
+    await expect.poll(() => restingGap(page, sheet)).toBeLessThan(1)
+    const start = await top(sheet)
+    const point = await center(sheet.getByText('Everyone on the shift can read it.'))
+    const touch = finger(page)
+
+    await touch.press(point)
+    await touch.slide(-200, 10)
+    await touch.lift()
+    await expect.poll(() => body.evaluate((element) => element.scrollTop), 'an upward drag scrolls the body').toBeGreaterThan(50)
+    expect(await top(sheet), 'and leaves the sheet in place').toBeCloseTo(start, 0)
+    const scrolled = await body.evaluate((element) => element.scrollTop)
+
+    await touch.press({ x: point.x, y: point.y - 100 })
+    await touch.slide(60, 6)
+    expect(await top(sheet), 'a pull down mid-scroll does not move the sheet').toBeCloseTo(start, 0)
+    await touch.lift()
+    expect(await body.evaluate((element) => element.scrollTop), 'it scrolls back up instead').toBeLessThan(scrolled)
   })
 })
