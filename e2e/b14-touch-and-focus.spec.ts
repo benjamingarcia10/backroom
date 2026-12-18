@@ -6,6 +6,34 @@ test.beforeEach(async ({ page }) => {
   await shellReady(page)
 })
 
+test('a focused field is never hidden under the phone bars', async ({ page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'the bars are the phone layout')
+  const field = page.getByRole('main').getByRole('textbox').first()
+  const bars = async () => {
+    const box = await field.boundingBox()
+    const topbar = await page.getByTestId('business-name').filter({ visible: true }).evaluate((element) => element.closest('header')!.getBoundingClientRect().bottom)
+    const tabbar = await page.getByRole('navigation', { name: 'Sections' }).boundingBox()
+    if (!box || !tabbar) throw new Error('Missing a box')
+    return { top: box.y, bottom: box.y + box.height, topbar, tabbar: tabbar.y }
+  }
+
+  await field.evaluate((element) => {
+    window.scrollBy(0, element.getBoundingClientRect().top - (window.innerHeight - 20))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+  })
+  await field.focus()
+  const low = await bars()
+  expect(low.bottom, 'clear of the tab bar').toBeLessThanOrEqual(low.tabbar)
+
+  await field.evaluate((element) => {
+    window.scrollBy(0, element.getBoundingClientRect().top - 10)
+    ;(element as HTMLElement).blur()
+  })
+  await field.focus()
+  const high = await bars()
+  expect(high.top, 'clear of the top bar').toBeGreaterThanOrEqual(high.topbar)
+})
+
 test.describe('touch targets', () => {
   /** True when a tap a few pixels outside the visible edge still lands on the control. */
   async function hitsJustOutside(locator: Locator): Promise<{ height: number; above: boolean; below: boolean }> {

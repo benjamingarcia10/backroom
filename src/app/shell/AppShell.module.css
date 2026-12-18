@@ -66,6 +66,7 @@
 .topbar {
   display: flex;
   align-items: center;
+  min-height: calc(var(--topbar-height) + var(--safe-top));
   justify-content: space-between;
   gap: var(--space-3);
 }

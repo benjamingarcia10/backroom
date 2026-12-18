@@ -131,6 +131,8 @@
   --touch-target: 2.75rem;
   --sidebar-width: 15.5rem;
   --tabbar-height: 3.5rem;
+  /* The phone's top bar, without the safe area above it. */
+  --topbar-height: 2.75rem;
   --content-width: 68rem;
   --icon-sm: 1rem;
   --icon-md: 1.25rem;

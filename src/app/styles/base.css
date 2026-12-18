@@ -12,6 +12,14 @@ html {
   scrollbar-color: var(--color-border-strong) transparent;
 }
 
+/* On a phone a field scrolled into view for focus lands clear of the top bar and the tab bar. */
+@media (max-width: 899.98px) {
+  html {
+    scroll-padding-block: calc(var(--topbar-height) + var(--safe-top) + var(--space-2))
+      calc(var(--tabbar-height) + var(--safe-bottom) + var(--space-2));
+  }
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
