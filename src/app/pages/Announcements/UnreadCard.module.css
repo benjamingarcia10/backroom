@@ -26,6 +26,7 @@
 
 .unreadRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 3.25rem;
@@ -42,7 +43,7 @@
 }
 
 .unreadText {
-  flex: 1;
+  flex: 1 1 5rem;
   display: grid;
   min-width: 0;
 }
@@ -64,6 +65,7 @@
 }
 
 .chevron {
+  margin-inline-start: auto;
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--color-text-subtle);
