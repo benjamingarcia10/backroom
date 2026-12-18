@@ -209,7 +209,7 @@
   width: 100%;
   height: auto;
   overflow: visible;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
