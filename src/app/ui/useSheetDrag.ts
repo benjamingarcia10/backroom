@@ -1,94 +1,201 @@
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { closeDialog } from '../lib/topLayer.ts'
+import { DRAG_THRESHOLD, offsetAt, release, settleMotion, startGesture, track, velocityAt, type SheetGesture } from './sheetGesture.ts'
 
 const PHONE = '(max-width: 899.98px)'
-const START_THRESHOLD = 6
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 
-interface Sample {
-  y: number
-  time: number
+/** Editing text inside the body needs the finger for itself. */
+const TEXT_CONTROLS = 'input, select, textarea, [contenteditable]'
+
+/** The sheet's current place below rest, read mid-animation as well as at rest. */
+function currentOffset(dialog: HTMLDialogElement): number {
+  const [, y = '0'] = getComputedStyle(dialog).translate.split(' ')
+  return y.endsWith('%') ? (Number.parseFloat(y) / 100) * dialog.offsetHeight : Number.parseFloat(y) || 0
 }
 
-/** The further past the edge, the less the sheet follows. A hard stop would read as frozen. */
-function rubberBand(overshoot: number, dimension: number): number {
-  const constant = 0.55
-  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot))
+/** True when nothing between the touched element and the body is scrolled away from its top. */
+function atTop(target: EventTarget | null, body: HTMLElement): boolean {
+  for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {
+    if (element.scrollTop > 0) return false
+    if (element === body) return true
+  }
+  return true
 }
 
-/** Where a flick would come to rest, by the same decay a native scroll view uses. */
-function project(velocity: number): number {
-  const deceleration = 0.998
-  return ((velocity / 1000) * deceleration) / (1 - deceleration)
-}
-
-function offsetFor(delta: number, height: number): number {
-  return delta >= 0 ? delta : rubberBand(delta, height)
+async function dismiss(dialog: HTMLDialogElement) {
+  await closeDialog(dialog)
+  await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished))
+  dialog.style.translate = ''
+  dialog.style.transition = ''
 }
 
 /**
- * Lets a phone user pull a sheet down by its header to dismiss it. The sheet
- * tracks the finger one to one, and on release its momentum decides between
- * closing and settling back.
+ * One sheet's drag, fed by its header's pointer events and its body's touch
+ * events alike. The sheet tracks the finger one to one, and on release it
+ * travels on at the finger's speed, either off the edge or back to rest.
+ */
+function sheetDrag(ref: RefObject<HTMLDialogElement | null>) {
+  let gesture: SheetGesture | null = null
+  let releasing: Animation | null = null
+
+  /** Stops whatever the sheet was doing and pins it where it is, for the finger to take over. */
+  function grab(dialog: HTMLDialogElement, offset: number) {
+    for (const animation of dialog.getAnimations()) animation.cancel()
+    releasing = null
+    dialog.style.transition = 'none'
+    dialog.style.translate = `0 ${offset}px`
+  }
+
+  function begin(y: number, time: number): boolean {
+    const dialog = ref.current
+    if (!dialog || !matchMedia(PHONE).matches) return false
+    const origin = currentOffset(dialog)
+    gesture = startGesture(y, time, origin)
+    // A touch on a sheet still moving from the last release catches it.
+    if (releasing?.playState === 'running') {
+      grab(dialog, origin)
+      gesture.phase = 'dragging'
+    }
+    return true
+  }
+
+  function move(y: number, time: number) {
+    const dialog = ref.current
+    if (!dialog || !gesture) return
+    if (gesture.phase === 'pressed') {
+      if (Math.abs(y - gesture.startY) < DRAG_THRESHOLD) return
+      gesture.phase = 'dragging'
+      grab(dialog, gesture.origin)
+    }
+    track(gesture, y, time)
+    dialog.style.translate = `0 ${offsetAt(gesture, y, dialog.offsetHeight)}px`
+  }
+
+  function end(y: number, time: number, cancelled: boolean) {
+    const dialog = ref.current
+    const state = gesture
+    gesture = null
+    if (!dialog || state?.phase !== 'dragging') return
+
+    track(state, y, time)
+    const offset = offsetAt(state, y, dialog.offsetHeight)
+    const velocity = velocityAt(state.samples, time)
+    const next = cancelled ? { kind: 'settle' as const, ...settleMotion(offset, velocity) } : release(offset, velocity, dialog.offsetHeight)
+    const still = matchMedia(REDUCED_MOTION).matches
+
+    if (next.kind === 'settle') {
+      // The rest position is restored while transitions are off, so only the animation below moves the sheet.
+      dialog.style.translate = ''
+      void dialog.offsetHeight
+      dialog.style.transition = ''
+      if (!still && next.duration > 0) {
+        releasing = dialog.animate({ translate: [`0 ${offset}px`, '0 0'] }, { duration: next.duration, easing: next.easing })
+      }
+      return
+    }
+
+    // Under reduced motion the sheet fades out from where the finger left it.
+    if (still) {
+      dialog.style.transition = ''
+      void dismiss(dialog)
+      return
+    }
+    // Parked at the closed position, so closing has no distance left to slide a second time.
+    dialog.style.translate = '0 100%'
+    void dialog.offsetHeight
+    dialog.style.transition = ''
+    const animation = dialog.animate({ translate: [`0 ${offset}px`, '0 100%'] }, { duration: next.duration, easing: next.easing })
+    releasing = animation
+    animation.finished.then(
+      () => {
+        releasing = null
+        void dismiss(dialog)
+      },
+      // Cancelled by a finger catching the sheet on its way out.
+      () => {},
+    )
+  }
+
+  /** For a touch on the body. Only a pull down from the top moves the sheet, and anything else stays a scroll. */
+  function pull(y: number, time: number): boolean {
+    if (!gesture) return false
+    if (gesture.phase === 'pressed') {
+      const delta = y - gesture.startY
+      if (Math.abs(delta) < DRAG_THRESHOLD) return false
+      if (delta < 0) {
+        gesture = null
+        return false
+      }
+    }
+    move(y, time)
+    return true
+  }
+
+  return { begin, move, pull, end }
+}
+
+/**
+ * Lets a phone user pull a sheet down to dismiss it, by its header or by its
+ * body once the body is scrolled to the top.
  */
 export function useSheetDrag(ref: RefObject<HTMLDialogElement | null>, enabled: boolean) {
-  const gesture = useRef<{ startY: number; dragging: boolean; samples: Sample[] } | null>(null)
+  const [drag] = useState(() => sheetDrag(ref))
+  const bodyRef = useRef<HTMLDivElement>(null)
 
-  if (!enabled) return {}
+  // Touch listeners, because the browser cancels pointer events once a scrollable body starts to scroll.
+  useEffect(() => {
+    const body = bodyRef.current
+    if (!enabled || !body) return
 
-  function onPointerDown(event: ReactPointerEvent<HTMLElement>) {
-    const dialog = ref.current
-    if (!dialog || !matchMedia(PHONE).matches || event.button !== 0) return
-    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return
-    for (const animation of dialog.getAnimations()) animation.cancel()
-    gesture.current = { startY: event.clientY, dragging: false, samples: [{ y: event.clientY, time: event.timeStamp }] }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function onPointerMove(event: ReactPointerEvent<HTMLElement>) {
-    const dialog = ref.current
-    const state = gesture.current
-    if (!dialog || !state) return
-    const delta = event.clientY - state.startY
-    if (!state.dragging && Math.abs(delta) < START_THRESHOLD) return
-    state.dragging = true
-    state.samples.push({ y: event.clientY, time: event.timeStamp })
-    if (state.samples.length > 5) state.samples.shift()
-    dialog.style.transition = 'none'
-    dialog.style.translate = `0 ${offsetFor(delta, dialog.offsetHeight)}px`
-  }
-
-  function onPointerEnd(event: ReactPointerEvent<HTMLElement>) {
-    const dialog = ref.current
-    const state = gesture.current
-    gesture.current = null
-    if (!dialog || !state?.dragging) return
-
-    const first = state.samples[0]
-    const last = state.samples.at(-1)
-    const elapsed = first && last ? last.time - first.time : 0
-    const velocity = first && last && elapsed > 0 ? ((last.y - first.y) / elapsed) * 1000 : 0
-    const offset = offsetFor(event.clientY - state.startY, dialog.offsetHeight)
-    const dismiss = event.type !== 'pointercancel' && offset + project(velocity) > dialog.offsetHeight / 2
-
-    // Restoring the stylesheet transition lets the sheet travel on from
-    // where the finger left it, either off the edge or back to rest.
-    dialog.style.transition = ''
-    void dialog.offsetHeight
-    if (dismiss) {
-      dialog.style.translate = '0 100%'
-      dialog.addEventListener('close', () => (dialog.style.translate = ''), { once: true })
-      void closeDialog(dialog)
-    } else {
-      dialog.style.translate = ''
+    function onTouchStart(event: TouchEvent) {
+      const touch = event.touches[0]
+      if (event.touches.length !== 1 || !touch || !body) return
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROLS)) return
+      if (!atTop(event.target, body) || !getSelection()?.isCollapsed) return
+      drag.begin(touch.clientY, event.timeStamp)
     }
-  }
+
+    function onTouchMove(event: TouchEvent) {
+      const touch = event.touches[0]
+      if (!touch) return
+      // A second finger, or a scroll the browser has already begun, belongs to the browser.
+      if (event.touches.length !== 1 || !event.cancelable) drag.end(touch.clientY, event.timeStamp, true)
+      else if (drag.pull(touch.clientY, event.timeStamp)) event.preventDefault()
+    }
+
+    function onTouchEnd(event: TouchEvent) {
+      const touch = event.changedTouches[0]
+      if (touch) drag.end(touch.clientY, event.timeStamp, event.type === 'touchcancel')
+    }
+
+    body.addEventListener('touchstart', onTouchStart, { passive: true })
+    body.addEventListener('touchmove', onTouchMove, { passive: false })
+    body.addEventListener('touchend', onTouchEnd)
+    body.addEventListener('touchcancel', onTouchEnd)
+    return () => {
+      body.removeEventListener('touchstart', onTouchStart)
+      body.removeEventListener('touchmove', onTouchMove)
+      body.removeEventListener('touchend', onTouchEnd)
+      body.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [enabled, drag])
+
+  if (!enabled) return { bodyRef }
 
   return {
-    onPointerDown,
-    onPointerMove,
-    onPointerUp: onPointerEnd,
-    onPointerCancel: onPointerEnd,
-    style: { touchAction: 'none' as const },
+    bodyRef,
+    handle: {
+      onPointerDown(event: ReactPointerEvent<HTMLElement>) {
+        if (event.button !== 0) return
+        if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return
+        if (drag.begin(event.clientY, event.timeStamp)) event.currentTarget.setPointerCapture(event.pointerId)
+      },
+      onPointerMove: (event: ReactPointerEvent<HTMLElement>) => drag.move(event.clientY, event.timeStamp),
+      onPointerUp: (event: ReactPointerEvent<HTMLElement>) => drag.end(event.clientY, event.timeStamp, false),
+      onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => drag.end(event.clientY, event.timeStamp, true),
+      style: { touchAction: 'none' as const },
+    },
   }
 }

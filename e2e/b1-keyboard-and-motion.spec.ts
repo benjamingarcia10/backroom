@@ -72,46 +72,56 @@ test('moves focus to the new page heading after a page change', async ({ page })
   await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeFocused()
 })
 
-test('runs no transition longer than 1 ms when reduced motion is on', async ({ page }) => {
+test('moves nothing when reduced motion is on, and only fades', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/dev/ui')
   await shellReady(page)
 
-  const longestAnimation = () =>
-    page.evaluate(() => {
+  // A fade changes nothing's place on screen, so it stays. Everything else is cut to 1 ms.
+  const fades = ['opacity', 'background-color', 'display', 'overlay']
+
+  const longestRunning = () =>
+    page.evaluate((allowed) => {
       const durations = document.getAnimations().map((animation) => {
-        const timing = animation.effect?.getComputedTiming()
-        return Number(timing?.endTime ?? 0)
+        if (animation instanceof CSSTransition && allowed.includes(animation.transitionProperty)) return 0
+        return Number(animation.effect?.getComputedTiming().endTime ?? 0)
       })
       return Math.max(0, ...durations)
-    })
+    }, fades)
 
   const longestDeclared = () =>
-    page.evaluate(() => {
-      const toMs = (value: string) =>
-        Math.max(0, ...value.split(',').map((part) => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)))
+    page.evaluate((allowed) => {
+      const toMs = (part: string) => Number.parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000)
       let longest = 0
       for (const element of document.querySelectorAll('*')) {
         for (const pseudo of [undefined, '::before', '::after', '::backdrop']) {
           const style = getComputedStyle(element, pseudo)
-          longest = Math.max(longest, toMs(style.transitionDuration), toMs(style.animationDuration))
+          const properties = style.transitionProperty.split(',').map((part) => part.trim())
+          const durations = style.transitionDuration.split(',')
+          properties.forEach((property, index) => {
+            if (!allowed.includes(property)) longest = Math.max(longest, toMs(durations[index % durations.length] ?? '0s'))
+          })
+          for (const part of style.animationDuration.split(',')) longest = Math.max(longest, toMs(part))
         }
       }
       return longest
-    })
+    }, fades)
 
   expect(await longestDeclared(), 'declared durations on the components page').toBeLessThanOrEqual(1)
 
   await page.getByRole('button', { name: 'Open dialog' }).click()
-  expect(await longestAnimation(), 'opening a dialog').toBeLessThanOrEqual(1)
-  await expect(page.getByRole('dialog')).toBeVisible()
+  expect(await longestRunning(), 'opening a dialog').toBeLessThanOrEqual(1)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
   expect(await longestDeclared(), 'declared durations with a dialog open').toBeLessThanOrEqual(1)
+  const fade = await dialog.evaluate((element) => Number.parseFloat(getComputedStyle(element).transitionDuration) * 1000)
+  expect(fade, 'the dialog still cross-fades').toBeGreaterThan(100)
   await page.keyboard.press('Escape')
-  expect(await longestAnimation(), 'closing a dialog').toBeLessThanOrEqual(1)
-  await expect(page.getByRole('dialog')).toBeHidden()
+  expect(await longestRunning(), 'closing a dialog').toBeLessThanOrEqual(1)
+  await expect(dialog).toBeHidden()
 
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Schedule' }).click()
-  expect(await longestAnimation(), 'changing page').toBeLessThanOrEqual(1)
+  expect(await longestRunning(), 'changing page').toBeLessThanOrEqual(1)
   await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible()
   expect(await longestDeclared(), 'declared durations on the schedule page').toBeLessThanOrEqual(1)
 })

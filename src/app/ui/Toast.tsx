@@ -15,6 +15,8 @@ export interface ToastOptions {
 
 interface ToastItem extends ToastOptions {
   id: number
+  /** Dismissed and playing its exit, after which it is removed. */
+  leaving?: boolean
 }
 
 type ShowToast = (options: ToastOptions) => void
@@ -43,6 +45,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1)
 
   const dismiss = useCallback((id: number) => {
+    setToasts((current) => current.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)))
+  }, [])
+
+  const remove = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id))
   }, [])
 
@@ -70,7 +76,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <section ref={region} className={styles.region} aria-label="Notifications" popover="manual">
         {toasts.map((toast) => (
-          <ToastView key={toast.id} toast={toast} onDismiss={dismiss} />
+          <ToastView key={toast.id} toast={toast} onDismiss={dismiss} onRemove={remove} />
         ))}
       </section>
       <output className="visually-hidden">{announcement}</output>
@@ -78,19 +84,36 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
-function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
+interface ToastViewProps {
+  toast: ToastItem
+  onDismiss: (id: number) => void
+  onRemove: (id: number) => void
+}
+
+function ToastView({ toast, onDismiss, onRemove }: ToastViewProps) {
   const [paused, setPaused] = useState(false)
+  const element = useRef<HTMLDivElement>(null)
   const Icon = icons[toast.tone ?? 'info']
 
   useEffect(() => {
-    if (paused) return
+    if (paused || toast.leaving) return
     const timer = setTimeout(() => onDismiss(toast.id), toast.action ? VISIBLE_WITH_ACTION_MS : VISIBLE_MS)
     return () => clearTimeout(timer)
-  }, [paused, toast.id, toast.action, onDismiss])
+  }, [paused, toast.id, toast.action, toast.leaving, onDismiss])
+
+  useEffect(() => {
+    const node = element.current
+    if (!toast.leaving || !node) return
+    void Promise.allSettled(node.getAnimations().map((animation) => animation.finished)).then(() => onRemove(toast.id))
+  }, [toast.leaving, toast.id, onRemove])
 
   return (
     <div
+      ref={element}
       className={cx(styles.toast, styles[toast.tone ?? 'info'])}
+      data-leaving={toast.leaving || undefined}
+      // A leaving toast is already gone for the keyboard and screen readers.
+      inert={toast.leaving}
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}

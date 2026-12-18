@@ -153,16 +153,28 @@
   }
 }
 
-/* A slide is vestibular motion. With reduced motion the sheet fades in place. */
+/*
+ * A slide is vestibular motion and a fade is not, so with reduced motion
+ * dialogs and sheets cross-fade in place. The duration is important because
+ * base.css stops every other transition.
+ */
 @media (prefers-reduced-motion: reduce) {
   .dialog,
   .sheet {
+    opacity: 0;
     scale: 1;
     translate: 0 0;
   }
 
+  .dialog,
+  .dialog::backdrop {
+    transition-property: opacity, background-color, display, overlay;
+    transition-duration: var(--duration-fade) !important;
+  }
+
   .dialog[open]:where(:not([data-closing])) {
     @starting-style {
+      opacity: 0;
       scale: 1;
       translate: 0 0;
     }

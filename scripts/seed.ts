@@ -14,7 +14,7 @@ import path from 'node:path'
 import { demo } from './fixtures/demo.ts'
 import type { Fixture } from './fixtures/types.ts'
 import { weekIdOf } from '../src/shared/schedule.ts'
-import { weekdayMask } from '../src/shared/tasks.ts'
+import { EVERY_DAY, weekdayMask } from '../src/shared/tasks.ts'
 import { addDays, todayIn, weekStartOf, type IsoDate } from '../src/shared/time.ts'
 import { flag, wrangler } from './lib/run.ts'
 
@@ -72,8 +72,8 @@ export function statements(fixture: Fixture, today: IsoDate = todayIn(fixture.bu
     )
   }
 
-  ;(fixture.shiftTemplates ?? []).forEach((template, position) => {
-    sql.push(upsert('shift_template', ['id'], { ...template, position }))
+  ;(fixture.shiftTemplates ?? []).forEach(({ weekdays, ...template }, position) => {
+    sql.push(upsert('shift_template', ['id'], { ...template, weekdays: weekdays ? weekdayMask(weekdays) : EVERY_DAY, position }))
   })
 
   const thisWeek = weekStartOf(today, business.weekStart)

@@ -90,6 +90,8 @@
   text-underline-offset: 0.15em;
 }
 
-.footer a:hover {
-  color: var(--color-text-muted);
+@media (hover: hover) and (pointer: fine) {
+  .footer a:hover {
+    color: var(--color-text-muted);
+  }
 }

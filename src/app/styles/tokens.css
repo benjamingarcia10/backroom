@@ -61,6 +61,8 @@
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 
+  /* Tiny labels under icons and along chart axes. */
+  --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-md: 0.9375rem;
@@ -117,6 +119,8 @@
   --duration-fast: 160ms;
   --duration-base: 240ms;
   --duration-slow: 360ms;
+  /* A cross-fade, which reduced motion keeps because nothing moves. */
+  --duration-fade: 160ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -129,6 +133,8 @@
   --touch-target: 2.75rem;
   --sidebar-width: 15.5rem;
   --tabbar-height: 3.5rem;
+  /* The phone's top bar, without the safe area above it. */
+  --topbar-height: 2.75rem;
   --content-width: 68rem;
   --icon-sm: 1rem;
   --icon-md: 1.25rem;

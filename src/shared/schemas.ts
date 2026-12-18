@@ -17,6 +17,11 @@ const minutes = z
   .min(0, 'Enter a time.')
   .max(1439, 'Enter a time.')
 const weekday = z.number().int().min(0).max(6)
+const weekdayChoice = z
+  .array(weekday)
+  .min(1, 'Choose at least one day.')
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, 'Choose each day once.')
 const isoDate = (message: string) => z.string().refine(isIsoDate, message)
 
 const text = (empty: string, max = 80) =>
@@ -95,6 +100,8 @@ export const shiftTemplateSchema = z
     locationId: idOrEverywhere,
     starts: minutes,
     ends: minutes,
+    /** Left out, the shift is offered every day, as every usual shift was before it had days. */
+    weekdays: weekdayChoice.default(() => [0, 1, 2, 3, 4, 5, 6]),
   })
   .superRefine((value, context) => {
     if (value.starts === value.ends) {
@@ -276,12 +283,6 @@ export const timeOffRequestSchema = z
   })
 
 export const timeOffDecisionSchema = z.object({ note: optionalText(200) })
-
-const weekdayChoice = z
-  .array(weekday)
-  .min(1, 'Choose at least one day.')
-  .max(7)
-  .refine((days) => new Set(days).size === days.length, 'Choose each day once.')
 
 /** A checklist and its steps in order. Saving replaces the steps; a day's checklist already made keeps its own copy. */
 export const checklistTemplateSchema = z.object({

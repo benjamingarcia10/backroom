@@ -2,7 +2,7 @@ import type { ApprovedTimeOff, AvailabilityRule, Conflict } from './conflicts.ts
 import type { AvailabilityKind, PayPeriod, PersonState, Role, TimeOffState, TradeAction, TradeState, WeekState } from './domain.ts'
 import type { LogFieldKind, LogValue } from './log.ts'
 import type { ModuleId } from './modules.ts'
-import type { DateRange, IsoDate, Minutes } from './time.ts'
+import type { DateRange, IsoDate, Minutes, Weekday } from './time.ts'
 
 export interface HealthResponse {
   ok: true
@@ -80,6 +80,8 @@ export interface ShiftTemplateSummary {
   locationId: string | null
   starts: Minutes
   ends: Minutes
+  /** The days it is offered on, 0 is Sunday. All seven when it is offered every day. */
+  weekdays: Weekday[]
 }
 
 export interface SpecialDaySummary {

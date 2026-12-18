@@ -66,6 +66,7 @@
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 3.5rem;
@@ -102,7 +103,7 @@
 }
 
 .rowText {
-  flex: 1;
+  flex: 1 1 5rem;
   display: grid;
   gap: 0.125rem;
   min-width: 0;
@@ -131,6 +132,7 @@
 
 .chevron {
   flex: none;
+  margin-inline-start: auto;
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--color-text-subtle);

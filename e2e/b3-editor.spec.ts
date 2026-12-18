@@ -1,5 +1,5 @@
 import { APP_URL } from '../playwright.config.ts'
-import { PEOPLE, WEEK, dayOf, openWeek, seedWeek, shift, startShift, total } from './support/schedule.ts'
+import { PEOPLE, WEEK, dayOf, gridCell, openWeek, seedWeek, shift, startShift, total } from './support/schedule.ts'
 import { expect, resetDatabase, signInAs, sql, test } from './support/test.ts'
 
 test.describe('the shift editor', () => {
@@ -48,6 +48,16 @@ test.describe('the shift editor', () => {
     await expect(editing).toBeHidden()
     await expect(shift(page, 'Teo Marsh, Tuesday, May 4, 9:00 AM – 3:00 PM, 6 h')).toBeVisible()
     await expect.poll(() => sql(`SELECT starts, ends, version FROM shift WHERE date = '${dayOf(1)}'`)).toEqual([[540, 900, 2]])
+  })
+
+  test('the person picker takes focus on a laptop, but not on a phone, where a focused picker ignores the first tap', async ({ page, isMobile }) => {
+    await openWeek(page, WEEK, dayOf(1))
+    if (isMobile) await page.getByRole('button', { name: 'Add shift', exact: true }).click()
+    else await gridCell(page, 'teo', dayOf(1)).getByRole('button', { name: /^Add a shift for/ }).click()
+    const person = page.getByRole('dialog', { name: 'Add a shift' }).getByLabel('Person')
+    await expect(person).toBeVisible()
+    if (isMobile) await expect(person).not.toBeFocused()
+    else await expect(person).toBeFocused()
   })
 
   // Lane 6.

@@ -92,7 +92,7 @@ export default function HoursPage() {
               <ChevronRight aria-hidden="true" />
             </IconButton>
             {period.start !== current.start && (
-              <Button size="sm" variant="ghost" onClick={() => goTo(current)}>
+              <Button size="sm" variant="ghost" className={styles.current} onClick={() => goTo(current)}>
                 Current
               </Button>
             )}

@@ -331,6 +331,18 @@ export function weekdayName(weekday: number, width: 'long' | 'short' = 'long', l
   return displayFormatter(locale, { weekday: width, timeZone: 'UTC' }).format(new Date((3 + weekday) * MS_PER_DAY))
 }
 
+/** "Every day", "Mon to Fri", or the days by name, in the business's week order. */
+export function weekdaysSummary(weekdays: number[], weekStart: number): string {
+  if (weekdays.length === 7) return 'Every day'
+  const order = weekdaysFrom(weekStart).filter((day) => weekdays.includes(day))
+  const first = order[0] ?? 0
+  const last = order.at(-1) ?? 0
+  const week = weekdaysFrom(weekStart)
+  const unbroken = order.length > 2 && week.indexOf(last) - week.indexOf(first) === order.length - 1
+  if (unbroken) return `${weekdayName(first, 'short')} to ${weekdayName(last, 'short')}`
+  return order.map((day) => weekdayName(day, 'short')).join(', ')
+}
+
 /** A length of time for display, such as `7 h 30 min`. */
 export function formatDuration(minutes: number): string {
   const hours = Math.floor(minutes / 60)

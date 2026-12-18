@@ -11,6 +11,7 @@ import {
   formatTimeRange,
   parseTimeInput,
   toTimeInput,
+  weekdayOf,
   type IsoDate,
 } from '../../../shared/time.ts'
 import { ApiRequestError } from '../../lib/api.ts'
@@ -31,11 +32,17 @@ export interface ShiftEditorProps {
   sheet: SheetState<EditorTarget>
   week: ScheduleWeekResponse
   days: IsoDate[]
+  /** The location's usual shifts. Each is offered only on its own weekdays. */
   templates: ShiftTemplateSummary[]
-  /** The times a new shift starts with when the business has no templates. */
+  /** The times a new shift starts with when no usual shift falls on its day. */
   fallbackTimes: { starts: number; ends: number }
   timeZone: string
   mutations: WeekMutations
+}
+
+function offeredOn(templates: ShiftTemplateSummary[], date: IsoDate): ShiftTemplateSummary[] {
+  const weekday = weekdayOf(date)
+  return templates.filter((template) => template.weekdays.includes(weekday))
 }
 
 interface Form {
@@ -51,10 +58,11 @@ function formFor(target: EditorTarget | null, props: ShiftEditorProps): Form {
     const { shift } = target
     return { personId: shift.personId, date: shift.date, starts: toTimeInput(shift.starts), ends: toTimeInput(shift.ends), note: shift.note ?? '' }
   }
-  const times = props.templates[0] ?? props.fallbackTimes
+  const date = target?.date ?? props.days[0] ?? ''
+  const times = offeredOn(props.templates, date)[0] ?? props.fallbackTimes
   return {
     personId: target?.personId ?? '',
-    date: target?.date ?? props.days[0] ?? '',
+    date,
     starts: toTimeInput(times.starts),
     ends: toTimeInput(times.ends),
     note: '',
@@ -67,7 +75,7 @@ function formFor(target: EditorTarget | null, props: ShiftEditorProps): Form {
  * without dragging.
  */
 export function ShiftEditor(props: ShiftEditorProps) {
-  const { sheet, week, days, templates, timeZone, mutations } = props
+  const { sheet, week, days, timeZone, mutations } = props
   const target = sheet.target
   const editing = target?.mode === 'edit' ? target.shift : null
   const [form, setForm] = useState(() => formFor(target, props))
@@ -81,6 +89,7 @@ export function ShiftEditor(props: ShiftEditorProps) {
 
   const starts = parseTimeInput(form.starts)
   const ends = parseTimeInput(form.ends)
+  const templates = offeredOn(props.templates, form.date)
   const closedDays = new Map(week.specialDays.filter(isClosure).map((day) => [day.date, day.label]))
   const set = (change: Partial<Form>) => {
     for (const path of Object.keys(change)) errors.clear(path)

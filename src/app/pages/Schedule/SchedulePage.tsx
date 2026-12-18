@@ -214,7 +214,7 @@ function TeamWeek({ workplace, today, canEdit, timeZone, week, locationId, day, 
             <ChevronRight aria-hidden="true" />
           </IconButton>
           {!week.days.includes(today) && (
-            <Button size="sm" variant="ghost" onClick={() => onChange({ week: null, day: null })}>
+            <Button size="sm" variant="ghost" className={styles.today} onClick={() => onChange({ week: null, day: null })}>
               Today
             </Button>
           )}

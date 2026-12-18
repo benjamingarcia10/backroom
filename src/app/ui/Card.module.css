@@ -10,6 +10,7 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
@@ -17,6 +18,7 @@
 }
 
 .heading {
+  flex: 1 1 8rem;
   display: grid;
   gap: var(--space-1);
   min-width: 0;
@@ -34,6 +36,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

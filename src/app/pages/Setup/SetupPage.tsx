@@ -80,7 +80,11 @@ function startingAnswers(ownerName: string): Answers {
 function savedAnswers(): Answers | null {
   try {
     const saved = sessionStorage.getItem(STORAGE_KEY)
-    return saved ? (JSON.parse(saved) as Answers) : null
+    if (!saved) return null
+    const answers = JSON.parse(saved) as Answers
+    // Answers saved before usual shifts had days come back without them, and the day picker needs a list.
+    const shiftTemplates = answers.shiftTemplates.map((shift) => ({ ...shift, weekdays: shift.weekdays ?? [0, 1, 2, 3, 4, 5, 6] }))
+    return { ...answers, shiftTemplates }
   } catch {
     return null
   }
@@ -302,6 +306,7 @@ export default function SetupPage() {
                     form={shift}
                     onChange={(changed) => setShift(index, changed)}
                     errors={errors}
+                    weekStart={answers.business.weekStart}
                     prefix={`shiftTemplates.${index}.`}
                   />
                   <div className={styles.panelFoot}>

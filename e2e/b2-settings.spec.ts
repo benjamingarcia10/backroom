@@ -8,6 +8,7 @@ import {
   sql,
   test,
 } from './support/test.ts'
+import { dayOf, openWeek, startShift } from './support/schedule.ts'
 
 const saved = (page: Page, message: string) => expect(page.getByRole('region', { name: 'Notifications' }).getByText(message).last()).toBeVisible()
 
@@ -177,6 +178,42 @@ test.describe('settings', () => {
     await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(sheet).toBeHidden()
     expect(await sql("SELECT count(*) FROM shift_template WHERE name = 'Closing'")).toEqual([[0]])
+  })
+
+  test('a usual shift for Saturdays is offered only when adding a shift on a Saturday', async ({ page, isMobile }) => {
+    await page.goto('/settings')
+    await shellReady(page)
+
+    await page.getByRole('button', { name: 'Add shift' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add a shift' })
+    await sheet.getByLabel('Shift name').fill('Brunch')
+    await sheet.getByLabel('Starts').fill('10:00')
+    await sheet.getByLabel('Ends').fill('14:00')
+    const offeredOn = sheet.getByRole('group', { name: 'Offered on' })
+    for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sunday']) {
+      const checkbox = page.getByRole('checkbox', { name: day, exact: true })
+      await offeredOn.locator('label', { has: checkbox }).click()
+      await expect(offeredOn.getByRole('checkbox', { name: day, exact: true })).not.toBeChecked()
+    }
+    await sheet.getByRole('button', { name: 'Add shift' }).click()
+    await expect(sheet).toBeHidden()
+    await expect(page.getByRole('list', { name: 'Shifts' }).getByRole('button', { name: /Brunch/ })).toContainText('Sat')
+    expect(await sql("SELECT weekdays FROM shift_template WHERE name = 'Brunch'")).toEqual([[64]])
+
+    const monday = dayOf(0)
+    const saturday = dayOf(5)
+    await openWeek(page)
+    let editor = await startShift(page, isMobile, 'teo', monday)
+    const usual = editor.getByRole('group', { name: 'Usual shifts' })
+    await expect(usual.getByRole('button', { name: /^Morning/ })).toBeVisible()
+    await expect(usual.getByRole('button', { name: /^Brunch/ }), 'not offered on a Monday').toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeHidden()
+
+    editor = await startShift(page, isMobile, 'teo', saturday)
+    await expect(usual.getByRole('button', { name: /^Brunch/ })).toBeVisible()
+    await editor.getByLabel('Day').selectOption(monday)
+    await expect(usual.getByRole('button', { name: /^Brunch/ }), 'gone once the day moves to Monday').toHaveCount(0)
   })
 
   test('a special day replaces the usual hours on the home page', async ({ page }) => {

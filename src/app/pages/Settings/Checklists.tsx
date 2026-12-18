@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { ListChecks, Plus, X } from 'lucide-react'
 import type { ChecklistTemplateView, LocationSummary } from '../../../shared/api.ts'
 import { checklistTemplateSchema } from '../../../shared/schemas.ts'
-import { weekdayName, weekdaysFrom } from '../../../shared/time.ts'
+import { weekdaysSummary } from '../../../shared/time.ts'
 import { failureMessage, useFormErrors } from '../../lib/form.ts'
 import { useSheet, type SheetState } from '../../lib/useSheet.ts'
 import { Button, Card, Dialog, EmptyState, Field, FormSheet, IconButton, Input, List, ListRow, ReorderList, Select, Skeleton, useToast } from '../../ui/index.ts'
@@ -22,18 +22,6 @@ interface TemplateForm {
   locationId: string
   weekdays: number[]
   steps: Step[]
-}
-
-/** "Every day", "Mon to Fri", or the days by name, in the business's week order. */
-export function weekdaysSummary(weekdays: number[], weekStart: number): string {
-  if (weekdays.length === 7) return 'Every day'
-  const order = weekdaysFrom(weekStart).filter((day) => weekdays.includes(day))
-  const first = order[0] ?? 0
-  const last = order.at(-1) ?? 0
-  const week = weekdaysFrom(weekStart)
-  const unbroken = order.length > 2 && week.indexOf(last) - week.indexOf(first) === order.length - 1
-  if (unbroken) return `${weekdayName(first, 'short')} to ${weekdayName(last, 'short')}`
-  return order.map((day) => weekdayName(day, 'short')).join(', ')
 }
 
 export interface ChecklistsCardProps {

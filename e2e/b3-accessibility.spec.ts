@@ -88,7 +88,9 @@ test.describe('the week grid for a screen reader and a keyboard', () => {
       expect(await contrastFailures(page), 'published week').toEqual([])
 
       await page.getByRole('button', { name: /^Teo Marsh, Monday, May 3/ }).click()
-      await expect(page.getByRole('dialog', { name: 'Edit shift' }).getByLabel('Person')).toBeFocused()
+      const person = page.getByRole('dialog', { name: 'Edit shift' }).getByLabel('Person')
+      await expect(person).toBeVisible()
+      if (!isMobile) await expect(person).toBeFocused()
       if (isMobile) await page.waitForTimeout(400)
       expect(await contrastFailures(page), 'editor').toEqual([])
     })

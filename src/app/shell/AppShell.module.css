@@ -6,6 +6,19 @@
   /* The top bar keeps its own height and the page takes the rest, however short its content. */
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 100dvh;
+  container: shell / inline-size;
+}
+
+/*
+ * At a large text size only a few words fit across a phone. Labels kept to one
+ * line through --nowrap may then wrap, and a word too long for its line breaks,
+ * so the page stays as wide as the screen.
+ */
+@container shell (max-width: 22rem) {
+  .shell > * {
+    --nowrap: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .skip {
@@ -66,6 +79,7 @@
 .topbar {
   display: flex;
   align-items: center;
+  min-height: calc(var(--topbar-height) + var(--safe-top));
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -196,7 +210,7 @@
   height: 1.125rem;
   padding-inline: 0.25rem;
   box-sizing: content-box;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   line-height: 1.125rem;
@@ -205,7 +219,8 @@
 
 .tabDot {
   inset-block-start: calc(50% - 1.375rem);
-  inset-inline-start: calc(50% + 0.375rem);
+  /* At a large text size the icon nearly fills the tab, and the dot stays inside the tab rather than past the screen's edge. */
+  inset-inline-start: min(50% + 0.375rem, 100% - 0.625rem - 4px);
   width: 0.625rem;
   height: 0.625rem;
 }
@@ -214,7 +229,7 @@
   max-width: 100%;
   padding-inline: var(--space-1);
   overflow: hidden;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-label);
   line-height: 1.1;
@@ -367,6 +382,13 @@
   .main {
     padding: calc(var(--safe-top) + var(--space-8)) calc(var(--safe-right) + var(--space-8)) calc(var(--safe-bottom) + var(--space-12))
       var(--space-8);
+  }
+}
+
+/* A tablet held landscape gets the sidebar, and a finger needs the larger target. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .sideLink {
+    min-height: var(--touch-target);
   }
 }
 

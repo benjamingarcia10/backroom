@@ -94,6 +94,8 @@ export const shiftTemplate = sqliteTable('shift_template', {
   name: text('name').notNull(),
   starts: integer('starts').notNull(),
   ends: integer('ends').notNull(),
+  /** Bit 0 is Sunday. See `src/shared/tasks.ts`. */
+  weekdays: integer('weekdays').notNull().default(127),
   position: integer('position').notNull().default(0),
   createdAt: text('created_at').notNull().default(utcNow),
 })

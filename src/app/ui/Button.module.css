@@ -10,7 +10,8 @@
   font-size: var(--text-md);
   font-weight: var(--weight-medium);
   line-height: 1;
-  white-space: nowrap;
+  text-align: center;
+  white-space: var(--nowrap, nowrap);
   cursor: pointer;
   transition:
     background-color var(--duration-instant) var(--ease-out),
@@ -37,6 +38,22 @@
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+/* On a touch screen the small size keeps its look but not its smaller target. */
+@media (pointer: coarse) {
+  .sm {
+    position: relative;
+  }
+
+  .sm::after {
+    content: '';
+    position: absolute;
+    inset: 50%;
+    width: max(100%, var(--touch-target));
+    height: max(100%, var(--touch-target));
+    translate: -50% -50%;
+  }
 }
 
 .fullWidth {

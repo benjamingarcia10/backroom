@@ -92,10 +92,12 @@
 
 .ticks {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tickRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
@@ -104,7 +106,7 @@
 }
 
 .tickTarget {
-  flex: 1;
+  flex: 1 1 12rem;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -270,6 +272,7 @@
 
 .tickTrailing {
   flex: none;
+  margin-inline-start: auto;
   padding-inline-end: var(--space-2);
 }
 

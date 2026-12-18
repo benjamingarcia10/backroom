@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { normalizeModules } from '../../shared/modules.ts'
-import { EVERY_DAY, weekdaysOf } from '../../shared/tasks.ts'
+import { EVERY_DAY, weekdayMask, weekdaysOf } from '../../shared/tasks.ts'
 import { setupSchema } from '../../shared/schemas.ts'
 import { refuse, router } from '../app.ts'
 import { audit } from '../audit.ts'
@@ -36,6 +36,7 @@ export const setup = router().post('/', allow({ role: 'owner', beforeSetup: true
           locationId: null,
           starts: template.starts,
           ends: template.ends,
+          weekdays: weekdayMask(template.weekdays),
           position: index,
         }),
       ),

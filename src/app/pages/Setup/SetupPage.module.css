@@ -166,7 +166,7 @@
 }
 
 .actionsInner button[type='submit'] {
-  min-width: 9rem;
+  min-width: min(9rem, 100%);
 }
 
 @media (max-width: 899.98px) {
