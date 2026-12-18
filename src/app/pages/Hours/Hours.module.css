@@ -1,5 +1,6 @@
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
@@ -35,7 +36,7 @@
 }
 
 .location {
-  min-width: 10rem;
+  min-width: min(10rem, 100%);
 }
 
 .actions {
@@ -88,7 +89,7 @@
 
 .statValue {
   font-size: var(--text-2xl);
-  white-space: nowrap;
+  white-space: var(--nowrap, nowrap);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-title);
   line-height: var(--leading-tight);
@@ -189,7 +190,7 @@
   width: 7rem;
   text-align: end;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: var(--nowrap, nowrap);
 }
 
 .strong {
@@ -287,6 +288,7 @@
 
 .cardSummary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 3.5rem;
@@ -328,7 +330,7 @@
 }
 
 .cardName {
-  flex: 1;
+  flex: 1 1 5rem;
   display: grid;
   gap: 0.125rem;
   min-width: 0;
@@ -343,10 +345,11 @@
 
 .cardTotal {
   display: grid;
+  margin-inline-start: auto;
   justify-items: end;
   gap: 0.125rem;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: var(--nowrap, nowrap);
 }
 
 .cardDecimal {
@@ -364,6 +367,7 @@
 
 .cardShift {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + var(--icon-sm) + var(--space-3));
@@ -376,11 +380,12 @@
 
   & .number {
     width: auto;
+    margin-inline-start: auto;
   }
 }
 
 .cardShiftText {
-  flex: 1;
+  flex: 1 1 5rem;
   display: grid;
   min-width: 0;
 }
@@ -401,6 +406,23 @@
 
   .actions {
     margin-inline-start: 0;
+  }
+}
+
+/* Too narrow for the arrows, the dates and Current on one line, as at a large text size: the dates take the first line, the arrows the next. */
+@container page (max-width: 18rem) {
+  .periodNav {
+    flex-wrap: wrap;
+  }
+
+  .range {
+    order: -1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+
+  .current {
+    flex-basis: 100%;
   }
 }
 
